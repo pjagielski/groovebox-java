@@ -1,6 +1,7 @@
 package io.groovebox.app;
 
 import io.groovebox.audio.MixLevels;
+import io.groovebox.model.MixGain;
 import io.groovebox.session.Session;
 import io.groovebox.session.StudioTrack;
 import javafx.geometry.Insets;
@@ -97,7 +98,8 @@ final class MixerView {
     private final class Channel {
         final int index;
         final VBox node;
-        final Slider gain = new Slider(0, 1, 1);
+        // A square taper leaves most of the travel below unity, where fine cuts are useful.
+        final Slider gain = new Slider(0, Math.sqrt(MixGain.MAX), 1);
         final Label value = new Label();
         final ToggleButton mute = new ToggleButton("M"), solo = new ToggleButton("S");
         final Canvas meter = new Canvas(10, METER_HEIGHT);
@@ -139,8 +141,9 @@ final class MixerView {
             gain.setBlockIncrement(0.02);
             gain.valueProperty().addListener((obs, was, now) -> {
                 if (syncing) return;
-                if (output) session.setMasterGain(now.floatValue()); else session.setGain(index, now.floatValue());
-                value.setText(decibels(now.floatValue())); changed.run();
+                float level = (float) (now.doubleValue() * now.doubleValue());
+                if (output) session.setMasterGain(level); else session.setGain(index, level);
+                value.setText(decibels(level)); changed.run();
             });
             gain.setOnMouseClicked(event -> { if (event.getClickCount() == 2) gain.setValue(1); });
             HBox controls = new HBox(8, gain, meter); controls.setAlignment(Pos.CENTER);
@@ -151,7 +154,7 @@ final class MixerView {
         }
 
         void update(float level, boolean muted, boolean soloed, float peak, boolean selected) {
-            if (!gain.isValueChanging() && !gain.isPressed()) gain.setValue(level);
+            if (!gain.isValueChanging() && !gain.isPressed()) gain.setValue(Math.sqrt(level));
             value.setText(decibels(level)); mute.setSelected(muted); solo.setSelected(soloed);
             node.setStyle("-fx-background-color: " + (index < 0 ? Look.web(Look.SCREEN) : selected ? "#f3ede1" : "#e2dfd5")
                     + "; -fx-background-radius: 9; -fx-border-radius: 9; -fx-border-color: "
@@ -168,6 +171,8 @@ final class MixerView {
     }
 
     private static String decibels(float gain) {
-        return gain <= 0 ? "−∞ dB" : String.format(Locale.ROOT, "%.1f dB", 20 * Math.log10(gain));
+        if (gain <= 0) return "−∞ dB";
+        double db = 20 * Math.log10(gain);
+        return String.format(Locale.ROOT, db >= 0.05 ? "%+.1f dB" : "%.1f dB", db);
     }
 }

@@ -10,3 +10,12 @@
 .fx-slider:focused .thumb { -fx-effect: dropshadow(gaussian, #f4ad87, 4, 0.5, 0, 0); }
 .fx-slider .track { -fx-background-color: #eeeeed; -fx-background-radius: 3; -fx-border-color: #aaaaa4; -fx-border-radius: 3; -fx-pref-height: 7; }
 .fx-filter-slider .track { -fx-background-color: linear-gradient(to right, #db5830 0%, #db5830 50%, #eeeeed 50%, #eeeeed 100%); }
+.fx-card.fx-compact { -fx-background-color: transparent; -fx-border-color: transparent; }
+.fx-compact .fx-zone { -fx-background-color: #1a221e; -fx-text-fill: #b7dbca; -fx-border-color: #1a221e; -fx-padding: 4 3; }
+.fx-compact .fx-zone:active { -fx-background-color: #d85a30; -fx-text-fill: white; -fx-border-color: #bf4f2a; }
+.fx-compact .fx-zone:focused { -fx-border-color: #d85a30; }
+.fx-compact .fx-slider .track { -fx-background-color: #1a221e; -fx-border-color: #35483c; -fx-pref-height: 18; }
+.fx-compact .fx-slider .thumb { -fx-background-color: #5dcaa5; -fx-background-radius: 2; -fx-padding: 8 2; }
+.xy-lock { -fx-background-color: transparent; -fx-text-fill: #bfe0d0; -fx-font: 9px 'Segoe UI'; -fx-padding: 2 5; -fx-background-radius: 4; }
+.xy-lock:selected { -fx-background-color: #d85a30; -fx-text-fill: white; }
+.xy-lock:focused { -fx-border-color: #d85a30; -fx-border-radius: 4; }

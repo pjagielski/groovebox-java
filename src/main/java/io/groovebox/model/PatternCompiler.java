@@ -13,7 +13,8 @@ public final class PatternCompiler {
      * Compiles every track of a song into one loop's worth of notes. A {@link DrumTrack} is one
      * bar ({@code song.beatsPerBar()}) and repeats to fill {@link #totalBeats}, cut off where that
      * length ends - so a loop shorter than a bar plays only the start of the pattern; a
-     * {@link MelodyTrack} already spans the full length and contributes once.
+     * {@link MelodyTrack} already spans the full length and contributes once. Track gain is folded
+     * into the notes' normalized velocities, which can reach full velocity but cannot exceed it.
      */
     public static List<Note> compile(Song song) {
         double totalBeats = totalBeats(song);
@@ -94,8 +95,8 @@ public final class PatternCompiler {
 
     private static List<Note> compileMelodyTrack(MelodyTrack track, float gain) {
         return track.notes().stream()
-                .map(note -> new Note(note.beat(), note.voice(), note.durationBeats(), note.velocity() * gain,
-                        note.envelope()))
+                .map(note -> new Note(note.beat(), note.voice(), note.durationBeats(),
+                        Math.min(1.0f, note.velocity() * gain), note.envelope()))
                 .toList();
     }
 

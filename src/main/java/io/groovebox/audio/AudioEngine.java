@@ -4,6 +4,7 @@ import io.groovebox.model.Drum;
 import io.groovebox.model.Envelope;
 import io.groovebox.model.LoopTrack;
 import io.groovebox.model.MelodyTrack;
+import io.groovebox.model.MixGain;
 import io.groovebox.model.Step;
 import io.groovebox.model.Note;
 import io.groovebox.model.PatternCompiler;
@@ -79,7 +80,7 @@ public final class AudioEngine {
     }
 
     public RenderedAudio render(Song song, int loops) {
-        RenderSession session = session(PatternCompiler.compile(song), song.bpm(), PatternCompiler.totalBeats(song), loops);
+        RenderSession session = session(song, loops, DEFAULT_SYNTH);
         if (session.totalFrames > Integer.MAX_VALUE / CHANNELS) {
             throw new IllegalArgumentException("Render is too long to keep in memory");
         }
@@ -97,7 +98,7 @@ public final class AudioEngine {
     }
 
     public void writeWav(Song song, int loops, Path destination) throws IOException {
-        RenderSession session = session(PatternCompiler.compile(song), song.bpm(), PatternCompiler.totalBeats(song), loops);
+        RenderSession session = session(song, loops, DEFAULT_SYNTH);
         float[] mix = new float[blockSize * CHANNELS];
         byte[] pcm = new byte[blockSize * CHANNELS * 2];
         try (var output = WavFileOutput.open(destination, sampleRate, session.totalFrames)) {
@@ -114,7 +115,7 @@ public final class AudioEngine {
     }
 
     public void play(Song song, int loops, PitchSynth synth) throws LineUnavailableException {
-        play(PatternCompiler.compile(song), song.bpm(), PatternCompiler.totalBeats(song), loops, synth);
+        play(session(song, loops, synth));
     }
 
     public void play(List<Note> notes, double bpm, double patternLengthBeats, int loops)
@@ -124,7 +125,11 @@ public final class AudioEngine {
 
     public void play(List<Note> notes, double bpm, double patternLengthBeats, int loops, PitchSynth synth)
             throws LineUnavailableException {
-        RenderSession session = session(notes, bpm, patternLengthBeats, loops, synth);
+        var hits = notes.stream().map(note -> new RenderNote(note, note.velocity())).toList();
+        play(session(hits, bpm, patternLengthBeats, loops, synth));
+    }
+
+    private void play(RenderSession session) throws LineUnavailableException {
         float[] mix = new float[blockSize * CHANNELS];
         byte[] pcm = new byte[blockSize * CHANNELS * 2];
         AudioFormat format = new AudioFormat(sampleRate, 16, CHANNELS, true, false);
@@ -197,12 +202,22 @@ public final class AudioEngine {
         }
     }
 
-    private RenderSession session(List<Note> notes, double bpm, double patternLengthBeats, int loops) {
-        return session(notes, bpm, patternLengthBeats, loops, DEFAULT_SYNTH);
+    private RenderSession session(Song song, int loops, PitchSynth synth) {
+        // Audio amplitude can exceed unity even when the note's velocity is already at its maximum.
+        List<List<Note>> parts = PatternCompiler.compileByTrack(song);
+        List<RenderNote> notes = new ArrayList<>();
+        for (int track = 0; track < parts.size(); track++) {
+            float gain = song.tracks().get(track).gain();
+            for (Note note : parts.get(track)) {
+                notes.add(new RenderNote(note, note.velocity() * gain));
+            }
+        }
+        notes.sort(Comparator.comparingDouble(hit -> hit.note().beat()));
+        return session(notes, song.bpm(), PatternCompiler.totalBeats(song), loops, synth);
     }
 
     private RenderSession session(
-            List<Note> notes, double bpm, double patternLengthBeats, int loops, PitchSynth synth) {
+            List<RenderNote> notes, double bpm, double patternLengthBeats, int loops, PitchSynth synth) {
         if (loops <= 0) {
             throw new IllegalArgumentException("Loops must be positive");
         }
@@ -210,6 +225,9 @@ public final class AudioEngine {
             throw new IllegalArgumentException("Pattern length must be positive");
         }
         return new RenderSession(notes, bpm, patternLengthBeats, loops, synth);
+    }
+
+    private record RenderNote(Note note, float amplitude) {
     }
 
     private final class RenderSession {
@@ -227,13 +245,13 @@ public final class AudioEngine {
         private long position;
 
         private RenderSession(
-                List<Note> notes, double bpm, double patternLengthBeats, int loops, PitchSynth synth) {
+                List<RenderNote> notes, double bpm, double patternLengthBeats, int loops, PitchSynth synth) {
             this.transport = new Transport(bpm, sampleRate);
             this.synth = synth;
             this.patternLengthBeats = patternLengthBeats;
             this.loops = loops;
             this.barHits = notes.stream()
-                    .map(note -> new BarHit(note.beat(), sampleFor(note), note.velocity()))
+                    .map(hit -> new BarHit(hit.note().beat(), sampleFor(hit.note()), hit.amplitude()))
                     .toArray(BarHit[]::new);
             totalFrames = transport.frameAtBeat(loops * patternLengthBeats);
             voices = new VoiceSlot[maxVoices];
@@ -375,7 +393,7 @@ public final class AudioEngine {
         public static final int HERE = -1;
 
         public Jam {
-            if (!Float.isFinite(masterGain) || masterGain < 0 || masterGain > 1) throw new IllegalArgumentException("Invalid master gain");
+            MixGain.requireValid(masterGain);
             Objects.requireNonNull(song, "song");
             synths = List.copyOf(synths);
             channels = List.copyOf(channels);
@@ -446,11 +464,10 @@ public final class AudioEngine {
 
     /**
      * The velocity a note-on goes out with at its track's {@code gain} as it is when sent, or 0
-     * when it is not to be sent at all: its track is muted. Never 0 otherwise, which a synth would
-     * read as a note-off.
+     * when it is not to be sent at all. A sounding note stays in the MIDI range of 1 to 127.
      */
     static int sentVelocity(ExternalNote note, float gain) {
-        return gain <= 0.0f ? 0 : Math.max(1, Math.round(note.velocity() * gain));
+        return gain <= 0.0f ? 0 : Math.clamp(Math.round(note.velocity() * gain), 1, 127);
     }
 
     /**

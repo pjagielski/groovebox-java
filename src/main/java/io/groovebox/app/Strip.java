@@ -21,6 +21,8 @@ final class Strip {
     private final List<String> zones;
     private final DoubleConsumer onChange;
     private final VBox card;
+    private final Label title;
+    private final HBox header;
     private final Label state = new Label("OFF");
     private final ToggleButton lock = new ToggleButton("Lock");
     private final List<Button> buttons = new ArrayList<>();
@@ -30,6 +32,7 @@ final class Strip {
     private double chosen;
     private boolean pressing;
     private boolean updating;
+    private boolean compact;
 
     static Strip zones(String name, List<String> zones, double width, DoubleConsumer onChange) {
         return new Strip(name, List.copyOf(zones), width, onChange);
@@ -43,13 +46,13 @@ final class Strip {
         this.name = name; this.zones = zones; this.onChange = onChange;
         neutral = name.equals("Filter") ? 0.5 : 0; chosen = neutral;
         String id = name.toLowerCase(Locale.ROOT);
-        Label title = new Label(name);
+        title = new Label(name);
         title.setStyle("-fx-font-size: 12px; -fx-text-fill: " + Look.web(Look.INK) + ";");
         state.setStyle("-fx-font: 10px Consolas; -fx-text-fill: #66685e;");
         lock.setId("fx-lock-" + id); lock.setAccessibleText("Lock " + name);
         lock.getStyleClass().add("fx-lock");
         lock.setOnAction(event -> { if (lock.isSelected()) choose(chosen); else if (!pressing) choose(OFF); });
-        HBox header = new HBox(8, title, spacer(), state, lock); header.setAlignment(Pos.CENTER_LEFT);
+        header = new HBox(8, title, spacer(), state, lock); header.setAlignment(Pos.CENTER_LEFT);
         card = new VBox(5, header); card.setPadding(new Insets(7, 11, 7, 11));
         card.setId("fx-" + id); card.getStyleClass().add("fx-card");
         card.setMinWidth(0); card.setPrefWidth(width); card.setMaxWidth(Double.MAX_VALUE);
@@ -103,6 +106,28 @@ final class Strip {
 
     Node node() { return card; }
 
+    /** A single compact row beside the XY pad, using the same gesture and lock behavior. */
+    Node compact() {
+        if (compact) return card;
+        compact = true;
+        Node control = card.getChildren().get(1);
+        header.getChildren().clear(); card.getChildren().clear();
+        if (slider != null) {
+            Label direction = new Label("DRY ↔ VOWEL");
+            direction.setMouseTransparent(true);
+            direction.setStyle("-fx-font: 9px Consolas; -fx-text-fill: #a6c5b5;");
+            control = new StackPane(control, direction);
+        }
+        title.setMinWidth(49); state.setMinWidth(32); lock.setMinWidth(30);
+        if (control instanceof Region region) region.setMinWidth(0);
+        HBox.setHgrow(control, Priority.ALWAYS);
+        HBox line = new HBox(6, title, control, state, lock); line.setAlignment(Pos.CENTER_LEFT);
+        card.getChildren().add(line); card.getStyleClass().add("fx-compact");
+        card.setPadding(new Insets(2, 0, 2, 0));
+        card.setMinHeight(33); card.setPrefHeight(33); card.setMaxHeight(33);
+        return card;
+    }
+
     /** Stop and Release FX clear locks as well as the held effects. */
     void release() { pressing = false; lock.setSelected(false); chosen = neutral; choose(OFF); }
 
@@ -142,8 +167,9 @@ final class Strip {
         Node track = slider.lookup(".track");
         if (track != null) {
             double percent = slider.getValue() * 100;
-            track.setStyle("-fx-background-color: linear-gradient(to right, #db5830 0%, #db5830 " + percent
-                    + "%, #eeeeed " + percent + "%, #eeeeed 100%);");
+            String fill = compact ? "#335c49" : "#db5830", background = compact ? "#1a221e" : "#eeeeed";
+            track.setStyle("-fx-background-color: linear-gradient(to right, " + fill + " 0%, " + fill + " " + percent
+                    + "%, " + background + " " + percent + "%, " + background + " 100%);");
         }
     }
 

@@ -24,9 +24,7 @@ public record MelodyTrack(List<Note> notes, double patternLengthBeats, float gai
         if (patternLengthBeats <= 0.0) {
             throw new IllegalArgumentException("Pattern length must be positive");
         }
-        if (!Float.isFinite(gain) || gain < 0.0f || gain > 1.0f) {
-            throw new IllegalArgumentException("Gain must be between 0 and 1");
-        }
+        MixGain.requireValid(gain);
     }
 
     public MelodyTrack(List<Note> notes, double patternLengthBeats, float gain) {

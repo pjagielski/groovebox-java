@@ -15,7 +15,11 @@ class YamlSessionTest {
     void aYamlSessionUsesNestedSettingsAndListsAndRestoresTheWholeJam() throws Exception {
         Session before = new Session(); DemoJam.startIn(before);
         before.tracks().replace(1, before.tracks().get(1).named("Trąbki: #1 🎺"));
-        before.setMasterGain(0.37f); before.setMuted(2, true); before.setSoloed(3, true);
+        before.setGain(0, 1.5f);
+        before.setGain(1, 1.25f);
+        assertEquals(1.5f, before.tracks().get(0).gain());
+        assertEquals(1.25f, before.tracks().get(1).gain());
+        before.setMasterGain(1.75f); before.setMuted(2, true); before.setSoloed(3, true);
         Path file = directory.resolve("jam.yml"); before.save(file);
         String yaml = Files.readString(file);
         assertTrue(yaml.contains("tracks:"));

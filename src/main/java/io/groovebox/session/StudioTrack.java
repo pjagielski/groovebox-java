@@ -4,6 +4,7 @@ import io.groovebox.audio.Sample;
 import io.groovebox.synth.LiveEffects;
 import io.groovebox.audio.Slices;
 import io.groovebox.model.Step;
+import io.groovebox.model.MixGain;
 
 import java.nio.file.Path;
 import java.util.ArrayList;
@@ -333,8 +334,6 @@ public sealed interface StudioTrack permits StudioTrack.Drums, StudioTrack.Melod
     String FREE_DELAY = "FREE";
 
     private static void checkGain(float gain) {
-        if (!Float.isFinite(gain) || gain < 0.0f || gain > 1.0f) {
-            throw new IllegalArgumentException("Gain must be between 0 and 1");
-        }
+        MixGain.requireValid(gain);
     }
 }

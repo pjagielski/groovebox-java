@@ -111,7 +111,7 @@ final class SessionFile {
         return new State(bpm, bars, new Scale(root, Scale.Mode.valueOf(d.text("scale"))),
                 d.text("chords"), d.text("code"), List.copyOf(tracks), selected, List.copyOf(rows),
                 properties.containsKey("drumSamplesFolder") ? d.path("drumSamplesFolder") : null,
-                properties.containsKey("master.gain") ? d.unit("master.gain") : 1,
+                properties.containsKey("master.gain") ? MixGain.requireValid(d.decimal("master.gain")) : 1,
                 properties.containsKey("master.muted") && d.bool("master.muted"));
     }
 
@@ -160,7 +160,7 @@ final class SessionFile {
     }
 
     private StudioTrack readTrack(String k) throws Exception {
-        String name = text(k + "name"); float gain = unit(k + "gain");
+        String name = text(k + "name"); float gain = decimal(k + "gain");
         boolean muted = bool(k + "muted"), soloed = bool(k + "soloed");
         return switch (text(k + "kind")) {
             case "drums" -> new StudioTrack.Drums(name, gain, muted, soloed);

@@ -11,6 +11,7 @@ import io.groovebox.model.DrumTrack;
 import io.groovebox.model.Drum;
 import io.groovebox.model.LoopTrack;
 import io.groovebox.model.MelodyTrack;
+import io.groovebox.model.MixGain;
 import io.groovebox.model.Note;
 import io.groovebox.model.Progression;
 import io.groovebox.model.Scale;
@@ -129,7 +130,7 @@ public final class Session {
             fallbackSynth = Sounds.resolveSynth(DemoJam.LEAD_SYNTH);
             rows.clear();
             for (Drum drum : List.of(Drum.KICK, Drum.SNARE, Drum.CLOSED_HAT, Drum.OPEN_HAT)) {
-                rows.add(GridRow.fromTrack(new DrumTrack(drum, "................", 1.0f)));
+                rows.add(emptyDrumRow(drum));
             }
             code = "";
             chords = "";
@@ -259,8 +260,7 @@ public final class Session {
     public boolean masterMuted() { return masterMuted; }
 
     public void setMasterGain(float gain) {
-        if (!Float.isFinite(gain) || gain < 0 || gain > 1) throw new IllegalArgumentException("Invalid master gain");
-        masterGain = gain;
+        masterGain = MixGain.requireValid(gain);
         publish();
     }
 
@@ -345,6 +345,19 @@ public final class Session {
         return List.copyOf(rows);
     }
 
+    /** Adds a silent row and returns its index so the box can select it. */
+    public int addDrumRow(Drum drum) {
+        GridRow row = emptyDrumRow(drum);
+        remember();
+        rows.add(row);
+        publish();
+        return rows.size() - 1;
+    }
+
+    private static GridRow emptyDrumRow(Drum drum) {
+        return GridRow.fromTrack(new DrumTrack(drum, "................", 1.0f));
+    }
+
     public String code() {
         return code;
     }
@@ -407,7 +420,7 @@ public final class Session {
 
     /** A track's level, heard at once and, like a mute, not a step for an undo. */
     public void setGain(int track, float gain) {
-        tracks.replace(track, tracks.get(track).withGain(Math.max(0.0f, Math.min(1.0f, gain))));
+        tracks.replace(track, tracks.get(track).withGain(Math.clamp(gain, 0.0f, MixGain.MAX)));
         publish();
     }
 

@@ -116,7 +116,7 @@ class DemoJamTest {
     }
 
     @Test
-    void theLeadSitsInTheMiddleWithThePedalUnderTheLine() {
+    void theLeadPlaysFourUpperNotesOverTheShortLowNotesBeforeTheEnding() {
         List<Note> lead = DemoJam.lead();
 
         assertTrue(lead.stream().mapToInt(DemoJamTest::pitch).max().orElseThrow() <= 79, "no higher than G5");
@@ -124,11 +124,16 @@ class DemoJamTest {
             double from = bar * Session.BEATS_PER_BAR;
             List<Note> inBar = lead.stream()
                     .filter(note -> note.beat() >= from && note.beat() < from + Session.BEATS_PER_BAR).toList();
-            int pedal = inBar.stream().filter(note -> note.durationBeats() < DemoJam.SUNG)
-                    .mapToInt(DemoJamTest::pitch).max().orElseThrow();
-            int line = inBar.stream().filter(note -> note.durationBeats() >= DemoJam.SUNG)
-                    .mapToInt(DemoJamTest::pitch).min().orElseThrow();
-            assertTrue(pedal < line, "bar " + (bar + 1));
+            assertEquals(List.of(0L, 3L, 6L, 14L),
+                    inBar.stream().filter(note -> note.durationBeats() >= DemoJam.SUNG)
+                            .map(note -> Math.round((note.beat() - from) * 4)).toList(),
+                    "bar " + (bar + 1));
+            List<Note> low = inBar.stream().filter(note -> note.durationBeats() < DemoJam.SUNG).toList();
+            assertEquals(List.of(1L, 2L, 4L, 5L, 7L, 9L, 10L, 12L, 13L),
+                    low.stream().map(note -> Math.round((note.beat() - from) * 4)).toList(),
+                    "low notes in bar " + (bar + 1));
+            int root = DemoJam.CHORDS[bar % DemoJam.CHORDS.length][0] - 12;
+            assertTrue(low.stream().allMatch(note -> pitch(note) == root));
         }
     }
 
@@ -141,26 +146,23 @@ class DemoJamTest {
     }
 
     @Test
-    void theLastBarRunsUpAloneWithoutThePedal() {
+    void theLastBarRunsUpToBringTheLoopBack() {
         double lastBar = (DemoJam.BARS - 1) * Session.BEATS_PER_BAR;
         List<Note> last = DemoJam.lead().stream().filter(note -> note.beat() >= lastBar).toList();
 
-        assertEquals(DemoJam.ACCENTS.length, last.size());
+        assertEquals(6, last.size());
         for (int i = 1; i < last.size(); i++) {
             assertTrue(pitch(last.get(i)) > pitch(last.get(i - 1)), "climbing");
         }
     }
 
     @Test
-    void theLineRingsAndThePedalTicks() {
-        assertTrue(DemoJam.SUNG > 2 * DemoJam.TICK);
+    void theOpeningKeepsItsFirstThreePitchesAndItsHeldLastNote() {
         double firstBar = Session.BEATS_PER_BAR;
-        List<Note> bar = DemoJam.lead().stream().filter(note -> note.beat() < firstBar).toList();
-        float line = (float) bar.stream().filter(note -> note.durationBeats() >= DemoJam.SUNG)
-                .mapToDouble(Note::velocity).min().orElseThrow();
-        float pedal = (float) bar.stream().filter(note -> note.durationBeats() < DemoJam.SUNG)
-                .mapToDouble(Note::velocity).max().orElseThrow();
-        assertTrue(line > pedal, "the line above the pedal");
+        List<Note> bar = DemoJam.lead().stream()
+                .filter(note -> note.beat() < firstBar && note.durationBeats() >= DemoJam.SUNG).toList();
+        assertEquals(List.of(69, 71, 76, 69), bar.stream().map(DemoJamTest::pitch).toList());
+        assertEquals(2 * DemoJam.SUNG, bar.getLast().durationBeats());
     }
 
     @Test

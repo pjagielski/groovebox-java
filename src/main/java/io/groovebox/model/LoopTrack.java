@@ -42,9 +42,7 @@ public record LoopTrack(Sample audio, double bars, float gain, List<Step> steps,
         if (!Double.isFinite(bars) || bars <= 0.0) {
             throw new IllegalArgumentException("A loop fills a positive number of bars, not " + bars);
         }
-        if (!Float.isFinite(gain) || gain < 0.0f || gain > 1.0f) {
-            throw new IllegalArgumentException("Gain must be between 0 and 1");
-        }
+        MixGain.requireValid(gain);
     }
 
     /** Whether the pass is laid out step by step rather than struck once and left to run. */

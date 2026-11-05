@@ -332,6 +332,9 @@ class AudioEngineLiveTest {
         jam.set(outward(new Song(120, 4, List.of(new MelodyTrack(melody.notes(), 4.0, 0.5f)))));
         render(renderer, 1);
         assertEquals(64, AudioEngine.sentVelocity(noteOn, renderer.trackGain(noteOn.track())));
+        jam.set(outward(new Song(120, 4, List.of(new MelodyTrack(melody.notes(), 4.0, 1.5f)))));
+        render(renderer, 1);
+        assertEquals(127, AudioEngine.sentVelocity(noteOn, renderer.trackGain(noteOn.track())));
     }
 
     @Test

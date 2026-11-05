@@ -14,6 +14,7 @@ import javafx.scene.control.ContextMenu;
 import javafx.scene.control.Label;
 import javafx.scene.control.Menu;
 import javafx.scene.control.MenuBar;
+import javafx.scene.control.MenuButton;
 import javafx.scene.control.MenuItem;
 import javafx.scene.control.RadioMenuItem;
 import javafx.scene.control.ScrollPane;
@@ -137,6 +138,7 @@ public final class Groovebox extends Application {
     private final Screen screen = new Screen();
     private final Pads pads = new Pads(INSIDE, this::pressed, this::otherPressed);
     private final HBox chips = new HBox(8);
+    private final MenuButton addDrum = new MenuButton("+ drum");
     private final ScrollPane trackScroll = new ScrollPane(chips);
     private final GridPane knobs = new GridPane();
     private final Button play = new Button();
@@ -146,6 +148,7 @@ public final class Groovebox extends Application {
         shown = "";
     });
     private final List<Strip> strips = new ArrayList<>();
+    private FxPad fxPad;
     private MixerView mixer;
     private VBox instrumentView;
     private VBox mixerPane;
@@ -218,7 +221,7 @@ public final class Groovebox extends Application {
 
     @Override
     public void stop() {
-        strips.forEach(Strip::release);
+        releaseEffects();
         playback.close();
     }
 
@@ -233,7 +236,7 @@ public final class Groovebox extends Application {
 
     private void togglePlayback() {
         if (playback.playing()) {
-            strips.forEach(Strip::release);
+            releaseEffects();
             playback.stop();
         } else {
             try {
@@ -728,6 +731,7 @@ public final class Groovebox extends Application {
     }
 
     private void showChips() {
+        addDrum.setVisible(selected instanceof Part.DrumRow);
         chips.getChildren().clear();
         for (int track = 0; track < session.tracks().size(); track++) {
             String name = session.tracks().get(track).name().toLowerCase(Locale.ROOT);
@@ -746,7 +750,7 @@ public final class Groovebox extends Application {
         }
     }
 
-    /** The tracks scroll within the box, with both import buttons always in reach. */
+    /** The tracks scroll within the box, with the add and import controls always in reach. */
     private Node trackBar() {
         ScrollPane scroll = trackScroll;
         scroll.setFitToHeight(true);
@@ -762,7 +766,26 @@ public final class Groovebox extends Application {
         midi.setOnAction(event -> chooseMidi(midi));
         Button loop = addTrackButton("+ loop");
         loop.setOnAction(event -> chooseLoop(loop));
-        HBox bar = new HBox(8, scroll, midi, loop);
+        addDrum.managedProperty().bind(addDrum.visibleProperty());
+        addDrum.setMinWidth(Region.USE_PREF_SIZE);
+        addDrum.setStyle("-fx-background-radius: 14; -fx-font-size: 13px; -fx-cursor: hand;");
+        addDrum.setAccessibleText("Add drum row");
+        for (Drum drum : Drum.values()) {
+            MenuItem sound = new MenuItem(switch (drum) {
+                case KICK -> "Kick";
+                case SNARE -> "Snare";
+                case CLOSED_HAT -> "Closed hi-hat";
+                case OPEN_HAT -> "Open hi-hat";
+                case CLAP -> "Clap";
+            });
+            sound.setOnAction(event -> {
+                int row = session.addDrumRow(drum);
+                playback.takeNow();
+                select(new Part.DrumRow(row));
+            });
+            addDrum.getItems().add(sound);
+        }
+        HBox bar = new HBox(8, scroll, addDrum, midi, loop);
         bar.setAlignment(Pos.CENTER_LEFT);
         return bar;
     }
@@ -1389,7 +1412,7 @@ public final class Groovebox extends Application {
 
     /** The effects played over the whole mix, with explicit locks and one release for all cards. */
     private Node performance() {
-        double width = (INSIDE - 24 - 3 * STRIP_GAP) / 4;
+        double width = (INSIDE - 24 - STRIP_GAP) / 2;
         double[] slices = {0.25, 0.5, 1.0, 2.0};
         strips.add(Strip.zones("Stutter", List.of("1/16", "1/8", "1/4", "1/2"), width, zone -> {
             var live = playback.live();
@@ -1397,27 +1420,24 @@ public final class Groovebox extends Application {
                 live.stutter(zone < 0 ? 0 : slices[(int) zone]);
             }
         }));
-        // low-pass to the left, high-pass to the right, nothing done at the middle
-        strips.add(Strip.continuous("Filter", width, value -> {
+        fxPad = new FxPad((filter, dub) -> {
             var live = playback.live();
             if (live != null) {
-                live.performance().filter(value);
+                live.performance().filter(filter);
+                live.performance().dub(dub);
             }
-        }));
-        strips.add(Strip.continuous("Dub", width, value -> {
-            var live = playback.live();
-            if (live != null) {
-                live.performance().dub(value);
-            }
-        }));
+        });
         strips.add(Strip.continuous("Talkbox", width, value -> {
             var live = playback.live();
             if (live != null) {
                 live.performance().talkbox(value);
             }
         }));
-        HBox row = new HBox(STRIP_GAP);
-        strips.forEach(strip -> row.getChildren().add(strip.node()));
+        VBox side = new VBox(6);
+        strips.forEach(strip -> side.getChildren().add(strip.compact()));
+        side.setPrefWidth(width); side.setMinWidth(350);
+        HBox.setHgrow(side, Priority.ALWAYS); HBox.setHgrow(fxPad, Priority.ALWAYS);
+        HBox row = new HBox(STRIP_GAP, fxPad, side);
         Label title = new Label("Master FX");
         title.setStyle("-fx-font-size: 13px; -fx-font-weight: bold; -fx-text-fill: " + Look.web(Look.INK) + ";");
         Label hint = new Label("All tracks · hold to perform · Lock to keep");
@@ -1425,13 +1445,18 @@ public final class Groovebox extends Application {
         Region gap = new Region(); HBox.setHgrow(gap, Priority.ALWAYS);
         Button release = new Button("Release FX"); release.setId("release-fx");
         release.setStyle("-fx-font-size: 11px; -fx-padding: 4 9;");
-        release.setOnAction(event -> strips.forEach(Strip::release));
+        release.setOnAction(event -> releaseEffects());
         HBox header = new HBox(8, title, hint, gap, release); header.setAlignment(Pos.CENTER_LEFT);
         VBox panel = new VBox(8, header, row); panel.setPadding(new Insets(8, 12, 8, 12));
         panel.setPrefHeight(122); panel.setMinHeight(122); panel.setMaxHeight(122);
         panel.setStyle("-fx-background-color: #e4e1d7; -fx-border-color: #c5c2b5; -fx-border-radius: 11; -fx-background-radius: 11;");
         panel.getStylesheets().add(Groovebox.class.getResource("master-fx.css").toExternalForm());
         return panel;
+    }
+
+    private void releaseEffects() {
+        strips.forEach(Strip::release);
+        if (fxPad != null) fxPad.release();
     }
 
     private static void showError(Throwable failure) {

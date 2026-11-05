@@ -20,13 +20,12 @@ import java.util.function.UnaryOperator;
  * notes, so the box sounds at once without a file of any kind - and played rather than typed: the
  * hands are uneven and the off-beat sixteenths a little late.
  *
- * <p>The lead is a tune over a pedal rather than an arpeggio: a line on the accents of a 3+3+2
- * rhythm, twice in a bar, and the chord's root ticking quietly on the sixteenths between them.
- * The first time round the chords the line asks, climbing; the second time it answers, coming
- * down from where the first left it, and its last bar drops the pedal and runs up the E7♭9 alone
- * to throw the loop back to its start. The line is written high and played {@link #LOWERED}
- * notes of its chord lower - a few inversions down rather than an octave - so it keeps its shape
- * and sits in the middle of the keyboard, the pedal an octave under it.
+ * <p>The lead opens each phrase with three plucks, then lets the echo and a quiet pedal carry
+ * the rhythm before a held note closes the bar. The first time round the chords the line asks;
+ * the second time it answers, and the last bar drops the pedal and runs up the E7♭9 to bring
+ * the loop back to its start. The line is written high
+ * and played {@link #LOWERED} notes of its chord lower, so it keeps its shape and sits in the
+ * middle of the keyboard.
  *
  * <p>The ninths are what keep it from the four chords everybody knows: the chords share so many
  * notes that the pad hardly moves while the bass walks under it, and the E's flat ninth is the F
@@ -41,7 +40,7 @@ public final class DemoJam {
     static final int BARS = 8;
     static final int SIXTEENTHS = 16;
 
-    // each chord, five notes from the root up, in MIDI numbers: what the lead's pedal and line are made of
+    // Each chord gives the lead five notes to move through, from the root up.
     static final int[][] CHORDS = {
             {69, 72, 76, 79, 83}, // Am9: A C E G B
             {65, 69, 72, 76, 79}, // Fmaj9: F A C E G
@@ -62,20 +61,20 @@ public final class DemoJam {
     // the last bass note before the chords come round: G sharp, the E chord's third and a semitone under A
     private static final int LEADING_NOTE = 32;
 
-    // the sixteenths of a bar the line falls on: 3+3+2, twice
-    static final int[] ACCENTS = {0, 3, 6, 8, 11, 14};
-    // the sixteenths the pedal ticks on: the rest of the bar but its last, which breathes before the next
-    private static final int[] PEDAL = {1, 2, 4, 5, 7, 9, 10, 12, 13};
+    private static final int[] PHRASE_STEPS = {0, 3, 6, 14};
+    private static final int[] ENDING_STEPS = {0, 3, 6, 8, 11, 14};
+    // The quiet root notes keep the original pulse under the sparser upper line.
+    private static final int[] PEDAL_STEPS = {1, 2, 4, 5, 7, 9, 10, 12, 13};
     // the line as written, a note an accent, a bar a row: four bars asking and four answering
     static final int[][] LINE = {
-            {76, 79, 83, 81, 79, 76}, // Am9    E G B A G E
-            {76, 79, 81, 79, 76, 72}, // Fmaj9  E G A G E C
-            {77, 76, 72, 74, 76, 77}, // Dm9    F E C D E F
-            {80, 77, 74, 71, 74, 77}, // E7♭9   G♯ F D B D F
-            {83, 81, 79, 76, 79, 81}, // Am9    B A G E G A
-            {84, 81, 79, 76, 77, 79}, // Fmaj9  C A G E F G
-            {81, 77, 76, 72, 74, 76}, // Dm9    A F E C D E
-            {71, 74, 77, 80, 83, 86}, // E7♭9   B D F G♯ B D, alone
+            {76, 79, 83, 76}, // Am9    E G B E
+            {76, 79, 81, 72}, // Fmaj9  E G A C
+            {77, 76, 72, 77}, // Dm9    F E C F
+            {80, 77, 74, 77}, // E7♭9   G♯ F D F
+            {83, 81, 79, 81}, // Am9    B A G A
+            {84, 81, 79, 79}, // Fmaj9  C A G G
+            {81, 77, 76, 76}, // Dm9    A F E E
+            {71, 74, 77, 80, 83, 86}, // E7♭9   B D F G♯ B D
     };
     /**
      * How many notes of its chord the line is played below where it is written: five would be an
@@ -84,9 +83,8 @@ public final class DemoJam {
     static final int LOWERED = 3;
     // how much later than the grid an off-beat sixteenth lands, in beats: about 10 ms here
     static final double SWING = 0.02;
-    // how long the line's notes and the pedal's sound, in beats: the line rings, the pedal is a tick
     static final double SUNG = 0.22;
-    static final double TICK = 0.08;
+    private static final double TICK = 0.08;
 
     private DemoJam() {
     }
@@ -97,8 +95,7 @@ public final class DemoJam {
         Instrument lead = Instrument.of(LEAD_SYNTH);
         lead.setMidi(0, 74, 64);
         // three squares rather than seven saws, a resonant filter opened less far by each pick: a
-        // hollower, more vocal pluck; the echo on the dotted eighth lands between the sixteenths
-        // and turns them into a running line
+        // hollower, more vocal pluck, with a dotted-eighth echo that trails into the rests
         tune(lead, DelaySync.DOTTED_EIGHTH, params -> params
                         .withWaveform(Waveform.SQUARE).withVoices(3).withDetune(21.2f)
                         .withCutoff(829.8f).withResonance(0.70f).withFilterEnvAmount(3877f),
@@ -145,22 +142,24 @@ public final class DemoJam {
         List<Note> notes = new ArrayList<>();
         for (int bar = 0; bar < BARS; bar++) {
             double barStart = bar * Session.BEATS_PER_BAR;
-            for (int accent = 0; accent < ACCENTS.length; accent++) {
-                int step = ACCENTS[accent];
+            int[] steps = bar == BARS - 1 ? ENDING_STEPS : PHRASE_STEPS;
+            int[] chord = CHORDS[bar % CHORDS.length];
+            for (int accent = 0; accent < steps.length; accent++) {
                 // the bar's first note hardest, and its last held over the breath before the next
-                float velocity = accent == 0 ? 0.95f : 0.82f;
-                double length = accent == ACCENTS.length - 1 ? 2 * SUNG : SUNG;
-                int pitch = lower(LINE[bar][accent], CHORDS[bar % CHORDS.length], LOWERED);
-                notes.add(new Note(at(barStart, step), new Voice.Pitch(pitch), length, velocity));
+                float velocity = switch (accent) {
+                    case 0 -> 0.95f;
+                    case 1 -> 0.79f;
+                    default -> 0.82f;
+                };
+                double length = accent == steps.length - 1 ? 2 * SUNG : SUNG;
+                int pitch = lower(LINE[bar][accent], chord, LOWERED);
+                notes.add(new Note(at(barStart, steps[accent]), new Voice.Pitch(pitch), length, velocity));
             }
-            if (bar == BARS - 1) {
-                continue;
-            }
-            // the root an octave under where the line was written, so under it as it is played
-            int root = CHORDS[bar % CHORDS.length][0] - 12;
-            for (int i = 0; i < PEDAL.length; i++) {
-                // every other tick a little harder, so the pedal rolls rather than drones
-                notes.add(new Note(at(barStart, PEDAL[i]), new Voice.Pitch(root), TICK, i % 2 == 0 ? 0.5f : 0.4f));
+            if (bar < BARS - 1) {
+                var root = new Voice.Pitch(chord[0] - 12);
+                for (int i = 0; i < PEDAL_STEPS.length; i++) {
+                    notes.add(new Note(at(barStart, PEDAL_STEPS[i]), root, TICK, i % 2 == 0 ? 0.5f : 0.4f));
+                }
             }
         }
         notes.sort(Comparator.comparingDouble(Note::beat));
