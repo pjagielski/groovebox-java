@@ -1,0 +1,158 @@
+# User guide
+
+[Back to README](../README.md)
+
+## What is in the box
+
+- **A step-sequenced drum kit.** The screen shows the whole kit and the pads show the selected
+  row's steps. A click cycles a step through its accents and a right-click empties it.
+  Choose a sound from **+ drum** to add and select an empty 16-step row. Each row
+  has its own tune, level, accent, decay and attack. The disco, house and dancehall patterns
+  are a right-click on the drums chip away, and every drum is synthesized unless `samples/` has
+  a file for it.
+
+  ![The drum kit on the screen, the kick's steps on the pads](drums.png)
+
+- **Synths written from scratch.** Six patches play the melodies: anthem lead, wide pad, chords,
+  pluck, sub bass and acid bass. Underneath is one engine: up to seven detuned voices of a
+  band-limited saw, square or sine, a diode waveshaper and a resonant filter with its own
+  envelope. Its knobs change the sound while it plays. A melody, whether from the demo or a
+  MIDI file, shows up as a piano roll of the bar, and each pad holds a sixteenth of it.
+
+  ![The lead's bar as a piano roll, its notes named on the pads](melody.png)
+
+- **Loops, sliced.** `+ loop` brings in a WAV or AIFF recording, plays it in time with the jam
+  and cuts it into quarters, eighths or sixteenths, one slice to a pad. Click a pad to give its
+  step the next slice, drag one pad onto another, or drag a slice off the waveform. A
+  right-click makes the step a rest.
+- **A channel per track.** Every track goes through drive, delay, reverb and bitcrush, and
+  ducks under the kick as far as you want it to. Each track has its own mute and solo.
+- **A compact mixer.** The title bar switches between **Instrument** and **Mixer**, without
+  changing the window size. Each channel has a volume fader, a dB readout, mute, solo and a live
+  peak meter. Extra channels scroll horizontally; the master stays in view. Double-click a
+  fader to return to 0 dB. Channel faders and Master can boost by up to +6 dB, and their levels
+  are saved with the session. Track meters show the signal before effects, and the master meter
+  shows the mix before the output limiter. Master volume and mute control local audio.
+  Pick a channel by its name, then **Edit instrument** to return to its pads and knobs.
+  Imported MIDI channels also offer **MIDI range…** directly from the mixer.
+
+  ![The compact mixer with track faders and a fixed master](mixer.png)
+
+- **Performance controls in Mixer.** The XY pad combines filter (left: low-pass, centre: off,
+  right: high-pass) and dub (up: more feedback). Click or drag to play both; releasing returns
+  them to neutral. **Lock XY** or Enter holds the setting; Escape releases it. Arrow keys move
+  either axis, with Shift for finer steps. Stutter and talkbox have separate controls and locks;
+  stutter offers 1/16, 1/8, 1/4 and 1/2 divisions. Right-click also toggles a lock.
+  **Release FX** and Stop clear every lock and release all four effects.
+- **MIDI in a jam.** `+ MIDI` lets you choose one track, its range and repeat setting from each
+  file. Preview it in the overview and piano roll, or use **Listen range** before **Add track**.
+  Only that part is added, with its own synth and MIDI channel. Audition pauses a playing jam
+  and resumes it when the dialog closes.
+  Right-click a track → **MIDI loop...** to edit its source or range while keeping its sound.
+  **From bar** and **Through bar** are inclusive: 5–8 plays four bars. For finer boundaries,
+  **Start beat** and **End beat** count from zero, with the end exclusive: **3.75–7.75** gives
+  a four-beat loop, including a pickup just before bar 2. Decimal commas also work.
+  Import keeps the jam's tempo. **Jam length** sets the shared pass length; longer ranges are
+  cut at that boundary. With repeat off, the chosen range plays once per jam pass.
+
+Nothing is shipped but code: no samples, no MIDI files, no native libraries.
+
+## Playing it
+
+| | |
+|---|---|
+| Space | play and stop |
+| Click a pad | cycle a drum step, sound a melody's note, or pick a loop's slice |
+| Right-click a pad | clear a drum step, or make a loop's step a rest |
+| Right-click a chip | another drum pattern, another synth, another recording |
+| Up / Down | the drum row above or below |
+| Left / Right | turn the page of steps while stopped |
+| Tab or `shift` | the knobs' second row of values, printed in orange |
+| Drag the tempo | half a BPM per step, with Shift held a tenth |
+
+## Running
+
+Needs JDK 25 (Gradle fetches one if it is missing).
+
+```
+./gradlew run
+```
+
+The box starts with an empty drum grid and no melody tracks. Add MIDI or audio loops, or
+write your own drum pattern. The title bar's **File** menu offers **New session** (Ctrl+N),
+**Import MIDI...** (Ctrl+I), **Import audio loop...** (Ctrl+Shift+I), and **Load demo**.
+**Playback → Play / Stop** also controls the transport. **File → Load demo** replaces the current jam with
+the demo written in code: Am9 Fmaj9 Dm9 E7♭9 under a plucked lead - a
+syncopated line with a quiet low pulse and a dotted-eighth echo, a pad pumping under the kick,
+a sub bass and a disco
+beat. Press space to play.
+
+**File → Load drum samples folder...** replaces the drum sounds during playback, leaving the
+notes and tracks in place. Pick a folder containing WAV files with these names (case does not matter):
+
+| Drum | File names |
+| --- | --- |
+| Kick | `bd.wav` or `kick.wav` |
+| Snare | `sd.wav` or `snare.wav` |
+| Closed hi-hat | `hh.wav`, `closed-hat.wav`, `closed_hat.wav`, or `hihat.wav` |
+| Open hi-hat | `oh.wav`, `open-hat.wav`, or `open_hat.wav` |
+| Clap | `cp.wav` or `clap.wav` |
+
+The short name takes priority when both are present. Missing sounds are synthesized; a report
+shows which files were loaded. An empty, unrecognized or broken kit leaves the previous kit intact.
+The chosen kit stays active for this app run, including new sessions and the demo, and its
+folder is restored when a saved session is opened.
+
+## Session files
+
+**File → Save session** (Ctrl+S) writes the entire workspace to a UTF-8 YAML file (`.yml` or `.yaml`).
+**Save session as...** (Ctrl+Shift+S) chooses another file; **Open session...** (Ctrl+O)
+restores it and leaves playback stopped. A failed open leaves the current workspace intact.
+Opening a session starts a fresh undo history.
+
+The document uses nested settings and lists: `session.version`, `master`, `tracks.selected`,
+`tracks.items` and `rows`. Notes and drum accents are lists too, with numbers and booleans
+written as native YAML values. It keeps track names and order, selection, gain, mute and solo,
+MIDI source tracks and exact beat ranges, repeat settings, edited notes, audio loops and their
+slice order, every synth and effect parameter, delay synchronization and each instrument's
+external MIDI routing. The drum grid includes accents, tuning, envelopes and row effects.
+A custom drum kit's folder is also saved.
+
+MIDI, audio and drum samples remain external files, with paths relative to the session file
+where possible. Move those files together with the session to keep the project usable.
+Edited notes and demo notes are written into the session itself. Existing `.properties`
+sessions and older single-MIDI configs can still be opened. Saving an opened properties
+file offers a `.yml` destination, keeping the old file intact. Simple YAML configs can use
+`file`, `track`, `fromBar`, `bars`, `synth` and `drums`; saving them writes the full session.
+`--config` accepts YAML and legacy properties files.
+MusicJam's `shape`, `worry`, `dre`, `giorgio` and `insomnia` pattern names are recognized.
+Older project-relative MIDI paths are searched from the config's directory and its ancestors,
+so the examples under `../musicjam/src/main/resources` can be opened directly.
+The old `loops` option belongs to MusicJam's finite playback; this box repeats until Stop.
+
+A jam can also start from a config naming a MIDI file for its melody:
+
+```
+./gradlew run --args="--config path/to/jam.yml"
+```
+
+```yaml
+file: song.mid
+track: 1
+bars: 2
+synth: pluck
+drums: disco
+```
+
+See [examples/jam.yml](../examples/jam.yml) for a commented starting point. Replace its MIDI path
+with your own file; MIDI files are not shipped with the app.
+
+## Testing
+
+`./gradlew test` runs the offline suite without an audio device. `./gradlew uiGestureTest`
+checks Master FX mouse and keyboard gestures, including the XY pad and right-click locking.
+That additional check requires a display, opens a small window, and plays no audio.
+
+GitHub Actions runs both checks on pull requests and pushes to `main`, using JDK 25 and a
+virtual display for JavaFX. Each run uploads the offline test reports as `test-reports`.
+The workflow can also be started manually from the Actions tab.
