@@ -135,7 +135,7 @@ public final class Groovebox extends Application {
     // each loop's waveform as the screen draws it, worked out once per recording
     private final Map<Sample, float[]> peaks = new IdentityHashMap<>();
 
-    private final Screen screen = new Screen();
+    private final Screen screen = new Screen(this::turnPage);
     private final Pads pads = new Pads(INSIDE, this::pressed, this::otherPressed);
     private final HBox chips = new HBox(8);
     private final MenuButton addDrum = new MenuButton("+ drum");
@@ -201,11 +201,7 @@ public final class Groovebox extends Application {
                 }
                 event.consume();
             } else if (event.getCode() == KeyCode.LEFT || event.getCode() == KeyCode.RIGHT) {
-                // while it plays the page follows the playhead; stopped, the arrows turn it
-                if (beat() < 0) {
-                    viewPage = Math.max(0, viewPage + (event.getCode() == KeyCode.RIGHT ? 1 : -1));
-                    shown = "";
-                }
+                turnPage(event.getCode() == KeyCode.RIGHT ? 1 : -1);
                 event.consume();
             }
         });
@@ -604,8 +600,23 @@ public final class Groovebox extends Application {
 
     /** The bar of the melody on the pads: the playhead's while it plays, the arrows' while not. */
     private int melodyBar(double beat) {
-        int bars = Math.max(1, (int) Math.ceil(session.bars()));
+        int bars = melodyBars();
         return beat >= 0 ? Steps.bar(beat) % bars : Math.min(viewPage, bars - 1);
+    }
+
+    private int melodyBars() {
+        return Math.max(1, (int) Math.ceil(session.bars()));
+    }
+
+    private void turnPage(int direction) {
+        if (mixing || playback.playing()) return;
+        int lastPage = switch (selected) {
+            case Part.Melody ignored -> melodyBars() - 1;
+            case Part.Loop(int track) -> Steps.pages(loopAt(track).slicing().order().size()) - 1;
+            case Part.DrumRow ignored -> 0;
+        };
+        viewPage = Math.clamp(Math.min(viewPage, lastPage) + direction, 0, lastPage);
+        shown = "";
     }
 
     private void audition(Instrument instrument, int pitch, float velocity) {
@@ -613,6 +624,32 @@ public final class Groovebox extends Application {
             playback.listening().audition(instrument.synth(), pitch, AUDITION_SECONDS, velocity);
         } catch (Exception failure) {
             showError(failure);
+        }
+    }
+
+    private void showNoteMenu(Node owner, Note note, double screenX, double screenY) {
+        Part part = selected;
+        MenuItem remove = new MenuItem("Delete note");
+        remove.setOnAction(event -> deleteMelodyNotes(part, note, false));
+        MenuItem removeByLength = new MenuItem("Delete notes of this length or longer");
+        removeByLength.setOnAction(event -> deleteMelodyNotes(part, note, true));
+        new ContextMenu(remove, removeByLength).show(owner, screenX, screenY);
+    }
+
+    private void showDrumRowMenu(Node owner, int row, double screenX, double screenY) {
+        MenuItem remove = new MenuItem("Delete drum row");
+        remove.setDisable(playback.playing() || session.rows().size() <= 1);
+        remove.setOnAction(event -> {
+            if (selected instanceof Part.DrumRow && !playback.playing() && session.removeDrumRow(row)) {
+                select(new Part.DrumRow(Math.min(row, session.rows().size() - 1)));
+            }
+        });
+        new ContextMenu(remove).show(owner, screenX, screenY);
+    }
+
+    private void deleteMelodyNotes(Part part, Note note, boolean atLeastAsLong) {
+        if (selected.equals(part) && !playback.playing() && session.removeMelodyNotes(note, atLeastAsLong)) {
+            shown = "";
         }
     }
 
@@ -690,10 +727,9 @@ public final class Groovebox extends Application {
             case Part.Melody(int track) -> {
                 StudioTrack.Melody melody = (StudioTrack.Melody) session.tracks().get(track);
                 List<Note> line = session.notesOf(melody.source(), session.loopBeats());
-                int bars = (int) Math.ceil(session.bars());
                 int bar = melodyBar(beat);
-                screen.drawMelody(melody.name(), session.scale(), line, bar, bars,
-                        beat < 0 ? -1 : beat % session.loopBeats());
+                screen.drawMelody(melody.name(), session.scale(), line, bar, melodyBars(),
+                        beat < 0 ? -1 : beat % session.loopBeats(), playback.playing());
                 pads.show(Steps.melody(line, bar));
                 pads.light(Steps.sixteenth(beat));
             }
@@ -724,6 +760,7 @@ public final class Groovebox extends Application {
     }
 
     private void showTransport() {
+        shown = "";
         boolean playing = playback.playing();
         play.setGraphic(playing ? Glyph.stop(15, Color.WHITE) : Glyph.play(17, Color.WHITE));
         play.setStyle("-fx-background-color: " + (playing ? "#a63d1d" : Look.PLAY)
@@ -1176,7 +1213,19 @@ public final class Groovebox extends Application {
         MenuItem toggle = new MenuItem("Play / Stop");
         toggle.setOnAction(event -> togglePlayback());
         transport.getItems().add(toggle);
-        bar.getMenus().addAll(file, transport);
+        Menu edit = new Menu("_Edit");
+        MenuItem undo = new MenuItem("Undo");
+        undo.setAccelerator(KeyCombination.keyCombination("Shortcut+Z"));
+        undo.setOnAction(event -> {
+            if (!playback.playing() && session.undo()) refreshJamView();
+        });
+        MenuItem redo = new MenuItem("Redo");
+        redo.setAccelerator(KeyCombination.keyCombination("Shortcut+Shift+Z"));
+        redo.setOnAction(event -> {
+            if (!playback.playing() && session.redo()) refreshJamView();
+        });
+        edit.getItems().addAll(undo, redo);
+        bar.getMenus().addAll(file, edit, transport);
         return bar;
     }
 
@@ -1300,10 +1349,26 @@ public final class Groovebox extends Application {
         knobs.setPrefWidth(KNOBS_WIDTH);
         knobs.setMinHeight(Screen.HEIGHT);
         knobs.setAlignment(Pos.TOP_CENTER);
-        Node display = screen.node();
+        Node display = screen.canvas();
         display.setOnMouseMoved(event -> display.setCursor(selected instanceof Part.Loop
                 || selected instanceof Part.DrumRow && Screen.drumRowAt(event.getY(), session.rows().size()) >= 0
+                || selected instanceof Part.Melody && screen.noteAt(event.getX(), event.getY()) != null
                 ? Cursor.HAND : Cursor.DEFAULT));
+        display.setOnContextMenuRequested(event -> {
+            if (selected instanceof Part.DrumRow) {
+                int row = Screen.drumRowAt(event.getY(), session.rows().size());
+                if (row >= 0) {
+                    showDrumRowMenu(display, row, event.getScreenX(), event.getScreenY());
+                    event.consume();
+                }
+            } else if (selected instanceof Part.Melody && !playback.playing() && !shown.isEmpty()) {
+                Note note = screen.noteAt(event.getX(), event.getY());
+                if (note != null) {
+                    showNoteMenu(display, note, event.getScreenX(), event.getScreenY());
+                    event.consume();
+                }
+            }
+        });
         display.setOnDragDetected(event -> {
             int slice = sliceOnScreen(event.getX());
             if (slice >= 0) {
@@ -1334,7 +1399,7 @@ public final class Groovebox extends Application {
                 select(new Part.DrumRow(row));
             }
         });
-        HBox top = new HBox(GAP, display, knobs);
+        HBox top = new HBox(GAP, screen.node(), knobs);
 
         play.setPrefSize(PLAY_WIDTH, Strip.HEIGHT);
         play.setMinSize(PLAY_WIDTH, Strip.HEIGHT);

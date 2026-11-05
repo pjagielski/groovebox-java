@@ -20,12 +20,10 @@ import java.util.function.UnaryOperator;
  * notes, so the box sounds at once without a file of any kind - and played rather than typed: the
  * hands are uneven and the off-beat sixteenths a little late.
  *
- * <p>The lead opens each phrase with three plucks, then lets the echo and a quiet pedal carry
- * the rhythm before a held note closes the bar. The first time round the chords the line asks;
- * the second time it answers, and the last bar drops the pedal and runs up the E7♭9 to bring
- * the loop back to its start. The line is written high
- * and played {@link #LOWERED} notes of its chord lower, so it keeps its shape and sits in the
- * middle of the keyboard.
+ * <p>Two plucks ask a question in one bar, and a single held note answers late in the next.
+ * The echo and a quiet pedal carry the rhythm in between. The last bar drops the pedal and runs
+ * up the E7♭9 to bring the loop back to its start. The line is written high and played
+ * {@link #LOWERED} notes of its chord lower so it sits in the middle of the keyboard.
  *
  * <p>The ninths are what keep it from the four chords everybody knows: the chords share so many
  * notes that the pad hardly moves while the bass walks under it, and the E's flat ninth is the F
@@ -61,19 +59,20 @@ public final class DemoJam {
     // the last bass note before the chords come round: G sharp, the E chord's third and a semitone under A
     private static final int LEADING_NOTE = 32;
 
-    private static final int[] PHRASE_STEPS = {0, 3, 6, 14};
+    private static final int[] QUESTION_STEPS = {0, 6};
+    private static final int[] ANSWER_STEPS = {14};
     private static final int[] ENDING_STEPS = {0, 3, 6, 8, 11, 14};
     // The quiet root notes keep the original pulse under the sparser upper line.
     private static final int[] PEDAL_STEPS = {1, 2, 4, 5, 7, 9, 10, 12, 13};
-    // the line as written, a note an accent, a bar a row: four bars asking and four answering
+    // Each pair gives the question and answer their pitches over the changing chords.
     static final int[][] LINE = {
-            {76, 79, 83, 76}, // Am9    E G B E
-            {76, 79, 81, 72}, // Fmaj9  E G A C
-            {77, 76, 72, 77}, // Dm9    F E C F
-            {80, 77, 74, 77}, // E7♭9   G♯ F D F
-            {83, 81, 79, 81}, // Am9    B A G A
-            {84, 81, 79, 79}, // Fmaj9  C A G G
-            {81, 77, 76, 76}, // Dm9    A F E E
+            {76, 83},         // Am9    E B
+            {72},             // Fmaj9  C
+            {77, 72},         // Dm9    F C
+            {77},             // E7♭9   F
+            {83, 79},         // Am9    B G
+            {79},             // Fmaj9  G
+            {81, 76},         // Dm9    A E
             {71, 74, 77, 80, 83, 86}, // E7♭9   B D F G♯ B D
     };
     /**
@@ -142,20 +141,22 @@ public final class DemoJam {
         List<Note> notes = new ArrayList<>();
         for (int bar = 0; bar < BARS; bar++) {
             double barStart = bar * Session.BEATS_PER_BAR;
-            int[] steps = bar == BARS - 1 ? ENDING_STEPS : PHRASE_STEPS;
+            boolean ending = bar == BARS - 1;
+            int[] steps = ending ? ENDING_STEPS : bar % 2 == 0 ? QUESTION_STEPS : ANSWER_STEPS;
             int[] chord = CHORDS[bar % CHORDS.length];
             for (int accent = 0; accent < steps.length; accent++) {
-                // the bar's first note hardest, and its last held over the breath before the next
-                float velocity = switch (accent) {
+                int step = steps[accent];
+                // The downbeat starts the question, and the late answer rings into the next bar.
+                float velocity = switch (step) {
                     case 0 -> 0.95f;
-                    case 1 -> 0.79f;
+                    case 3 -> 0.79f;
                     default -> 0.82f;
                 };
-                double length = accent == steps.length - 1 ? 2 * SUNG : SUNG;
+                double length = step == 14 ? 2 * SUNG : SUNG;
                 int pitch = lower(LINE[bar][accent], chord, LOWERED);
-                notes.add(new Note(at(barStart, steps[accent]), new Voice.Pitch(pitch), length, velocity));
+                notes.add(new Note(at(barStart, step), new Voice.Pitch(pitch), length, velocity));
             }
-            if (bar < BARS - 1) {
+            if (!ending) {
                 var root = new Voice.Pitch(chord[0] - 12);
                 for (int i = 0; i < PEDAL_STEPS.length; i++) {
                     notes.add(new Note(at(barStart, PEDAL_STEPS[i]), root, TICK, i % 2 == 0 ? 0.5f : 0.4f));

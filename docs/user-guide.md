@@ -64,9 +64,13 @@ Nothing is shipped but code: no samples, no MIDI files, no native libraries.
 | Space | play and stop |
 | Click a pad | cycle a drum step, sound a melody's note, or pick a loop's slice |
 | Right-click a pad | clear a drum step, or make a loop's step a rest |
+| Right-click a row in the drum grid | delete the row while stopped. The kit keeps at least one row |
+| Right-click a note in the piano roll | delete it, or delete all notes of that length or longer on the track, while stopped |
+| Ctrl+Z / Ctrl+Shift+Z | undo or redo while stopped |
 | Right-click a chip | another drum pattern, another synth, another recording |
 | Up / Down | the drum row above or below |
 | Left / Right | turn the page of steps while stopped |
+| ‹ / › next to the bar number | go to the previous or next melody bar while stopped |
 | Tab or `shift` | the knobs' second row of values, printed in orange |
 | Drag the tempo | half a BPM per step, with Shift held a tenth |
 
@@ -83,8 +87,8 @@ write your own drum pattern. The title bar's **File** menu offers **New session*
 **Import MIDI...** (Ctrl+I), **Import audio loop...** (Ctrl+Shift+I), and **Load demo**.
 **Playback → Play / Stop** also controls the transport. **File → Load demo** replaces the current jam with
 the demo written in code: Am9 Fmaj9 Dm9 E7♭9 under a plucked lead - a
-syncopated line with a quiet low pulse and a dotted-eighth echo, a pad pumping under the kick,
-a sub bass and a disco
+two-bar call and response over a quiet low pulse, with a dotted-eighth echo, a pad pumping under
+the kick, a sub bass and a disco
 beat. Press space to play.
 
 **File → Load drum samples folder...** replaces the drum sounds during playback, leaving the

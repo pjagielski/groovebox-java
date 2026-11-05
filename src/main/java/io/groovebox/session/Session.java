@@ -17,6 +17,7 @@ import io.groovebox.model.Progression;
 import io.groovebox.model.Scale;
 import io.groovebox.model.Song;
 import io.groovebox.model.Track;
+import io.groovebox.model.Voice;
 import io.groovebox.synth.DelaySync;
 import io.groovebox.synth.EffectParams;
 import io.groovebox.synth.PitchSynth;
@@ -354,6 +355,17 @@ public final class Session {
         return rows.size() - 1;
     }
 
+    /** Removes one row as an undoable edit while keeping at least one row in the kit. */
+    public boolean removeDrumRow(int row) {
+        if (rows.size() <= 1 || row < 0 || row >= rows.size()) {
+            return false;
+        }
+        remember();
+        rows.remove(row);
+        publish();
+        return true;
+    }
+
     private static GridRow emptyDrumRow(Drum drum) {
         return GridRow.fromTrack(new DrumTrack(drum, "................", 1.0f));
     }
@@ -445,6 +457,35 @@ public final class Session {
             tracks.replace(index, melody.withSource(next));
             publish();
         }
+    }
+
+    /** Removes the indicated note, or all pitched notes at least as long, as one edit. */
+    public boolean removeMelodyNotes(Note shownNote, boolean atLeastAsLong) {
+        if (!(tracks.selected() instanceof StudioTrack.Melody melody)
+                || !(shownNote.voice() instanceof Voice.Pitch)) {
+            return false;
+        }
+        double length = loopBeats();
+        List<Note> visible = notesOf(melody.source(), length);
+        int index = visible.lastIndexOf(shownNote);
+        if (index < 0) {
+            return false;
+        }
+        List<Note> notes = visible;
+        Note target = shownNote;
+        if (melody.source() instanceof MelodySource.OwnNotes own) {
+            // The roll can show a clipped note at the loop boundary. Edit its full source and
+            // retain the notes beyond the loop if they do not match the deletion.
+            notes = own.notes();
+            target = notes.stream().filter(note -> note.beat() < length).skip(index).findFirst().orElseThrow();
+        }
+        double duration = target.durationBeats();
+        List<Note> remaining = atLeastAsLong
+                ? notes.stream().filter(note -> !(note.voice() instanceof Voice.Pitch)
+                        || note.durationBeats() < duration).toList()
+                : NoteEdits.remove(notes, target);
+        changeSource(new MelodySource.OwnNotes(remaining, melody.window()));
+        return true;
     }
 
     /** A MIDI track's source and range changed together, keeping its instrument, mix and identity. */

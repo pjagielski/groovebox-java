@@ -11,6 +11,38 @@ import static org.junit.jupiter.api.Assertions.*;
 
 class EmptySessionTest {
     @Test
+    void removingOneOfTwoHatRowsKeepsTheOtherAndCanBeUndone() {
+        Session session = new Session();
+        DemoJam.startIn(session);
+        var original = session.rows();
+        assertEquals(Drum.CLOSED_HAT, original.get(1).drum());
+        assertEquals(Drum.CLOSED_HAT, original.get(2).drum());
+        var before = session.jam().song().tracks();
+
+        assertTrue(session.removeDrumRow(2));
+        assertEquals(original.subList(0, 2), session.rows());
+        var heard = session.jam().song().tracks();
+        assertEquals(before.subList(0, 2), heard.subList(0, 2));
+        assertEquals(before.subList(3, before.size()), heard.subList(2, heard.size()));
+        assertTrue(session.undo());
+        assertEquals(original, session.rows());
+        assertTrue(session.redo());
+        assertEquals(original.subList(0, 2), session.rows());
+    }
+
+    @Test
+    void theLastDrumRowStaysEditable() {
+        Session session = new Session();
+        session.startEmpty();
+        while (session.rows().size() > 1) {
+            assertTrue(session.removeDrumRow(session.rows().size() - 1));
+        }
+        assertFalse(session.removeDrumRow(0));
+        session.cycleAccent(0, 0);
+        assertEquals(0.8f, session.rows().getFirst().accents()[0]);
+    }
+
+    @Test
     void anAddedDrumCanBeSequencedSavedAndUndone(@TempDir Path directory) throws Exception {
         Session session = new Session();
         DemoJam.startIn(session);

@@ -1,9 +1,18 @@
 package io.groovebox.app;
 
+import javafx.geometry.BoundingBox;
+import javafx.geometry.Insets;
+import javafx.geometry.Pos;
 import javafx.geometry.VPos;
 import javafx.scene.Node;
 import javafx.scene.canvas.Canvas;
 import javafx.scene.canvas.GraphicsContext;
+import javafx.scene.control.Button;
+import javafx.scene.control.Label;
+import javafx.scene.control.Tooltip;
+import javafx.scene.layout.HBox;
+import javafx.scene.layout.Region;
+import javafx.scene.layout.StackPane;
 import javafx.scene.paint.Color;
 import javafx.scene.text.Font;
 import javafx.scene.text.TextAlignment;
@@ -16,6 +25,7 @@ import io.groovebox.session.Session;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
+import java.util.function.IntConsumer;
 
 /**
  * The box's screen: green on black, a bar at a time. For the drums it shows the whole kit, a row a
@@ -34,12 +44,63 @@ final class Screen {
     private static final Font SMALL = Font.font("Consolas", 11);
 
     private final Canvas canvas = new Canvas(WIDTH, HEIGHT);
+    private final Button previousBar = barButton("‹", "Previous bar (Left Arrow)");
+    private final Button nextBar = barButton("›", "Next bar (Right Arrow)");
+    private final Label barNumber = new Label();
+    private final HBox barPicker = new HBox(5, previousBar, barNumber, nextBar);
+    private final StackPane view = new StackPane(canvas, barPicker);
+    private final List<NoteHit> noteHits = new ArrayList<>();
+
+    private record NoteHit(Note note, BoundingBox bounds) {
+    }
+
+    Screen(IntConsumer turnBar) {
+        previousBar.setId("previous-bar");
+        previousBar.setOnAction(event -> turnBar.accept(-1));
+        nextBar.setId("next-bar");
+        nextBar.setOnAction(event -> turnBar.accept(1));
+        barNumber.setId("bar-number");
+        barNumber.setStyle("-fx-font-family: Consolas; -fx-font-size: 11px; -fx-text-fill: "
+                + Look.web(Look.SCREEN_TEXT) + ";");
+        barPicker.setAlignment(Pos.CENTER);
+        barPicker.setMaxSize(Region.USE_PREF_SIZE, Region.USE_PREF_SIZE);
+        barPicker.setPickOnBounds(false);
+        barPicker.setVisible(false);
+        StackPane.setAlignment(barPicker, Pos.TOP_RIGHT);
+        StackPane.setMargin(barPicker, new Insets(4, 12, 0, 0));
+    }
+
+    private static Button barButton(String arrow, String description) {
+        Button button = new Button(arrow);
+        button.setAccessibleText(description);
+        button.setTooltip(new Tooltip(description));
+        button.setMinSize(26, 24);
+        button.setPrefSize(26, 24);
+        button.setStyle("-fx-background-color: " + Look.web(Look.CELL_NOW)
+                + "; -fx-background-radius: 5; -fx-padding: 0; -fx-font-size: 16px; -fx-text-fill: "
+                + Look.web(Look.SCREEN_TEXT) + "; -fx-cursor: hand;");
+        return button;
+    }
 
     Node node() {
+        return view;
+    }
+
+    Node canvas() {
         return canvas;
     }
 
+    Note noteAt(double x, double y) {
+        for (NoteHit hit : noteHits.reversed()) {
+            if (hit.bounds().contains(x, y)) {
+                return hit.note();
+            }
+        }
+        return null;
+    }
+
     void drawDrums(List<GridRow> rows, int selected, double beat) {
+        barPicker.setVisible(false);
         GraphicsContext g = begin("drums");
         double cell = (RIGHT - LEFT) / Steps.PADS;
         double rowHeight = drumRowHeight(rows.size());
@@ -86,6 +147,7 @@ final class Screen {
      */
     void drawLoop(String name, String cut, float[] peaks, int frameCount, List<Integer> starts,
                   List<Integer> order, int page, int current, int chosen, double passFraction) {
+        barPicker.setVisible(false);
         int pages = Steps.pages(order.size());
         GraphicsContext g = begin(name.toLowerCase(Locale.ROOT) + " · " + cut);
         if (pages > 1) {
@@ -199,13 +261,13 @@ final class Screen {
         return Math.min(26, (BOTTOM - TOP) / Math.max(1, count));
     }
 
-    void drawMelody(String name, Scale scale, List<Note> line, int bar, int bars, double beat) {
+    void drawMelody(String name, Scale scale, List<Note> line, int bar, int bars, double beat, boolean playing) {
+        barPicker.setVisible(true);
+        barNumber.setText("bar " + (bar + 1) + "/" + bars);
+        previousBar.setDisable(playing || bar == 0);
+        nextBar.setDisable(playing || bar == bars - 1);
         GraphicsContext g = begin(name.toLowerCase(Locale.ROOT)
                 + (scale.chosen() ? " · " + scale.toString().toLowerCase(Locale.ROOT) : ""));
-        g.setFont(SMALL);
-        g.setTextAlign(TextAlignment.RIGHT);
-        g.setFill(Look.SCREEN_DIM);
-        g.fillText("bar " + (bar + 1) + "/" + bars, RIGHT, 16);
 
         int low = 127;
         int high = 0;
@@ -254,7 +316,12 @@ final class Screen {
             double y = BOTTOM - (pitch - low + 1) * rowHeight;
             boolean sounding = beat >= note.beat() && beat < end;
             g.setFill(sounding ? Look.SCREEN_TEXT : Look.CELL_ON);
-            g.fillRoundRect(x0 + 1, y + 1, Math.max(2, x1 - x0 - 2), Math.max(2, rowHeight - 2), 3, 3);
+            double width = Math.max(2, x1 - x0 - 2);
+            double height = Math.max(2, rowHeight - 2);
+            g.fillRoundRect(x0 + 1, y + 1, width, height, 3, 3);
+            if (beat < 0) {
+                noteHits.add(new NoteHit(note, new BoundingBox(x0 + 1, y + 1, width, height)));
+            }
         }
         if (beat >= from && beat < to) {
             double x = LEFT + (beat - from) / Steps.PAD_BEATS * cell;
@@ -266,6 +333,7 @@ final class Screen {
     }
 
     private GraphicsContext begin(String title) {
+        noteHits.clear();
         GraphicsContext g = canvas.getGraphicsContext2D();
         g.setFill(Look.SCREEN);
         g.fillRoundRect(0, 0, WIDTH, HEIGHT, 10, 10);

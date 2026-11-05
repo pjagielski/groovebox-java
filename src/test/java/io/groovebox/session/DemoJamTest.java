@@ -17,6 +17,42 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class DemoJamTest {
 
+    @Test
+    void removingLongLeadNotesKeepsTheLowPulseAndCanBeUndone() {
+        Session session = demo();
+        session.tracks().select(1);
+        var lead = (StudioTrack.Melody) session.tracks().selected();
+        List<Note> original = session.notesOf(lead.source(), session.loopBeats());
+        Note first = original.getFirst();
+
+        assertTrue(session.removeMelodyNotes(first, true));
+        var edited = (StudioTrack.Melody) session.tracks().selected();
+        assertEquals(original.stream().filter(note -> note.durationBeats() < first.durationBeats()).toList(),
+                session.notesOf(edited.source(), session.loopBeats()));
+        assertTrue(session.undo());
+        assertEquals(lead, session.tracks().selected());
+
+        assertTrue(session.removeMelodyNotes(first, false));
+        edited = (StudioTrack.Melody) session.tracks().selected();
+        assertEquals(original.subList(1, original.size()), session.notesOf(edited.source(), session.loopBeats()));
+    }
+
+    @Test
+    void removingANoteClippedByTheLoopKeepsTheOtherBars() {
+        Session session = demo();
+        session.tracks().select(1);
+        var crossing = new Note(3.75, new Voice.Pitch(60), 1, 0.8f);
+        var later = new Note(4, new Voice.Pitch(62), 0.25, 0.8f);
+        session.changeSource(new MelodySource.OwnNotes(List.of(crossing, later), null));
+        session.setBars(1);
+        var lead = (StudioTrack.Melody) session.tracks().selected();
+        Note clipped = session.notesOf(lead.source(), session.loopBeats()).getFirst();
+
+        assertTrue(session.removeMelodyNotes(clipped, false));
+        var edited = (StudioTrack.Melody) session.tracks().selected();
+        assertEquals(List.of(later), session.notesOf(edited.source(), 8));
+    }
+
     private static Session demo() {
         Session session = new Session();
         DemoJam.startIn(session);
@@ -116,7 +152,7 @@ class DemoJamTest {
     }
 
     @Test
-    void theLeadPlaysFourUpperNotesOverTheShortLowNotesBeforeTheEnding() {
+    void theLeadAlternatesAQuestionAndLateAnswerOverTheShortLowNotes() {
         List<Note> lead = DemoJam.lead();
 
         assertTrue(lead.stream().mapToInt(DemoJamTest::pitch).max().orElseThrow() <= 79, "no higher than G5");
@@ -124,7 +160,8 @@ class DemoJamTest {
             double from = bar * Session.BEATS_PER_BAR;
             List<Note> inBar = lead.stream()
                     .filter(note -> note.beat() >= from && note.beat() < from + Session.BEATS_PER_BAR).toList();
-            assertEquals(List.of(0L, 3L, 6L, 14L),
+            List<Long> expected = bar % 2 == 0 ? List.of(0L, 6L) : List.of(14L);
+            assertEquals(expected,
                     inBar.stream().filter(note -> note.durationBeats() >= DemoJam.SUNG)
                             .map(note -> Math.round((note.beat() - from) * 4)).toList(),
                     "bar " + (bar + 1));
@@ -157,12 +194,12 @@ class DemoJamTest {
     }
 
     @Test
-    void theOpeningKeepsItsFirstThreePitchesAndItsHeldLastNote() {
-        double firstBar = Session.BEATS_PER_BAR;
-        List<Note> bar = DemoJam.lead().stream()
-                .filter(note -> note.beat() < firstBar && note.durationBeats() >= DemoJam.SUNG).toList();
-        assertEquals(List.of(69, 71, 76, 69), bar.stream().map(DemoJamTest::pitch).toList());
-        assertEquals(2 * DemoJam.SUNG, bar.getLast().durationBeats());
+    void theOpeningAsksWithAAndEAndAnswersWithAHeldF() {
+        List<Note> phrase = DemoJam.lead().stream()
+                .filter(note -> note.beat() < 2 * Session.BEATS_PER_BAR && note.durationBeats() >= DemoJam.SUNG)
+                .toList();
+        assertEquals(List.of(69, 76, 65), phrase.stream().map(DemoJamTest::pitch).toList());
+        assertEquals(2 * DemoJam.SUNG, phrase.getLast().durationBeats());
     }
 
     @Test
