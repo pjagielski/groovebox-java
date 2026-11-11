@@ -1,0 +1,377 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>The latency machine | Groovebox Java</title>
+  <style>
+    :root {
+      color-scheme: dark;
+      --bg: #0e1012; --panel: #181b1f; --well: #0a0b0d; --edge: #2b3037; --text: #e9ecef; --dim: #8d96a1;
+      --amber: #ffb224; --teal: #3ad6c0; --pink: #ff4f8f; --red: #ff5a4f;
+      --mono: ui-monospace, "Cascadia Mono", "SF Mono", Menlo, Consolas, monospace;
+    }
+    * { box-sizing: border-box; }
+    body { margin: 0; background: var(--bg); color: var(--text); font: 1rem/1.6 system-ui, "Segoe UI", sans-serif; }
+    main { width: min(100% - 2rem, 68rem); margin: 0 auto; padding: clamp(2rem, 6vh, 4rem) 0 5rem; }
+    a { color: var(--teal); text-underline-offset: .2em; }
+    code { font-family: var(--mono); font-size: .9em; }
+    .eyebrow, .label { font: .72rem/1.3 var(--mono); letter-spacing: .14em; text-transform: uppercase; color: var(--dim); }
+    h1 { font-size: clamp(2.4rem, 7vw, 4.8rem); line-height: 1; letter-spacing: -.035em; margin: .8rem 0 1.2rem; font-weight: 750; text-wrap: balance; }
+    h1 span { color: var(--amber); }
+    .lede { font-size: clamp(1.08rem, 2vw, 1.3rem); line-height: 1.5; max-width: 46rem; color: #cfd5db; margin: 0 0 2rem; }
+    h2 { font-size: 1.5rem; letter-spacing: -.01em; margin: 3rem 0 1rem; }
+
+    .machine { background: var(--panel); border: 1px solid var(--edge); border-radius: 1rem; padding: clamp(.9rem, 2.5vw, 1.5rem); box-shadow: 0 1.5rem 4rem #0008, inset 0 1px 0 #ffffff10; }
+    .rows { display: grid; gap: .4rem; }
+    .row { display: grid; grid-template-columns: 3.6rem 1fr; align-items: center; gap: .6rem; }
+    .steps { display: grid; grid-template-columns: repeat(16, 1fr); gap: clamp(2px, .5vw, 6px); }
+    .steps button { aspect-ratio: 1; max-height: 2.4rem; width: 100%; padding: 0; border: 1px solid var(--edge); border-radius: .3rem; background: var(--well); cursor: pointer; transition: background .08s; }
+    .steps button:nth-child(4n+1) { border-color: #444c56; }
+    .steps button[aria-pressed="true"] { background: color-mix(in srgb, var(--c) 55%, var(--well)); border-color: var(--c); }
+    .steps button.now { box-shadow: 0 0 0 2px var(--text); }
+    .steps button[aria-pressed="true"].now { background: var(--c); }
+    :focus-visible { outline: 2px solid var(--teal); outline-offset: 2px; }
+    .belt { margin: 1rem 0; background: var(--well); border: 1px solid var(--edge); border-radius: .6rem; height: clamp(11rem, 26vw, 15rem); }
+    canvas { display: block; width: 100%; height: 100%; }
+
+    .readouts { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr)); gap: .75rem; }
+    .card { background: var(--well); border: 1px solid var(--edge); border-radius: .6rem; padding: .8rem 1rem; }
+    .card.wide { grid-column: span 2; }
+    @media (max-width: 34rem) { .card.wide { grid-column: auto; } }
+    .big { font: 600 clamp(1.7rem, 4vw, 2.4rem)/1.1 var(--mono); font-variant-numeric: tabular-nums; margin: .25rem 0; }
+    .big small { font-size: .5em; color: var(--dim); font-weight: 400; }
+    .stack { display: flex; height: .55rem; border-radius: .3rem; overflow: hidden; background: var(--edge); margin: .5rem 0 .4rem; }
+    .stack i { display: block; width: 0; transition: width .15s; }
+    .legend { display: flex; flex-wrap: wrap; gap: .1rem 1rem; font: .74rem/1.5 var(--mono); color: var(--dim); }
+    .legend b { font-weight: 400; color: var(--text); }
+    .legend span::before { content: "■ "; color: var(--c); }
+    .sub { font: .74rem/1.5 var(--mono); color: var(--dim); min-height: 1.5em; }
+    #underruns.bad { color: var(--red); }
+
+    .controls { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 11rem), 1fr)); gap: .9rem 1rem; margin-top: 1rem; align-items: end; }
+    .controls label { display: grid; gap: .3rem; }
+    .controls label > span { display: flex; justify-content: space-between; gap: .5rem; }
+    select, input[type="range"] { width: 100%; min-height: 2.4rem; font: inherit; color: inherit; }
+    select { background: var(--well); border: 1px solid var(--edge); border-radius: .4rem; padding: 0 .5rem; }
+    input { accent-color: var(--amber); margin: 0; }
+    .btn { font: 600 .95rem/1.2 system-ui, sans-serif; color: var(--text); background: #252a30; border: 1px solid #3c444d; border-bottom-width: 3px; border-radius: .5rem; min-height: 2.9rem; padding: .4rem .9rem; cursor: pointer; }
+    .btn:active { transform: translateY(2px); border-bottom-width: 1px; margin-bottom: 2px; }
+    .pad { background: var(--pink); border-color: #b3285b; color: #1a0410; font-size: 1.1rem; min-height: 4rem; grid-row: span 2; align-self: stretch; }
+    .pad kbd { display: block; font: 400 .72rem var(--mono); opacity: .75; }
+    .check { display: flex !important; align-items: center; gap: .5rem; min-height: 2.4rem; }
+    .check input { width: 1.1rem; height: 1.1rem; }
+
+    .tries { list-style: none; counter-reset: t; padding: 0; margin: 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 18rem), 1fr)); gap: 1rem; }
+    .tries li { counter-increment: t; border-top: 2px solid var(--c); padding-top: .8rem; }
+    .tries li::before { content: "EXPERIMENT " counter(t); font: .72rem var(--mono); letter-spacing: .14em; color: var(--c); }
+    .tries h3 { margin: .2rem 0 .4rem; font-size: 1.1rem; }
+    .tries p { margin: 0; color: #cfd5db; }
+    .map { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 20rem), 1fr)); gap: 0 2.5rem; color: #cfd5db; }
+    .map dt { font: .8rem var(--mono); color: var(--amber); margin-top: 1rem; }
+    .map dd { margin: .2rem 0 0; }
+    .foot { margin-top: 3rem; font: .8rem/1.6 var(--mono); color: var(--dim); }
+  </style>
+</head>
+<body>
+<main>
+  <p class="eyebrow">Groovebox Java · audio engineering for Java developers</p>
+  <h1>The latency <span>machine</span></h1>
+  <p class="lede">A groovebox has two timing problems. Notes in a pattern must land exactly where the music says. A pad you hit must sound as soon as possible. This is a slowed-down model of Groovebox's audio path where you can watch both happen on one conveyor belt, and break it.</p>
+
+  <section class="machine" aria-label="Audio path simulator">
+    <div class="rows">
+      <div class="row"><span class="label">Kick</span><div class="steps" id="kick" style="--c: var(--amber)"></div></div>
+      <div class="row"><span class="label">Synth</span><div class="steps" id="synth" style="--c: var(--teal)"></div></div>
+    </div>
+    <div class="belt"><canvas id="belt" role="img" aria-label="Blocks of audio moving from the render thread on the right, through the output queue, to the speaker on the left"></canvas></div>
+
+    <div class="readouts">
+      <div class="card wide">
+        <span class="label">Pad press → sound</span>
+        <div class="big" id="lat">—<small> ms</small></div>
+        <div class="stack" aria-hidden="true"><i id="s-wait" style="background: var(--pink)"></i><i id="s-queue" style="background: var(--teal)"></i><i id="s-tail" style="background: var(--amber)"></i></div>
+        <div class="legend">
+          <span style="--c: var(--pink)">next block <b id="l-wait">—</b></span>
+          <span style="--c: var(--teal)">queue <b id="l-queue">—</b></span>
+          <span style="--c: var(--amber)">limiter + device <b id="l-tail">—</b></span>
+        </div>
+        <div class="sub" id="history">Hit the pad to measure.</div>
+      </div>
+      <div class="card">
+        <span class="label">Audio waiting in the queue</span>
+        <div class="big" id="queued">0<small> ms</small></div>
+        <div class="sub" id="cap"></div>
+      </div>
+      <div class="card">
+        <span class="label">Dropouts</span>
+        <div class="big" id="underruns">0</div>
+        <div class="sub">The queue ran dry.</div>
+      </div>
+    </div>
+
+    <div class="controls">
+      <button type="button" class="btn pad" id="pad">HIT THE PAD<kbd>or press Space</kbd></button>
+      <label><span class="label">Block size</span>
+        <select id="size"><option>128</option><option>256</option><option selected>512</option><option>1024</option></select>
+      </label>
+      <label><span><span class="label">Queue room</span><output class="label" id="slots-out" for="slots">8 blocks</output></span>
+        <input type="range" id="slots" min="2" max="8" value="8">
+      </label>
+      <label><span class="label">Speed</span>
+        <select id="speed"><option value="1">Real time</option><option value="0.125" selected>8× slower</option><option value="0.025">40× slower</option></select>
+      </label>
+      <button type="button" class="btn" id="stall">Stall the render thread 60 ms</button>
+      <label class="check"><input type="checkbox" id="sound"> <span>Sound on</span></label>
+    </div>
+  </section>
+
+  <h2>Three things to try</h2>
+  <ol class="tries">
+    <li style="--c: var(--pink)">
+      <h3>Hit the pad a few times</h3>
+      <p>The delay is never the same twice. A pad hit waits for the next block to be rendered, and that wait depends on where in the block you happened to press. The pink tick always sits at the very start of a block.</p>
+    </li>
+    <li style="--c: var(--teal)">
+      <h3>Shrink the queue, then stall</h3>
+      <p>Two blocks of queue feel much snappier. Now press Stall: a 60 ms pause in the render thread, the size of a garbage collection or a busy CPU. The belt runs dry and you get a dropout. Eight blocks ride it out.</p>
+    </li>
+    <li style="--c: var(--amber)">
+      <h3>Watch the pattern ticks</h3>
+      <p>Amber and teal ticks sit anywhere inside a block, at the exact frame the tempo asks for. They all ride the same belt, so the gaps between them never change, however long the belt is. Latency delays the rhythm. It does not bend it.</p>
+    </li>
+  </ol>
+
+  <h2>What the parts are in the Java code</h2>
+  <dl class="map">
+    <div><dt>A tick inside a block</dt><dd>The renderer mixes up to the note's frame, starts the voice, and mixes the rest of the block. <a href="../src/main/java/io/groovebox/audio/TempoMap.java">TempoMap</a> turns beats into frame numbers at 44,100 frames per second.</dd></div>
+    <div><dt>The render thread</dt><dd><code>LiveRenderer</code> in <a href="../src/main/java/io/groovebox/audio/AudioEngine.java">AudioEngine.java</a>. It reads the jam from an <code>AtomicReference</code> once per block, which is why a pad hit waits for the next one.</dd></div>
+    <div><dt>The belt</dt><dd>The buffer of a <code>SourceDataLine</code>. Groovebox asks for eight blocks. <code>write()</code> blocks while it is full, so the render thread naturally keeps it topped up.</dd></div>
+    <div><dt>Limiter + device</dt><dd>The <a href="../src/main/java/io/groovebox/audio/Limiter.java">limiter</a> looks ahead 2 ms. The 20 ms for the operating system and the sound card is an assumption here. Measure yours with a loopback cable.</dd></div>
+    <div><dt>The step lights</dt><dd>They follow what you hear, not what was rendered. Groovebox reads the line's playback position for its playhead. <a href="../src/main/java/io/groovebox/audio/PlaybackClock.java">PlaybackClock.java</a></dd></div>
+    <div><dt>Sound on</dt><dd>Plays a blip when a tick reaches the speaker, so in real time you can hear the delay you measured. Slowed down, the delay is stretched too.</dd></div>
+  </dl>
+  <p class="foot">This page is a model. Java Sound may grant a different buffer than requested, and real devices add their own delay.<br>
+    Other versions: <a href="audio-guide-zoom.html">A Java groovebox, zoomed in</a> · <a href="audio-guide.html">the step-by-step guide</a></p>
+</main>
+
+<script>
+(() => {
+  const SR = 44100, FPM = SR / 1000, STEPF = SR * 60 / 120 / 4, DEVICE_MS = 20, LIMITER_MS = 2;
+  const TAIL = Math.round((DEVICE_MS + LIMITER_MS) * FPM);
+  const COL = {kick: '#ffb224', synth: '#3ad6c0', pad: '#ff4f8f', red: '#ff5a4f', text: '#e9ecef', dim: '#8d96a1', edge: '#2b3037', block: '#1d2127', blockEdge: '#3a424c'};
+  const byId = id => document.getElementById(id);
+  const cv = byId('belt'), ctx = cv.getContext('2d');
+  const MONO = getComputedStyle(document.documentElement).getPropertyValue('--mono');
+
+  const rows = {kick: [0, 4, 8, 12], synth: [1, 7, 14]};
+  const pattern = {}, cells = {};
+  for (const [name, on] of Object.entries(rows)) {
+    pattern[name] = Array.from({length: 16}, (_, i) => on.includes(i));
+    cells[name] = pattern[name].map((active, i) => {
+      const button = byId(name).appendChild(document.createElement('button'));
+      button.type = 'button';
+      button.setAttribute('aria-label', name + ' step ' + (i + 1));
+      button.setAttribute('aria-pressed', active);
+      button.addEventListener('click', () => {
+        pattern[name][i] = !pattern[name][i];
+        button.setAttribute('aria-pressed', pattern[name][i]);
+      });
+      return button;
+    });
+  }
+
+  let size = 512, slots = 8, speed = 0.125;
+  let simT = 0, P = 0, W = 0, stallUntil = -1, dry = false, underruns = 0, nowStep = -1;
+  let blocks = [], ticks = [], pending = [], pulses = [], history = [];
+
+  // One call of the renderer: a block of frames, with every pattern note at its own frame
+  // and every pad hit since the last block at frame zero of this one.
+  function render() {
+    const s = W;
+    blocks.push({s, n: size});
+    for (let i = Math.ceil((s - .5) / STEPF); Math.round(i * STEPF) < s + size; i++) {
+      for (const name in pattern) if (pattern[name][i % 16]) ticks.push({f: Math.round(i * STEPF), kind: name});
+    }
+    for (const press of pending) ticks.push({f: s, kind: 'pad', press, wait: simT - press, queue: (s - P) / FPM});
+    pending.length = 0;
+    W += size;
+  }
+
+  function advance(ms) {
+    simT += ms;
+    if (simT >= stallUntil) while (W - P + size <= slots * size) render();
+    const frames = ms * FPM;
+    if (W - P > frames) { P += frames; dry = false; }
+    else { P = W; if (!dry) { dry = true; underruns++; } }
+    const heard = P - TAIL;
+    for (const tick of ticks) {
+      if (tick.done || tick.f > heard) continue;
+      tick.done = true;
+      pulses.push({t: performance.now(), kind: tick.kind});
+      blip(tick.kind);
+      if (tick.kind === 'pad') report(tick);
+    }
+    if (ticks.length > 400) ticks = ticks.filter(t => !t.done);
+    while (blocks.length && blocks[0].s + blocks[0].n < heard) blocks.shift();
+  }
+
+  const ms1 = v => v.toFixed(1);
+  function report(tick) {
+    const tail = DEVICE_MS + LIMITER_MS, total = simT - tick.press;
+    byId('lat').firstChild.textContent = ms1(total);
+    byId('s-wait').style.width = 100 * tick.wait / total + '%';
+    byId('s-queue').style.width = 100 * tick.queue / total + '%';
+    byId('s-tail').style.width = 100 * tail / total + '%';
+    byId('l-wait').textContent = ms1(tick.wait);
+    byId('l-queue').textContent = ms1(tick.queue);
+    byId('l-tail').textContent = ms1(tail);
+    history.push(total);
+    if (history.length > 6) history.shift();
+    byId('history').textContent = history.length < 2 ? 'Hit it again. The number will differ.'
+      : 'Last hits: ' + history.map(v => Math.round(v)).join(' · ') + ' ms. Spread ' +
+        ms1(Math.max(...history) - Math.min(...history)) + ' ms.';
+  }
+
+  let audio = null;
+  function blip(kind) {
+    if (!audio) return;
+    const t = audio.currentTime, osc = audio.createOscillator(), gain = audio.createGain();
+    const [type, from, to, len, level] = kind === 'kick' ? ['sine', 150, 45, .16, .5] : kind === 'synth' ? ['triangle', 262, 262, .2, .25] : ['square', 880, 660, .07, .2];
+    osc.type = type;
+    osc.frequency.setValueAtTime(from, t);
+    osc.frequency.exponentialRampToValueAtTime(to, t + len);
+    gain.gain.setValueAtTime(level, t);
+    gain.gain.exponentialRampToValueAtTime(.001, t + len);
+    osc.connect(gain).connect(audio.destination);
+    osc.start(t);
+    osc.stop(t + len);
+  }
+
+  let dpr = 1;
+  new ResizeObserver(() => {
+    dpr = window.devicePixelRatio || 1;
+    cv.width = Math.round(cv.clientWidth * dpr);
+    cv.height = Math.round(cv.clientHeight * dpr);
+  }).observe(cv);
+
+  function draw(now) {
+    const w = cv.clientWidth, h = cv.clientHeight;
+    if (!w || !h) return;
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.clearRect(0, 0, w, h);
+    const small = w < 560, fs = small ? 10 : 12;
+    ctx.font = fs + 'px ' + MONO;
+    const x0 = small ? 46 : 78, x1 = w - (small ? 14 : 30), cap = slots * size;
+    const ppf = (x1 - x0) / (Math.max(8 * 512, cap) + TAIL);
+    const X = f => x0 + (f - (P - TAIL)) * ppf;
+    const y = h * .3, bh = h * .36, xp = X(P), xc = X(P + cap), stalled = simT < stallUntil;
+    const label = (s, x, yy, col, align = 'center') => { ctx.fillStyle = col; ctx.textAlign = align; ctx.fillText(s, x, yy); };
+
+    ctx.fillStyle = '#13161a';
+    ctx.beginPath(); ctx.roundRect(x0, y - 6, x1 - x0, bh + 12, 6); ctx.fill();
+    ctx.fillStyle = '#ffb22414';
+    ctx.fillRect(x0, y - 6, xp - x0, bh + 12);
+    if (dry) { ctx.strokeStyle = COL.red; ctx.lineWidth = 2; ctx.strokeRect(xp, y - 6, xc - xp, bh + 12); }
+
+    ctx.save();
+    ctx.beginPath(); ctx.rect(x0, 0, x1 - x0 + 2, h); ctx.clip();
+    for (const block of blocks) {
+      const xs = X(block.s), bw = block.n * ppf;
+      ctx.fillStyle = COL.block; ctx.strokeStyle = COL.blockEdge; ctx.lineWidth = 1;
+      ctx.globalAlpha = block.s + block.n <= P ? .55 : 1;
+      ctx.beginPath(); ctx.roundRect(xs + 1, y, Math.max(1, bw - 2), bh, Math.min(4, bw / 3)); ctx.fill(); ctx.stroke();
+    }
+    ctx.globalAlpha = 1;
+    for (const tick of ticks) {
+      const x = X(tick.f);
+      if (x < x0 - 4 || x > x1 + 4) continue;
+      const pad = tick.kind === 'pad';
+      ctx.fillStyle = COL[tick.kind];
+      ctx.fillRect(x - (pad ? 2 : 1.5), pad ? y - 12 : y + 5, pad ? 4 : 3, pad ? bh + 24 : bh - 10);
+      if (pad) { ctx.beginPath(); ctx.arc(x, y - 14, 5, 0, 7); ctx.fill(); }
+    }
+    ctx.restore();
+
+    // Play head: where the output line stops and the device takes over.
+    ctx.strokeStyle = COL.kick; ctx.lineWidth = 2;
+    ctx.beginPath(); ctx.moveTo(xp, y - 16); ctx.lineTo(xp, y + bh + 16); ctx.stroke();
+
+    // Render thread, parked at the far end of the queue's capacity.
+    ctx.fillStyle = stalled ? COL.red : COL.text;
+    ctx.beginPath(); ctx.moveTo(xc, y - 8); ctx.lineTo(xc - 7, y - 20); ctx.lineTo(xc + 7, y - 20); ctx.fill();
+    const edge = xc > w - 110;
+    label(stalled ? 'STALLED' : small ? 'render' : 'render thread writes here', edge ? Math.min(xc + 8, w - 6) : xc, y - 26, stalled ? COL.red : COL.text, edge ? 'right' : 'center');
+    pending.forEach((_, i) => { ctx.fillStyle = COL.pad; ctx.beginPath(); ctx.arc(xc + 16 + i * 13, y - 15, 5, 0, 7); ctx.fill(); });
+
+    const below = y + bh + 30;
+    if (xp - x0 > 50) label(small ? 'device' : 'limiter + device', (x0 + xp) / 2, below, COL.kick);
+    if (dry) label('QUEUE EMPTY · silence', (xp + xc) / 2, y + bh / 2 + 4, COL.red);
+    label(small ? 'queue' : 'output queue · ' + Math.round((W - P) / FPM) + ' of ' + Math.round(cap / FPM) + ' ms', (xp + Math.max(xc, xp + 60)) / 2, below, COL.synth);
+    label('time →  each box is one block of ' + size + ' frames', x1, h - 8, COL.dim, 'right');
+
+    // Speaker with a ring for every sound that reaches it.
+    const sx = x0 / 2, sy = y + bh / 2, u = small ? 7 : 10;
+    pulses = pulses.filter(p => now - p.t < 450);
+    for (const p of pulses) {
+      const k = (now - p.t) / 450;
+      ctx.globalAlpha = 1 - k; ctx.strokeStyle = COL[p.kind]; ctx.lineWidth = p.kind === 'pad' ? 3 : 2;
+      ctx.beginPath(); ctx.arc(sx, sy, u * (1.4 + 2.2 * k), -1, 1); ctx.stroke();
+      ctx.beginPath(); ctx.arc(sx, sy, u * (1.4 + 2.2 * k), Math.PI - 1, Math.PI + 1); ctx.stroke();
+    }
+    ctx.globalAlpha = 1;
+    ctx.fillStyle = dry ? COL.red : pulses.length ? COL[pulses[pulses.length - 1].kind] : COL.dim;
+    ctx.beginPath();
+    ctx.moveTo(sx - u, sy - u * .45); ctx.lineTo(sx - u * .3, sy - u * .45); ctx.lineTo(sx + u * .7, sy - u * 1.1);
+    ctx.lineTo(sx + u * .7, sy + u * 1.1); ctx.lineTo(sx - u * .3, sy + u * .45); ctx.lineTo(sx - u, sy + u * .45);
+    ctx.fill();
+  }
+
+  let last = performance.now();
+  function loop(now) {
+    let sim = Math.min(50, now - last) * speed;
+    last = now;
+    while (sim > 0) { const part = Math.min(1, sim); advance(part); sim -= part; }
+
+    const step = P > TAIL ? Math.floor((P - TAIL) / STEPF) % 16 : -1;
+    if (step !== nowStep) {
+      for (const name in cells) {
+        if (nowStep >= 0) cells[name][nowStep].classList.remove('now');
+        if (step >= 0) cells[name][step].classList.add('now');
+      }
+      nowStep = step;
+    }
+    byId('queued').firstChild.textContent = Math.round((W - P) / FPM);
+    byId('underruns').textContent = underruns;
+    byId('underruns').classList.toggle('bad', underruns > 0);
+    draw(now);
+    requestAnimationFrame(loop);
+  }
+
+  function hit() { pending.push(simT); }
+  const pad = byId('pad');
+  pad.addEventListener('pointerdown', hit);
+  pad.addEventListener('click', e => { if (e.detail === 0) hit(); });
+  addEventListener('keydown', e => {
+    if (e.code !== 'Space' || e.repeat || e.target.closest('button, input, select, a')) return;
+    e.preventDefault();
+    hit();
+  });
+  byId('stall').addEventListener('click', () => { stallUntil = simT + 60; });
+  byId('size').addEventListener('change', e => { size = Number(e.target.value); settings(); });
+  byId('slots').addEventListener('input', e => { slots = Number(e.target.value); settings(); });
+  byId('speed').addEventListener('change', e => { speed = Number(e.target.value); });
+  byId('sound').addEventListener('change', e => {
+    if (e.target.checked) audio = new AudioContext();
+    else if (audio) { audio.close(); audio = null; }
+  });
+  function settings() {
+    byId('slots-out').textContent = slots + ' blocks';
+    byId('cap').textContent = 'Room for ' + slots + ' × ' + size + ' frames = ' + (slots * size / FPM).toFixed(2) + ' ms';
+  }
+  settings();
+  requestAnimationFrame(loop);
+})();
+</script>
+</body>
+</html>

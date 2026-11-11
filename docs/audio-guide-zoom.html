@@ -1,0 +1,650 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>A Java groovebox, zoomed in 7,000× | Groovebox Java</title>
+  <style>
+    :root {
+      color-scheme: light dark;
+      --paper: #f5f0e6; --ink: #1d1a16; --muted: #6f675b; --line: #d6cdbd;
+      --signal: #d2401a; --cool: #17708c;
+      --mono: ui-monospace, "Cascadia Mono", "SF Mono", Menlo, Consolas, monospace;
+      --serif: "Iowan Old Style", "Palatino Linotype", Palatino, Georgia, serif;
+    }
+    @media (prefers-color-scheme: dark) {
+      :root { --paper: #15130f; --ink: #f0e9dc; --muted: #a39a8b; --line: #3a352c; --signal: #ff7043; --cool: #62c4e0; }
+    }
+    * { box-sizing: border-box; }
+    html { scroll-behavior: smooth; }
+    body { margin: 0; background: var(--paper); color: var(--ink); font: 1.05rem/1.6 var(--serif); }
+    a { color: inherit; text-decoration-color: var(--signal); text-underline-offset: .2em; }
+    code, .num { font-family: var(--mono); font-size: .88em; font-variant-numeric: tabular-nums; }
+    .hero { max-width: 62rem; margin: 0 auto; padding: clamp(2.5rem, 9vh, 6rem) 1.25rem 2.5rem; }
+    .eyebrow { font: .78rem/1.4 var(--mono); letter-spacing: .12em; text-transform: uppercase; color: var(--muted); margin: 0 0 1.2rem; }
+    h1 { font-size: clamp(2.6rem, 8vw, 5.6rem); line-height: .98; letter-spacing: -.03em; margin: 0 0 1.5rem; font-weight: 500; text-wrap: balance; }
+    h1 em { font-style: italic; color: var(--signal); }
+    .lede { font-size: clamp(1.15rem, 2.2vw, 1.45rem); line-height: 1.45; max-width: 44rem; margin: 0 0 1rem; }
+    .hero p:last-child { color: var(--muted); max-width: 44rem; margin: 0; }
+
+    .scrolly { position: relative; }
+    .stage { position: sticky; top: 0; z-index: 2; height: 46svh; min-height: 17rem; background: var(--paper); border-block: 1px solid var(--line); }
+    canvas { display: block; width: 100%; height: 100%; }
+    .hud { position: absolute; inset: auto .9rem .55rem .9rem; display: flex; align-items: center; justify-content: space-between; gap: .75rem; font: .72rem/1 var(--mono); color: var(--muted); pointer-events: none; }
+    .hud b { color: var(--ink); font-weight: 600; }
+    .dots { display: flex; gap: .15rem; pointer-events: auto; }
+    .dots button { width: 1.5rem; height: 1.5rem; padding: 0; border: 0; background: none; cursor: pointer; display: grid; place-items: center; }
+    .dots button::before { content: ""; width: .5rem; height: .5rem; border-radius: 50%; border: 1.5px solid var(--muted); }
+    .dots button[aria-current]::before { background: var(--signal); border-color: var(--signal); }
+    .dots button:focus-visible { outline: 2px solid var(--signal); border-radius: 50%; }
+    .code { margin: .2rem 0 .9rem; border-left: 2px solid var(--signal); background: color-mix(in srgb, var(--ink) 5%, transparent); }
+    .code pre { margin: 0; padding: .7rem .8rem; overflow-x: auto; font: .74rem/1.55 var(--mono); tab-size: 4; }
+    .code figcaption { padding: .35rem .8rem; font: .7rem/1.4 var(--mono); color: var(--muted); border-top: 1px solid var(--line); }
+    .code .c { color: var(--muted); }
+    .keys { display: none; }
+    .stage { overflow: hidden; }
+    .hud > span:first-child { white-space: nowrap; }
+    @media (max-width: 30rem) { .dots button { width: 1.05rem; } .present-btn { display: none; } }
+    .present-btn { pointer-events: auto; font: inherit; color: var(--ink); background: none; border: 1px solid var(--line); border-radius: 2rem; padding: .35rem .7rem; cursor: pointer; white-space: nowrap; }
+    .present-btn:hover, .present-btn:focus-visible { border-color: var(--signal); outline: none; }
+
+    /* Presenter mode: the stage takes the screen and each step shrinks to one caption. */
+    .caption { padding: 1.1rem clamp(1.2rem, 4vw, 4rem) 3.4rem; border-top: 1px solid var(--line); }
+    .caption[hidden] { display: none; }
+    .caption .n { font: clamp(.8rem, 1.1vw, 1.1rem) var(--mono); letter-spacing: .12em; color: var(--signal); }
+    .caption h2 { font-size: clamp(1.8rem, 3.6vw, 3.6rem); line-height: 1.05; letter-spacing: -.02em; margin: .25rem 0 .45rem; font-weight: 500; }
+    .caption p { font-size: clamp(1.1rem, 1.9vw, 1.9rem); line-height: 1.35; margin: 0; max-width: 62ch; }
+    body.present { overflow: hidden; }
+    body.present .stage { position: fixed; inset: 0; z-index: 10; height: auto; min-height: 0; border: 0; display: flex; flex-direction: column; }
+    body.present canvas { flex: 1; height: 0; min-height: 0; }
+    body.present .hud { font-size: .85rem; inset-inline: clamp(1.2rem, 4vw, 4rem); bottom: 1rem; }
+
+    .story { list-style: none; margin: 0; padding: 0 1.25rem; }
+    .beat { min-height: 62svh; display: flex; flex-direction: column; justify-content: center; max-width: 34rem; margin: 0 auto; padding: 2rem 0; opacity: .3; transition: opacity .35s; }
+    .beat.on { opacity: 1; }
+    .beat .n { font: .78rem var(--mono); letter-spacing: .12em; color: var(--signal); }
+    .beat h2 { font-size: clamp(1.6rem, 3.2vw, 2.3rem); line-height: 1.1; letter-spacing: -.015em; margin: .3rem 0 .8rem; font-weight: 500; text-wrap: balance; }
+    .beat p { margin: 0 0 .8rem; }
+    .beat .src { font: .78rem/1.5 var(--mono); color: var(--muted); }
+
+    @media (min-width: 62rem) {
+      .scrolly { display: grid; grid-template-columns: minmax(22rem, 30rem) 1fr; }
+      .stage { grid-column: 2; grid-row: 1; height: 100svh; border: 0; border-left: 1px solid var(--line); }
+      .story { grid-column: 1; grid-row: 1; padding: 0 2.5rem; }
+      .beat { min-height: 88svh; }
+      .keys { display: inline; }
+    }
+
+    .coda { max-width: 62rem; margin: 0 auto; padding: 4rem 1.25rem 6rem; }
+    .coda h2 { font-size: clamp(1.8rem, 4vw, 2.8rem); font-weight: 500; letter-spacing: -.02em; margin: 0 0 1.5rem; line-height: 1.1; }
+    .two { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 19rem), 1fr)); gap: 1.5rem 2.5rem; }
+    .two div { border-top: 2px solid var(--signal); padding-top: .9rem; }
+    .two div + div { border-color: var(--cool); }
+    .two h3 { margin: 0 0 .4rem; font-size: 1.15rem; }
+    .two p { margin: 0 0 .6rem; }
+    .more { margin-top: 2.5rem; color: var(--muted); font: .82rem/1.6 var(--mono); }
+    @media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } .beat { transition: none; } }
+  </style>
+</head>
+<body>
+<header class="hero">
+  <p class="eyebrow">Groovebox Java · audio engineering for Java developers</p>
+  <h1>A Java groovebox,<br>zoomed in <em>7,000×</em></h1>
+  <p class="lede">Put two notes a quarter of a second apart and you expect to hear them a quarter of a second apart. Press a pad and you expect to hear it right away. Those are two different timing problems, and one timeline is enough to see both.</p>
+  <p>We start with one bar of a pattern, two seconds long, and follow a single note down to the four bytes that describe one instant of it. Then we zoom back out to your speaker, press a pad, and let the whole pattern run. Scroll, or step with the arrow keys.</p>
+</header>
+
+<div class="scrolly">
+  <div class="stage">
+    <canvas id="scope" role="img" aria-label="A timeline of one bar of audio that zooms in and out as the story advances"></canvas>
+    <div class="caption" id="caption" hidden aria-live="polite"><span class="n"></span><h2></h2><p></p></div>
+    <div class="hud">
+      <span>window <b id="hud-window">2.14 s</b><span class="keys"> · ← → to step</span></span>
+      <button type="button" class="present-btn" id="present" aria-pressed="false">Present<span class="keys"> · P</span></button>
+      <span class="dots" id="dots"></span>
+    </div>
+  </div>
+
+  <ol class="story">
+    <li class="beat" data-say="A pattern stores intent: play C4 on step 2. No audio exists yet.">
+      <span class="n">1 · SEQUENCER</span>
+      <h2>A pattern holds intent, not sound</h2>
+      <p>One bar, sixteen steps, two seconds at 120 BPM. The sequencer stores no audio. It stores a wish: play C4 on step 2, this long, this hard.</p>
+      <p>The UI thread publishes the whole jam through an <code>AtomicReference</code>, and the audio thread picks it up at its next block.</p>
+      <figure class="code">
+<pre><span class="c">// Session.java: the UI thread swaps in a new jam</span>
+private final AtomicReference&lt;AudioEngine.Jam&gt; jam
+        = new AtomicReference&lt;&gt;();
+
+<span class="c">// LiveRenderer.renderNext: read once per block</span>
+Jam current = jams.get();</pre>
+        <figcaption>Session.java · AudioEngine.java</figcaption>
+      </figure>
+      <p class="src"><a href="../src/main/java/io/groovebox/session/Session.java">Session.java</a></p>
+    </li>
+    <li class="beat" data-say="A quarter of a beat is 125 ms. At 44,100 frames per second that is frame 5,513.">
+      <span class="n">2 · TIMING</span>
+      <h2>A beat becomes a frame number</h2>
+      <p>Step 2 starts a quarter of a beat into the bar. A beat lasts half a second, so that is 125 ms. Audio runs at 44,100 frames per second, which puts the note at 5,512.5, rounded to <span class="num">frame 5,513</span>.</p>
+      <p>From here on the note has an address in the audio, not a time on a clock. No timer and no <code>Thread.sleep</code> decides when it starts.</p>
+      <figure class="code">
+<pre>long frameAt(double beat) {
+    <span class="c">// … find the tempo change in force at this beat</span>
+    return change.frame() + Math.round(
+            (beat - change.beat()) * 60.0 * sampleRate
+                    / change.bpm());
+}</pre>
+        <figcaption>TempoMap.java, abridged</figcaption>
+      </figure>
+      <p class="src"><a href="../src/main/java/io/groovebox/audio/TempoMap.java">TempoMap.java</a></p>
+    </li>
+    <li class="beat" data-say="The engine renders 512 frames per call. The note falls 393 frames into block 10.">
+      <span class="n">3 · BLOCKS</span>
+      <h2>The engine works in batches of 512</h2>
+      <p>Making one frame at a time would be far too slow, so the renderer fills a <strong>block</strong> of 512 frames per call. That is 11.61 ms of sound.</p>
+      <p>Frame 5,513 lands in block 10, 393 frames in. An engine that only started notes on block boundaries would be off by up to 11.6 ms, and by a different amount for every note.</p>
+      <figure class="code">
+<pre>while (running) {
+    renderer.renderNext(mix);
+    limiter.process(mix, blockSize);
+    writeFully(line, pcm,
+            encodePcm16(mix, blockSize, pcm));
+    <span class="c">// … letting the tail ring out on stop</span>
+}</pre>
+        <figcaption>The whole render thread. AudioEngine.java, LiveSession.render, abridged</figcaption>
+      </figure>
+    </li>
+    <li class="beat" data-say="The renderer mixes 393 frames, starts the voice, then mixes the other 119.">
+      <span class="n">4 · RENDERER</span>
+      <h2>So the note starts mid-block</h2>
+      <p>The renderer mixes the first 393 frames of whatever is already sounding, starts the new voice, then mixes the remaining 119. The voice carries on into the next block as if the boundary were not there.</p>
+      <p>Each source runs through its own channel effects, the channels are added together, and the master effects act on the sum.</p>
+      <figure class="code">
+<pre>long segmentStart = position;
+LiveHit hit;
+while ((hit = pollNext(blockEnd)) != null) {
+    long frame = Math.max(segmentStart,
+            tempo.frameAt(hit.beat()));
+    renderVoices(voices, mix, gains, position,
+            segmentStart, frame, meters);
+    segmentStart = frame;
+    play(hit, frame);
+}
+renderVoices(voices, mix, gains, position,
+        segmentStart, blockEnd, meters);</pre>
+        <figcaption>Mix up to the hit, start it, carry on. LiveRenderer.renderNext</figcaption>
+      </figure>
+      <p class="src"><a href="../src/main/java/io/groovebox/audio/AudioEngine.java">AudioEngine.java</a> (<code>LiveRenderer</code>) · <a href="../src/main/java/io/groovebox/synth/SynthEffects.java">SynthEffects.java</a></p>
+    </li>
+    <li class="beat" data-say="One frame is a left and a right value, each packed into two bytes.">
+      <span class="n">5 · OUTPUT FORMAT</span>
+      <h2>One frame is four bytes</h2>
+      <p>This is the bottom of the zoom. A <strong>frame</strong> is one instant of sound: one number for the left speaker, one for the right.</p>
+      <p>A limiter holds the mix back about 2 ms so it can turn a peak down before it gets out. Then each value is packed as a signed 16-bit integer, low byte first: <code>+0.25</code> becomes <code>00 20</code>. That stream is PCM, and it is all Java Sound ever sees.</p>
+      <figure class="code">
+<pre>for (int i = 0; i &lt; samplesToEncode; i++) {
+    float clipped = Math.max(-1.0f,
+            Math.min(1.0f, mix[i]));
+    int value = Math.round(clipped * 32767.0f);
+    pcm[i * 2] = (byte) (value &amp; 0xff);
+    pcm[i * 2 + 1] = (byte) ((value &gt;&gt;&gt; 8) &amp; 0xff);
+}</pre>
+        <figcaption>AudioEngine.java, encodePcm16</figcaption>
+      </figure>
+      <p class="src"><a href="../src/main/java/io/groovebox/audio/Limiter.java">Limiter.java</a></p>
+    </li>
+    <li class="beat" data-say="The render thread writes ahead, the device reads behind. The gap is the queue.">
+      <span class="n">6 · OUTPUT QUEUE</span>
+      <h2>Two heads on one tape</h2>
+      <p>Zoom back out. The render thread writes ahead of time, a block at a time. The device reads behind it at a steady 44,100 frames per second. The gap between the two heads is audio that exists but has not been heard yet.</p>
+      <p>Groovebox asks <code>SourceDataLine</code> for room for eight blocks, 92.88 ms. When the queue is full, <code>write()</code> blocks and the render thread waits. If the play head ever catches the write head, you hear a dropout.</p>
+      <figure class="code">
+<pre>line.open(format, blockSize * CHANNELS * 2 * 8);
+
+<span class="c">// … and for every block:</span>
+while (written &lt; bytes) {
+    int count = line.write(pcm, written,
+            bytes - written);
+    <span class="c">// …</span>
+    written += count;
+}</pre>
+        <figcaption>AudioEngine.java, LiveSession and writeFully, abridged</figcaption>
+      </figure>
+      <p class="src"><a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.desktop/javax/sound/sampled/SourceDataLine.html">SourceDataLine</a></p>
+    </li>
+    <li class="beat" data-say="The DAC turns held numbers into one continuous voltage.">
+      <span class="n">7 · SYSTEM AND SOUND CARD</span>
+      <h2>Numbers become voltage</h2>
+      <p>The operating system may mix Groovebox with other apps, change the sample rate to suit the device and buffer a little more. The output is still numbers.</p>
+      <p>The digital-to-analog converter ends that. It turns the held values into one continuously changing voltage. In a USB headset this happens inside the headset.</p>
+      <p class="src"><a href="https://learn.microsoft.com/en-us/windows-hardware/drivers/audio/windows-audio-architecture">Windows audio architecture</a></p>
+    </li>
+    <li class="beat" data-say="Every note leaves the speaker the same 115 ms late, so the rhythm is intact.">
+      <span class="n">8 · SPEAKER</span>
+      <h2>The same sound, a little later</h2>
+      <p>An amplifier drives the cone, the cone pushes air. What leaves the speaker is what was written at frame 5,513, shifted by the queue, the limiter and the device.</p>
+      <p>Every note is shifted by the same amount, so the rhythm survives intact. A pad press is a different story.</p>
+    </li>
+    <li class="beat" data-say="A pad press lands at the start of the next block, then rides out the whole queue.">
+      <span class="n">9 · PAD</span>
+      <h2>A press has no frame yet</h2>
+      <p>Pattern notes are known ahead of time, so the renderer puts each one at its frame long before the play head gets there. A pad press is news. At the moment you press, everything up to the write head is already made and cannot be changed.</p>
+      <p>So the hit waits for the next block, lands on that block's first frame, and then rides out the whole queue. That is up to one block of waiting and up to eight blocks of queue, before the limiter and the device add theirs.</p>
+      <p>A shorter queue shortens the ride and leaves less slack when the render thread stalls.</p>
+      <figure class="code">
+<pre><span class="c">// any thread: a pad or a key was pressed</span>
+auditions.add(Audition.note(synth, midiNote, …));
+
+<span class="c">// audio thread, at the top of the next block</span>
+for (Audition asked = auditions.poll();
+        asked != null; asked = auditions.poll()) {
+    sound(asked);  <span class="c">// slot.trigger(…, position, …)</span>
+}</pre>
+        <figcaption>A queue between threads, and <code>position</code> is the block's first frame. LiveRenderer, abridged</figcaption>
+      </figure>
+      <p class="src"><a href="audio-guide-lab.html">Try it in the latency machine</a></p>
+    </li>
+    <li class="beat" data-say="The device drains a block, the renderer makes the next one. That loop is the whole engine.">
+      <span class="n">10 · THE WHOLE PATTERN</span>
+      <h2>Now let it run</h2>
+      <p>So far the tape stood still for one note and one pad hit. Here the pattern loops, about seventeen times slower than real time. The play head stays put and the audio flows past it.</p>
+      <p>Watch the write head. Each time the device has played a block, <code>write()</code> returns and the renderer makes exactly one more. A kick or a synth note shows up only when the block that holds its frame is rendered. It is already at the right frame, and it reaches the play head one queue later.</p>
+      <p>No timer starts any of these sounds. The queue draining is the clock, and this loop is all the engine does for as long as you play.</p>
+    </li>
+  </ol>
+</div>
+
+<section class="coda">
+  <h2>Two problems, two tests</h2>
+  <div class="two">
+    <div>
+      <h3>Is the note in the right place?</h3>
+      <p>Render a known note offline and check the frame where its signal begins. No audio device, no clock, and the answer is exact.</p>
+      <p class="src"><a href="../src/test/java/io/groovebox/audio/AudioEngineLiveTest.java">AudioEngineLiveTest.java</a></p>
+    </div>
+    <div>
+      <h3>How soon do I hear my hands?</h3>
+      <p>Trigger a short sound and record the output through a loopback cable. Measure trigger to first sample over many runs to get the typical delay and its spread on your setup.</p>
+    </div>
+  </div>
+  <p class="more">The 20 ms device delay in the last picture is an assumption for illustration. Yours depends on the OS and the hardware.<br>
+    Other versions: <a href="audio-guide-lab.html">the latency machine</a> · <a href="audio-guide.html">the step-by-step guide</a></p>
+</section>
+
+<script>
+(() => {
+  const SR = 44100, BLOCK = 512, STEP = SR * 0.5 / 4, NOTE = 5513, SHIFT = 8 * BLOCK + 88 + 882;
+  const starts = [1, 7, 14].map(s => Math.round(s * STEP));
+  const MONO = getComputedStyle(document.documentElement).getPropertyValue('--mono');
+  const cv = document.getElementById('scope'), ctx = cv.getContext('2d');
+  const beats = [...document.querySelectorAll('.beat')];
+  const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const fmt = new Intl.NumberFormat('en');
+
+  // Each scene is a window on the same timeline (in frames) plus the layers drawn over it.
+  const scenes = [
+    {v: [-3000, 91200], L: {steps: 1, empty: 1}},
+    {v: [-500, 11500], L: {steps: 1, mark: 1}},
+    {v: [4480, 6784], L: {blocks: 1, mark: 1, dims: 1}},
+    {v: [5250, 6500], L: {blocks: 1, mark: 1, dims: 1, wave: 1}},
+    {v: [5675, 5688], L: {wave: .3, samples: 1}},
+    {v: [300, 10500], L: {blocks: 1, mark: 1, wave: 1, heads: 1}},
+    {v: [5676, 5689], L: {samples: 1, analog: 1}},
+    {v: [2600, 12400], L: {mark: 1, wave: 1, heard: 1}},
+    {v: [300, 10500], L: {blocks: 1, heads: 1, pad: 1}},
+    // The last scene has no fixed window: it follows the play head while the pattern loops.
+    {v: now => [flowHead(now) - 3500, flowHead(now) + 12500], L: {steps: 1, blocks: 1, heads: 1, flow: 1}}
+  ];
+  const layers = ['empty', 'steps', 'mark', 'blocks', 'dims', 'wave', 'samples', 'heads', 'analog', 'heard', 'pad', 'flow'];
+  const al = Object.fromEntries(layers.map(k => [k, 0]));
+  let scene = 0, present = false;
+  const cur = {c: 44100, lw: Math.log(94200)};
+
+  function wave(f, ch) {
+    let v = 0;
+    for (const s of starts) {
+      if (f < s) continue;
+      const t = f - s, env = Math.min(1, t / 8) * Math.exp(-t / 7000), ph = 2 * Math.PI * 261.63 * t / SR;
+      v += env * (0.62 * Math.sin(ph + (ch ? 0.45 : 0)) + 0.26 * Math.sin(2 * ph));
+    }
+    return v * (ch ? 0.85 : 1);
+  }
+  // The looping pattern of the last scene: the synth notes again, and a kick on every beat.
+  const BAR = 16 * STEP, SYNTH = [1, 7, 14], FLOW_SPEED = 2600;
+  const flowHead = now => reduce ? 30000 : now / 1000 * FLOW_SPEED;
+  function synthLoop(f) {
+    let v = 0;
+    for (const step of SYNTH) {
+      const t = (((f - step * STEP) % BAR) + BAR) % BAR, ph = 2 * Math.PI * 261.63 * t / SR;
+      v += Math.min(1, t / 8) * Math.exp(-t / 5000) * (0.62 * Math.sin(ph) + 0.26 * Math.sin(2 * ph));
+    }
+    return v;
+  }
+  function kickLoop(f) {
+    const t = ((f % (BAR / 4)) + BAR / 4) % (BAR / 4);
+    return Math.min(1, t / 6) * Math.exp(-t / 1600) * Math.sin(2 * Math.PI * 58 * t / SR + 7 * (1 - Math.exp(-t / 260)));
+  }
+  const hex = v => {
+    const n = Math.round(v * 32767) & 0xffff, h = x => x.toString(16).toUpperCase().padStart(2, '0');
+    return h(n & 255) + ' ' + h(n >> 8);
+  };
+
+  let C = {};
+  function colors() {
+    const s = getComputedStyle(document.documentElement);
+    for (const k of ['paper', 'ink', 'muted', 'line', 'signal', 'cool']) C[k] = s.getPropertyValue('--' + k).trim();
+  }
+  colors();
+  matchMedia('(prefers-color-scheme: dark)').addEventListener('change', colors);
+
+  let dpr = 1;
+  new ResizeObserver(() => {
+    dpr = window.devicePixelRatio || 1;
+    cv.width = Math.round(cv.clientWidth * dpr);
+    cv.height = Math.round(cv.clientHeight * dpr);
+  }).observe(cv);
+
+  const lerp = (a, b, t) => a + (b - a) * t;
+  let last = performance.now();
+
+  function frame(now) {
+    // <html data-still> jumps straight to each scene, which is handy for screenshots.
+    const k = reduce || 'still' in document.documentElement.dataset ? 1 : 1 - Math.exp(-Math.min(50, now - last) / 230);
+    last = now;
+    const window = scenes[scene].v, [ta, tb] = typeof window === 'function' ? window(now) : window, tw = tb - ta, tc = (ta + tb) / 2;
+    // Zoom in log space and move the centre in step with the width, so the target stays on screen.
+    const w0 = Math.exp(cur.lw);
+    cur.lw = lerp(cur.lw, Math.log(tw), k);
+    const w1 = Math.exp(cur.lw);
+    cur.c = Math.abs(w0 - tw) > tw * 1e-3 ? tc + (cur.c - tc) * (w1 - tw) / (w0 - tw) : lerp(cur.c, tc, k);
+    for (const name of layers) al[name] = lerp(al[name], scenes[scene].L[name] || 0, k);
+    draw(now);
+    requestAnimationFrame(frame);
+  }
+
+  function draw(now) {
+    // On a projector everything on the canvas is drawn larger, as if the canvas were smaller.
+    const zoom = present ? Math.max(1.25, Math.min(2.2, cv.clientWidth / 800)) : 1;
+    const w = cv.clientWidth / zoom, h = cv.clientHeight / zoom;
+    if (!w || !h) return;
+    ctx.setTransform(dpr * zoom, 0, 0, dpr * zoom, 0, 0);
+    ctx.clearRect(0, 0, w, h);
+    const span = Math.exp(cur.lw), a = cur.c - span / 2, b = a + span, ppf = w / span;
+    const X = f => (f - a) * ppf;
+    const fs = w < 560 ? 10 : 12, top = 80, bot = h - 52, lane = bot - top;
+    ctx.font = fs + 'px ' + MONO;
+    ctx.lineJoin = 'round';
+    const text = (s, x, y, col, align = 'left', alpha = 1) => {
+      ctx.globalAlpha = alpha; ctx.fillStyle = col; ctx.textAlign = align; ctx.fillText(s, x, y);
+    };
+    const vline = (x, y0, y1, col, alpha, lw = 1, dash = []) => {
+      ctx.globalAlpha = alpha; ctx.strokeStyle = col; ctx.lineWidth = lw; ctx.setLineDash(dash);
+      ctx.beginPath(); ctx.moveTo(x, y0); ctx.lineTo(x, y1); ctx.stroke(); ctx.setLineDash([]);
+    };
+
+    // The two heads loop slowly: the device reads steadily, the renderer jumps ahead a block at a time.
+    const t = reduce ? 4 : (now / 1000) % 11;
+    const flowing = al.flow > .5;
+    const P = flowing ? flowHead(now) : 1200 + Math.min(t, 9.6) * 520, WH = Math.ceil((P + 7 * BLOCK) / BLOCK) * BLOCK;
+
+    if (al.blocks > .01 && BLOCK * ppf > 5) {
+      for (let k = Math.floor(a / BLOCK); k * BLOCK < b; k++) {
+        const x = X(k * BLOCK), bw = BLOCK * ppf, hot = k === 10 && al.pad < .5 && !flowing;
+        ctx.globalAlpha = al.blocks * (hot ? .13 : k & 1 ? .045 : 0);
+        ctx.fillStyle = hot ? C.signal : C.ink;
+        ctx.fillRect(x, top, bw, lane);
+        vline(x, top, bot, C.line, al.blocks);
+        if (bw > 62) text('block ' + k, x + 6, top + 16, hot ? C.signal : C.muted, 'left', al.blocks);
+        if (hot && bw > 240) text('frames 5,120 – 5,631', x + 6, top + 32, C.muted, 'left', al.blocks);
+      }
+    }
+
+    if (al.empty > .01) text('no sound exists yet, only a list of events', w / 2, top + lane / 2, C.muted, 'center', al.empty);
+    if (al.steps > .01) {
+      const first = flowing ? Math.max(0, Math.floor(a / STEP)) : 0, end = flowing ? Math.ceil(b / STEP) : 16;
+      for (let s = first; s < end; s++) {
+        const i = s % 16, x = X(s * STEP), cw = STEP * ppf - 2;
+        if (x > w || x + cw < 0) continue;
+        const synth = SYNTH.includes(i), kick = flowing && i % 4 === 0, lit = synth && (flowing || s === 1);
+        ctx.globalAlpha = al.steps * (synth && !lit ? .4 : 1);
+        ctx.fillStyle = synth ? C.signal : kick ? C.muted : C.line;
+        ctx.beginPath(); ctx.roundRect(x, 8, Math.max(1, cw), 24, 3); ctx.fill();
+        if (cw > 22) text(String(i + 1), x + 6, 24, lit || kick ? C.paper : C.muted, 'left', al.steps);
+      }
+    }
+
+    // The ruler shows both units at once: the tempo map is this ruler.
+    const need = fs * 9.5 / ppf;
+    const tick = [1, 2, 5, 10, 20, 50, 100, 200, 500, 1000, 2000, 5000, 10000, 20000, 50000].find(s => s >= need) || 50000;
+    const dec = tick < 44 ? 2 : tick < 441 ? 1 : 0;
+    vline(0, top, top, C.line, 1);
+    ctx.globalAlpha = 1; ctx.strokeStyle = C.line; ctx.lineWidth = 1;
+    ctx.beginPath(); ctx.moveTo(0, top + .5); ctx.lineTo(w, top + .5); ctx.stroke();
+    for (let f = Math.ceil(a / tick) * tick; f < b; f += tick) {
+      if (f < 0) continue;
+      const x = X(f);
+      vline(x, top - 7, top, C.muted, 1);
+      if (x < 30 || x > w - 30) continue;
+      text(fmt.format(f), x, top - 28, C.ink, 'center');
+      text((1000 * f / SR).toFixed(dec) + ' ms', x, top - 13, C.muted, 'center');
+    }
+
+    const split = Math.max(al.heard, al.flow);
+    const mid = lerp(top + lane * .5, top + lane * .3, split), amp = lerp(lane * .3, lane * .16, split);
+    const Y = v => mid - v * amp;
+    const curve = (shift, col, alpha, m, lw, end = Infinity, fn = wave) => {
+      if (alpha < .01) return;
+      const fpp = 1 / ppf, n = Math.max(1, Math.min(10, Math.ceil(fpp))), xe = Math.min(w, X(end + shift));
+      ctx.globalAlpha = alpha; ctx.strokeStyle = col; ctx.lineWidth = lw;
+      ctx.beginPath();
+      for (let x = 0; x <= xe; x++) {
+        const f0 = a + x * fpp - shift;
+        let lo = 9, hi = -9;
+        for (let i = 0; i < n; i++) { const v = fn(f0 + i * fpp / n, 0); if (v < lo) lo = v; if (v > hi) hi = v; }
+        if (x) ctx.lineTo(x, m - hi * amp); else ctx.moveTo(x, m - hi * amp);
+        if (n > 1) ctx.lineTo(x, m - lo * amp);
+      }
+      ctx.stroke();
+    };
+
+    if (al.wave + al.samples + al.analog + al.pad + al.flow > .05) {
+      ctx.globalAlpha = .5; ctx.strokeStyle = C.line; ctx.lineWidth = 1;
+      ctx.beginPath(); ctx.moveTo(0, mid); ctx.lineTo(w, mid); ctx.stroke();
+    }
+    curve(0, C.signal, al.wave, mid, ppf > .4 ? 2.2 : 1.2, al.heads > .5 ? WH : Infinity);
+
+    if (al.analog > .01) {
+      ctx.globalAlpha = al.analog * .8; ctx.strokeStyle = C.muted; ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      for (let f = Math.floor(a); f < b; f++) {
+        const y = Y(wave(f, 0));
+        if (f === Math.floor(a)) ctx.moveTo(X(f), y); else ctx.lineTo(X(f), y);
+        ctx.lineTo(X(f + 1), y);
+      }
+      ctx.stroke();
+      curve(0, C.cool, al.analog, mid, 3.2);
+      text('held numbers', 12, top + 18, C.muted, 'left', al.analog);
+      text('voltage out of the DAC', 12, top + 34, C.cool, 'left', al.analog);
+    }
+
+    if (al.samples > .01 && ppf > 3) {
+      const r = Math.min(5, 1.5 + ppf * .12), stereo = ppf > 24 && al.analog < .5;
+      for (let f = Math.ceil(a); f <= b; f++) {
+        const x = X(f), l = wave(f, 0), rv = wave(f, 1);
+        vline(x, mid, Y(l), C.ink, al.samples * .35);
+        if (stereo) {
+          ctx.globalAlpha = al.samples; ctx.strokeStyle = C.cool; ctx.lineWidth = 1.8;
+          ctx.beginPath(); ctx.arc(x, Y(rv), r, 0, 7); ctx.stroke();
+        }
+        ctx.globalAlpha = al.samples; ctx.fillStyle = C.ink;
+        ctx.beginPath(); ctx.arc(x, Y(l), r, 0, 7); ctx.fill();
+        if (ppf >= 46 && stereo && x > 40) {
+          text(hex(l), x, bot - 18, C.ink, 'center', al.samples);
+          text(hex(rv), x, bot - 3, C.cool, 'center', al.samples);
+        }
+      }
+      if (stereo) {
+        text('● left', 12, top + 18, C.ink, 'left', al.samples);
+        text('○ right', 12, top + 34, C.cool, 'left', al.samples);
+        if (ppf >= 46) { text('L', 10, bot - 18, C.muted, 'left', al.samples); text('R', 10, bot - 3, C.muted, 'left', al.samples); }
+      }
+    }
+
+    if (al.dims > .01 && 119 * ppf > 44) {
+      const y = bot - 8;
+      for (const [f0, f1, label] of [[5120, NOTE, '393 frames already sounding'], [NOTE, 5632, '119']]) {
+        const x0 = X(f0) + 3, x1 = X(f1) - 3;
+        ctx.globalAlpha = al.dims; ctx.strokeStyle = C.muted; ctx.lineWidth = 1;
+        ctx.beginPath(); ctx.moveTo(x0, y - 4); ctx.lineTo(x0, y + 4); ctx.moveTo(x0, y); ctx.lineTo(x1, y); ctx.moveTo(x1, y - 4); ctx.lineTo(x1, y + 4); ctx.stroke();
+        text(x1 - x0 > 230 ? label : label.split(' ')[0], (x0 + x1) / 2, y - 7, C.muted, 'center', al.dims);
+      }
+    }
+
+    if (al.flow > .01) {
+      // Two sources on two lanes. Each exists only up to the write head, and each note is
+      // labelled where it starts: dim once the play head has passed it.
+      const m2 = top + lane * .74;
+      ctx.globalAlpha = al.flow * .5; ctx.strokeStyle = C.line; ctx.lineWidth = 1;
+      ctx.beginPath(); ctx.moveTo(0, m2); ctx.lineTo(w, m2); ctx.stroke();
+      curve(0, C.signal, al.flow, mid, 1.5, WH, synthLoop);
+      curve(0, C.ink, al.flow, m2, 1.5, WH, kickLoop);
+      for (let st = Math.max(0, Math.floor(a / STEP)); st * STEP < Math.min(b, WH); st++) {
+        const i = st % 16, x = X(Math.round(st * STEP)), heard = st * STEP < P;
+        if (SYNTH.includes(i)) text('C4', x + 4, mid - amp - 6, heard ? C.muted : C.signal, 'left', al.flow);
+        if (i % 4 === 0) text('kick', x + 4, m2 - amp - 6, heard ? C.muted : C.ink, 'left', al.flow);
+      }
+    }
+
+    if (al.heads > .01) {
+      const xp = X(P), xw = X(WH);
+      ctx.globalAlpha = al.heads * .82; ctx.fillStyle = C.paper; ctx.fillRect(xw, top + 1, w - xw, lane);
+      ctx.globalAlpha = al.heads * .12; ctx.fillStyle = C.cool; ctx.fillRect(xp, top + 1, xw - xp, lane);
+      vline(xp, top, bot, C.cool, al.heads, 2.5);
+      vline(xw, top, bot, C.signal, al.heads, 2.5);
+      text('▲ play head', xp, bot + 15, C.cool, 'center', al.heads);
+      text('▲ write head', xw, bot + 15, C.signal, 'center', al.heads);
+      text('queued ' + Math.round((WH - P) / 44.1) + ' ms', (xp + xw) / 2, bot - 10, C.cool, 'center', al.heads);
+      if (w - xw > 130) text('not rendered yet', xw + 10, mid + 4, C.muted, 'left', al.heads);
+    }
+
+    if (al.heard > .01) {
+      const m2 = top + lane * .74, x0 = X(NOTE), x1 = X(NOTE + SHIFT), y = (mid + m2) / 2;
+      curve(SHIFT, C.cool, al.heard, m2, 1.4);
+      text('written into the buffer', 12, mid - amp - 6, C.signal, 'left', al.heard);
+      text('leaving the speaker', 12, m2 - amp - 2, C.cool, 'left', al.heard);
+      ctx.globalAlpha = al.heard; ctx.strokeStyle = C.ink; ctx.lineWidth = 1.2;
+      ctx.beginPath(); ctx.moveTo(x0, y); ctx.lineTo(x1, y); ctx.moveTo(x1 - 7, y - 4); ctx.lineTo(x1, y); ctx.lineTo(x1 - 7, y + 4); ctx.stroke();
+      vline(x1, y, m2 + amp, C.cool, al.heard * .7, 1, [4, 4]);
+      text(w < 640 ? '+115 ms' : '+115 ms = queue 93 + limiter 2 + device ≈ 20', (x0 + x1) / 2, y - 8, C.ink, 'center', al.heard);
+    }
+
+    if (al.pad > .01) {
+      // A press is pinned to the frame that was playing when it happened. Its sound can only go
+      // into the next block the renderer makes, which starts at the write head.
+      const PRESS = 1720, HIT = 5632, pressed = P >= PRESS, rendered = WH > HIT, heard = P >= HIT;
+      const hit = f => f < HIT ? 0 : .9 * Math.exp(-(f - HIT) / 700) * Math.sin(2 * Math.PI * 190 * (f - HIT) / SR);
+      if (rendered) curve(0, C.signal, al.pad, mid, 2, WH, hit);
+      if (pressed) {
+        const xa = X(PRESS), xb = X(HIT), y = top + 42, gap = Math.round((HIT - PRESS) / 44.1);
+        vline(xa, top, bot, C.ink, al.pad, 1.5, [5, 4]);
+        text('pad pressed', xa + 8, top + 22, C.ink, 'left', al.pad);
+        if (rendered) {
+          ctx.globalAlpha = al.pad; ctx.strokeStyle = C.ink; ctx.lineWidth = 1.2;
+          ctx.beginPath(); ctx.moveTo(xa, y); ctx.lineTo(xb, y); ctx.moveTo(xb - 7, y - 4); ctx.lineTo(xb, y); ctx.lineTo(xb - 7, y + 4); ctx.stroke();
+          vline(xb, y, mid, C.signal, al.pad * .7, 1, [4, 4]);
+          text(heard ? 'heard ' + gap + ' ms after the press' : gap + ' ms of audio is in the way', xa + 8, y + 18, heard ? C.cool : C.ink, 'left', al.pad);
+        } else {
+          ctx.globalAlpha = al.pad; ctx.fillStyle = C.signal;
+          ctx.beginPath(); ctx.arc(X(WH) + 14, y, 5, 0, 7); ctx.fill();
+          text('waiting for the next block', X(WH) + 26, y + 4, C.signal, 'left', al.pad);
+        }
+      }
+    }
+
+    if (al.mark > .01) {
+      const x = X(NOTE), right = x < w - 190;
+      vline(x, top, lerp(bot, (mid + top + lane * .74) / 2, al.heard), C.signal, al.mark, 1.5, [5, 4]);
+      text('note on · frame 5,513', x + (right ? 8 : -8), top + 52, C.signal, right ? 'left' : 'right', al.mark * (1 - al.heard));
+    }
+    ctx.globalAlpha = 1;
+
+    const sec = span / SR;
+    document.getElementById('hud-window').textContent =
+      sec >= 1 ? sec.toFixed(2) + ' s' : sec >= .001 ? (sec * 1000).toFixed(sec < .01 ? 2 : 1) + ' ms' : Math.round(sec * 1e6) + ' µs';
+  }
+
+  const dots = document.getElementById('dots');
+  const caption = document.getElementById('caption'), presentButton = document.getElementById('present');
+  const dotButtons = beats.map((beat, i) => {
+    const button = dots.appendChild(document.createElement('button'));
+    button.type = 'button';
+    button.setAttribute('aria-label', 'Step ' + (i + 1) + ': ' + beat.querySelector('h2').textContent);
+    button.addEventListener('click', () => go(i));
+    return button;
+  });
+
+  function setScene(i) {
+    scene = i;
+    beats.forEach((beat, n) => beat.classList.toggle('on', n === i));
+    dotButtons.forEach((button, n) => n === i ? button.setAttribute('aria-current', 'step') : button.removeAttribute('aria-current'));
+    const [label, title, say] = caption.children;
+    label.textContent = beats[i].querySelector('.n').textContent;
+    title.textContent = beats[i].querySelector('h2').textContent;
+    say.textContent = beats[i].dataset.say;
+  }
+  function setPresent(on) {
+    present = on;
+    document.body.classList.toggle('present', on);
+    caption.hidden = !on;
+    presentButton.setAttribute('aria-pressed', on);
+    presentButton.firstChild.textContent = on ? 'Exit' : 'Present';
+    if (on) document.documentElement.requestFullscreen?.().catch(() => {});
+    else {
+      if (document.fullscreenElement) document.exitFullscreen();
+      beats[scene].scrollIntoView({block: 'center', behavior: 'instant'});
+    }
+  }
+  // Arrow keys count from the step last asked for, so quick presses do not wait for the scroll.
+  let want = 0, wantAt = 0;
+  function go(i) {
+    want = Math.max(0, Math.min(beats.length - 1, i));
+    wantAt = performance.now();
+    if (present) { setScene(want); return; }
+    const target = beats[want];
+    target.scrollIntoView({block: 'center', behavior: reduce ? 'auto' : 'smooth'});
+  }
+  function onScroll() {
+    if (present) return;
+    const wide = matchMedia('(min-width: 62rem)').matches;
+    const stageBottom = wide ? 0 : cv.getBoundingClientRect().bottom;
+    const ref = stageBottom + (innerHeight - stageBottom) / 2;
+    let best = 0, dist = Infinity;
+    beats.forEach((beat, i) => {
+      const r = beat.getBoundingClientRect(), d = Math.abs((r.top + r.bottom) / 2 - ref);
+      if (d < dist) { dist = d; best = i; }
+    });
+    if (best !== scene) setScene(best);
+    if (performance.now() - wantAt > 900) want = best;
+  }
+  const beforeStory = () => beats[0].getBoundingClientRect().top > innerHeight * .75;
+  addEventListener('scroll', onScroll, {passive: true});
+  addEventListener('resize', onScroll);
+  addEventListener('keydown', e => {
+    if (e.target.closest('a, input, select, textarea') || e.altKey || e.ctrlKey || e.metaKey) return;
+    const forward = e.key === 'ArrowRight' || present && [' ', 'PageDown', 'ArrowDown'].includes(e.key);
+    const back = e.key === 'ArrowLeft' || present && ['PageUp', 'ArrowUp'].includes(e.key);
+    if (forward) { e.preventDefault(); go(!present && beforeStory() ? 0 : want + 1); }
+    if (back) { e.preventDefault(); go(want - 1); }
+    if (e.key === 'p' || e.key === 'P') setPresent(!present);
+    if (e.key === 'Escape' && present) setPresent(false);
+  });
+  presentButton.addEventListener('click', () => { setPresent(!present); presentButton.blur(); });
+  // Leaving fullscreen with the browser's own Esc should leave presenter mode too.
+  document.addEventListener('fullscreenchange', () => { if (!document.fullscreenElement && present) setPresent(false); });
+  setScene(0);
+  onScroll();
+  requestAnimationFrame(frame);
+})();
+</script>
+</body>
+</html>
