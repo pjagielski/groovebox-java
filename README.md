@@ -35,9 +35,9 @@ then press **Space**. Press **Space** again to stop.
 📖 See the [user guide](docs/user-guide.md) for controls, MIDI and audio imports, session files,
 custom drum kits and configuration examples.
 
-🔬 The [interactive audio guide](docs/audio-guide.html) follows a note from Java code to the
-speakers and lets you explore timing and latency. Open the HTML file locally in a browser
-to use the simulator.
+🔬 The [interactive audio guide](docs/audio-guide.html) zooms in 7,000× on one bar of a
+pattern and follows a note from Java code to the speakers, with the real code beside each scene.
+Open the HTML file locally in a browser; **P** starts presenter mode.
 
 ## 🛠️ Built with
 
