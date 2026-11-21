@@ -41,9 +41,11 @@
 - **Performance controls in Mixer.** The XY pad combines filter (left: low-pass, centre: off,
   right: high-pass) and dub (up: more feedback). Click or drag to play both; releasing returns
   them to neutral. **Lock XY** or Enter holds the setting; Escape releases it. Arrow keys move
-  either axis, with Shift for finer steps. Stutter and talkbox have separate controls and locks;
-  stutter offers 1/16, 1/8, 1/4 and 1/2 divisions. Right-click also toggles a lock.
-  **Release FX** and Stop clear every lock and release all four effects.
+  either axis, with Shift for finer steps. **Beat Repeat** retriggers events on the beat grid
+  at 1/16, 1/8, 1/4 or 1/2. **Stutter** loops the last 20, 40, 80 or 120 ms of audio before
+  the master effects while you hold its button. Let go to hear the current mix again.
+  Beat Repeat and Talkbox have locks. Right-click can toggle a lock on lockable controls.
+  **Release FX** and Stop clear every lock and release the effects.
 - **MIDI in a jam.** `+ MIDI` lets you choose one track, its range and repeat setting from each
   file. Preview it in the overview and piano roll, or use **Listen range** before **Add track**.
   Only that part is added, with its own synth and MIDI channel. Audition pauses a playing jam

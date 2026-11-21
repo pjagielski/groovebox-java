@@ -36,7 +36,7 @@ final class LoopVoice implements VoiceSource {
 
     /**
      * The same, starting {@code from} frames into the sample rather than at its beginning: what a
-     * stutter needs, which takes the loop back to where it had got to rather than to its start.
+     * Beat Repeat needs when it takes the loop back to an offset inside the recording.
      */
     LoopVoice(Sample audio, DoubleSupplier rate, int fadeFrames, double from) {
         this(audio, rate, fadeFrames, from, audio.frameCount());

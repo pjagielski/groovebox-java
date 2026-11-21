@@ -414,10 +414,59 @@ class AudioEngineLiveTest {
     }
 
     @Test
-    void aStutterRepeatsTheMixAndStoppingLetsGoOfIt() {
+    void audioStutterLoopsTheRecentStereoMixAndReleasesToTheCurrentMix() {
+        float[] left = new float[2_000];
+        float[] right = new float[left.length];
+        for (int frame = 0; frame < left.length; frame++) {
+            left[frame] = frame / 2_000f;
+            right[frame] = -left[frame] * 0.5f;
+        }
+        Song song = new Song(120, 4, List.of(new LoopTrack(Sample.stereo(left, right), 1, 1.0f)));
+        for (int millis : new int[] {20, 40, 80, 120}) {
+            var mixState = new AtomicReference<>(new AudioEngine.Jam(song, List.of(NO_SYNTH),
+                    List.of(AudioEngine.Jam.HERE), 0.5f));
+            var renderer = engine().liveRenderer(mixState::get, false);
+            var reference = engine().liveRenderer(() -> jam(song), false);
+            renderer.performance().dirty(1);
+            float[] actual = new float[BLOCK * 2];
+            float[] dry = new float[BLOCK * 2];
+            for (int block = 0; block < 3; block++) {
+                renderer.renderNext(actual);
+                reference.renderNext(dry);
+            }
+            float[] captured = Arrays.copyOfRange(dry, (BLOCK - millis) * 2, BLOCK * 2);
+
+            mixState.set(jam(song));
+            renderer.performance().releaseAll();
+            renderer.stutter(millis);
+            for (int block = 0; block < 3; block++) {
+                renderer.renderNext(actual);
+                reference.renderNext(dry);
+                for (int frame = 0; frame < BLOCK; frame++) {
+                    int withinSlice = (block * BLOCK + frame) % millis;
+                    if (block == 0) continue; // give the master gain and drive time to return to dry
+                    if (withinSlice == 0 && frame > 0) {
+                        assertEquals(actual[2 * (frame - 1)], actual[2 * frame], 1e-6f, "smooth loop seam");
+                    }
+                    if (withinSlice < 3) continue; // the loop seam is smoothed
+                    assertEquals(captured[2 * withinSlice], actual[2 * frame], 1e-6f, "left at " + millis + " ms");
+                    assertEquals(captured[2 * withinSlice + 1], actual[2 * frame + 1], 1e-6f, "right at " + millis + " ms");
+                }
+            }
+
+            renderer.stutter(0);
+            renderer.renderNext(actual);
+            reference.renderNext(dry);
+            assertArrayEquals(Arrays.copyOfRange(dry, 6, dry.length),
+                    Arrays.copyOfRange(actual, 6, actual.length));
+        }
+    }
+
+    @Test
+    void aBeatRepeatRepeatsTheMixAndStoppingLetsGoOfIt() {
         Song song = new Song(120, 4, List.of(new DrumTrack(Drum.KICK, "X...", 1.0f)));
         var renderer = engine().liveRenderer(() -> jam(song), false);
-        renderer.stutter(0.5);
+        renderer.beatRepeat(0.5);
 
         float[] held = render(renderer, 4);
         assertEquals(1.0f, held[0], 1e-6f, "the kick");
@@ -431,13 +480,13 @@ class AudioEngineLiveTest {
     }
 
     @Test
-    void aStutterPlaysItsNotesAgainThroughTheSynthAsItIsNow() {
+    void aBeatRepeatPlaysItsNotesAgainThroughTheSynthAsItIsNow() {
         var level = new AtomicReference<>(0.25f);
         Song song = new Song(120, 4, List.of(new MelodyTrack(
                 List.of(new Note(0.0, new Voice.Pitch(60), 0.25, 1.0f)), 4.0, 1.0f)));
         var renderer = engine().liveRenderer(
                 () -> new AudioEngine.Jam(song, constantLevelSynth(level)), false);
-        renderer.stutter(0.5);
+        renderer.beatRepeat(0.5);
         float[] mix = new float[BLOCK * 2];
 
         renderer.renderNext(mix);
@@ -452,12 +501,12 @@ class AudioEngineLiveTest {
     }
 
     @Test
-    void aHeldStutterKeepsItsSliceWhileTheSongMovesOnUnderneath() {
+    void aHeldBeatRepeatKeepsItsSliceWhileTheSongMovesOnUnderneath() {
         Song kicks = new Song(120, 4, List.of(new DrumTrack(Drum.KICK, "X...", 0.5f)));
         // at the same gain as the kicks: a repeat plays at the gain of its track as it is now
         Song snares = new Song(120, 4, List.of(new DrumTrack(Drum.SNARE, ".X..", 0.5f)));
         var renderer = engine().liveRenderer(firstThen(jam(kicks), jam(snares)), false);
-        renderer.stutter(0.5);
+        renderer.beatRepeat(0.5);
 
         float[] left = render(renderer, BLOCKS);
 
@@ -466,10 +515,10 @@ class AudioEngineLiveTest {
     }
 
     @Test
-    void aStutterHeldForManyBarsKeepsRepeating() {
+    void aBeatRepeatHeldForManyBarsKeepsRepeating() {
         Song song = new Song(120, 4, List.of(new DrumTrack(Drum.KICK, "X...", 0.5f)));
         var renderer = engine().liveRenderer(() -> jam(song), false);
-        renderer.stutter(0.5);
+        renderer.beatRepeat(0.5);
 
         // twenty seconds at 1000 frames a second: far longer than the song is remembered for
         float[] left = render(renderer, 160);
@@ -478,13 +527,13 @@ class AudioEngineLiveTest {
     }
 
     @Test
-    void lettingGoOfAStutterPicksTheSongUpWhereItHasGot() {
+    void lettingGoOfABeatRepeatPicksTheSongUpWhereItHasGot() {
         Song song = new Song(120, 4, List.of(
                 new DrumTrack(Drum.KICK, "X...", 0.5f), new DrumTrack(Drum.SNARE, "..X.", 0.25f)));
         var renderer = engine().liveRenderer(() -> jam(song), false);
-        renderer.stutter(0.5);
+        renderer.beatRepeat(0.5);
         float[] held = render(renderer, 4);
-        renderer.stutter(0);
+        renderer.beatRepeat(0);
 
         float[] after = render(renderer, 12);
 
@@ -823,7 +872,7 @@ class AudioEngineLiveTest {
     }
 
     @Test
-    void aStutterTakenInTheMiddleOfALoopTakesTheLoopBackWithIt() {
+    void aBeatRepeatTakenInTheMiddleOfALoopTakesTheLoopBackWithIt() {
         // a bar of loop with a click on each of its first three beats, each quieter than the last
         float[] clicks = new float[2000];
         clicks[0] = 1.0f;
@@ -835,7 +884,7 @@ class AudioEngineLiveTest {
 
         // two beats in, where the loop has just played its third click
         render(renderer, 8);
-        renderer.stutter(1);
+        renderer.beatRepeat(1);
         float[] after = render(renderer, 16);
 
         // the slice starts on beat 2, so every repeat takes the loop back to that click
@@ -845,7 +894,7 @@ class AudioEngineLiveTest {
     }
 
     @Test
-    void lettingGoOfAStutterPutsTheLoopBackWhereTheJamHasGot() {
+    void lettingGoOfABeatRepeatPutsTheLoopBackWhereTheJamHasGot() {
         float[] clicks = new float[2000];
         clicks[0] = 1.0f;
         clicks[500] = 0.8f;
@@ -855,10 +904,10 @@ class AudioEngineLiveTest {
         var renderer = engine().liveRenderer(() -> jam(song), false);
 
         render(renderer, 8);
-        renderer.stutter(1);
+        renderer.beatRepeat(1);
         // held to frame 2432, which is beat 4.864: most of the way through the loop's second pass
         render(renderer, 11);
-        renderer.stutter(0);
+        renderer.beatRepeat(0);
         float[] after = render(renderer, 8);
 
         // the loop picks up where the jam has got to, so its clicks land on the beat again

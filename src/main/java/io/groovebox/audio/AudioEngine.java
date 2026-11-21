@@ -472,7 +472,7 @@ public final class AudioEngine {
 
     /**
      * A hit waiting for its beat: a rendered sample, or a note for a live synth, whose voice is made
-     * when the hit is played. Keeping the recipe rather than the voice is what lets a stutter play
+     * when the hit is played. Keeping the recipe rather than the voice is what lets a beat repeat play
      * the same note again, through the synth as its knobs are now; keeping beats rather than frames
      * is what lets a new tempo move every hit not yet played.
      */
@@ -503,7 +503,7 @@ public final class AudioEngine {
             return new LiveHit(beat, null, null, 0, 0, 1.0f, false, track, loop, false, channel);
         }
 
-        /** The same hit at {@code at}, held no longer than {@code room}: a stutter chops, it does not smear. */
+        /** Limits a copied synth note to the time remaining in the slice. */
         LiveHit repeatedAt(double at, double room) {
             return new LiveHit(at, sample, synth, midiNote, Math.min(heldBeats, room), gain, kick, track, loop,
                     passes, channel);
@@ -547,8 +547,8 @@ public final class AudioEngine {
      * never resets.
      */
     final class LiveRenderer {
-        // how far back a stutter can reach for its slice: more than the longest slice
-        private static final double STUTTER_MEMORY_BEATS = 16;
+        // how far back a beat repeat can reach for its slice: more than the longest slice
+        private static final double BEAT_REPEAT_MEMORY_BEATS = 16;
 
         private final Supplier<Jam> jams;
         private final PriorityBlockingQueue<ExternalNote> externalMelody;
@@ -565,12 +565,13 @@ public final class AudioEngine {
         // where in this block a kick landed: the sidechain's key, played to the effects in time
         private final int[] kickOffsets = new int[blockSize];
         private int kickCount;
-        // the song's hits of the last few bars, played or not: where a stutter's slice comes from
+        // the song's hits of the last few bars, played or not: where a beat repeat's slice comes from
         private final ArrayDeque<LiveHit> recent = new ArrayDeque<>();
-        // a stutter's repeats of its slice, due at their beats alongside the song's own hits
+        // the beat repeats of its slice, due at their beats alongside the song's own hits
         private final ArrayDeque<LiveHit> repeats = new ArrayDeque<>();
         // the slice's hits, kept from its first repeat on: the song's memory moves on, the slice must not
         private final List<LiveHit> slice = new ArrayList<>();
+        private final MixStutter mixStutter = new MixStutter(sampleRate);
         // the effects played over the finished mix, drums and synth together
         private final PerformanceFx performance = new PerformanceFx(sampleRate);
         // each track's gain, read from the jam every block and applied to its voices as they play
@@ -586,10 +587,10 @@ public final class AudioEngine {
         private final Map<Object, LoopVoice> loopVoices = new HashMap<>();
         // the last piece of audio tried by hand, so the next one asked for can end it
         private LoopVoice tried;
-        private volatile double stutterRequested;
+        private volatile double beatRepeatRequested;
         // asked for from another thread: the drums and loops of the next jam read, in the loop under way
         private volatile boolean takeNow;
-        private double stutterBeats;
+        private double beatRepeatBeats;
         private double sliceStart;
         private double nextRepeat;
         private volatile Loops loops = new Loops(null, null);
@@ -649,20 +650,24 @@ public final class AudioEngine {
          * Repeats the slice of the grid, {@code beats} long, that the next block falls in — drums and
          * synth notes alike — until called with 0. Safe from any thread.
          */
-        void stutter(double beats) {
-            stutterRequested = Math.max(0, beats);
+        void beatRepeat(double beats) {
+            beatRepeatRequested = Math.max(0, beats);
+        }
+
+        void stutter(int millis) {
+            mixStutter.hold(millis);
         }
 
         /**
          * No more loops and no more notes: what is already sounding plays out, and the effects keep
-         * ringing. This is what a Stop that lets the delay finish its repeats is made of. A stutter
-         * stops with it, or its repeats would never let the tail end, and so do the other
-         * performance effects. A loop track is not a tail and ends with the jam, which the render
+         * ringing. Stop releases Beat Repeat, Stutter and the other performance effects so the
+         * tail can finish. A loop track ends with the jam, which the render
          * thread does for itself at the next block.
          */
         void stopScheduling() {
             scheduling = false;
-            stutterRequested = 0;
+            beatRepeatRequested = 0;
+            mixStutter.hold(0);
             performance.releaseAll();
             hits.clear();
         }
@@ -703,7 +708,7 @@ public final class AudioEngine {
                     loopVoices.clear();
                 }
             }
-            updateStutter(blockEnd);
+            updateBeatRepeat(blockEnd);
             long segmentStart = position;
             LiveHit hit;
             while ((hit = pollNext(blockEnd)) != null) {
@@ -714,6 +719,7 @@ public final class AudioEngine {
             }
             renderVoices(voices, mix, gains, position, segmentStart, blockEnd, meters);
             mixInBuses(mix);
+            mixStutter.process(mix);
             performance.process(mix, blockSize, tempo.bpm());
             float target = current.masterGain();
             if (lastMaster < 0) lastMaster = target;
@@ -849,7 +855,7 @@ public final class AudioEngine {
 
         /**
          * The next hit due before {@code blockEnd}, the song's or a repeat's, whichever comes first.
-         * While a stutter holds, the song keeps going underneath — its hits are noted, so a new
+         * While a beat repeat holds, the song keeps going underneath — its hits are noted, so a new
          * slice can be taken from them — but past the end of the slice they are not played.
          */
         private LiveHit pollNext(long blockEnd) {
@@ -866,7 +872,7 @@ public final class AudioEngine {
                 }
                 hits.pollFirst();
                 recent.addLast(next);
-                if (stutterBeats > 0 && next.beat() >= sliceStart + stutterBeats) {
+                if (beatRepeatBeats > 0 && next.beat() >= sliceStart + beatRepeatBeats) {
                     continue;
                 }
                 return next;
@@ -874,39 +880,39 @@ public final class AudioEngine {
         }
 
         /**
-         * Takes up a stutter asked for since the last block, or lets it go, and lines up the repeats
+         * Takes up a beat repeat asked for since the last block, or lets it go, and lines up the repeats
          * due in this block. The slice is the one of the grid this block starts in, so the repeat is
          * in time from its first pass; the rest of that slice plays as it happens, and only then does
          * it start over. Each repeat plays the slice's hits again — the drum samples, and fresh voices
          * for the synth's notes, which read the knobs as they are now.
          */
-        private void updateStutter(long blockEnd) {
+        private void updateBeatRepeat(long blockEnd) {
             double now = tempo.beatAt(position);
-            double wanted = stutterRequested;
-            if (wanted != stutterBeats) {
-                boolean held = stutterBeats > 0;
+            double wanted = beatRepeatRequested;
+            if (wanted != beatRepeatBeats) {
+                boolean held = beatRepeatBeats > 0;
                 repeats.clear();
                 slice.clear();
-                stutterBeats = 0;
+                beatRepeatBeats = 0;
                 // the loop this block starts in, which is not the one compiled for later in the block
                 LoopMark loop = markAt(now);
                 if (wanted > 0 && loop != null) {
                     sliceStart = now - Math.max(0.0, now - loop.startBeat()) % wanted;
                     nextRepeat = sliceStart + wanted;
-                    stutterBeats = wanted;
+                    beatRepeatBeats = wanted;
                 } else if (held && loop != null) {
                     // let go: the loops go back to where the jam has got to, rather than staying
                     // wherever the last repeat left them until the next pass comes round
                     repeats.addAll(loopsAt(now));
                 }
             }
-            while (!recent.isEmpty() && recent.peekFirst().beat() < now - STUTTER_MEMORY_BEATS) {
+            while (!recent.isEmpty() && recent.peekFirst().beat() < now - BEAT_REPEAT_MEMORY_BEATS) {
                 recent.pollFirst();
             }
-            if (stutterBeats == 0) {
+            if (beatRepeatBeats == 0) {
                 return;
             }
-            double sliceEnd = sliceStart + stutterBeats;
+            double sliceEnd = sliceStart + beatRepeatBeats;
             if (tempo.frameAt(nextRepeat) < blockEnd && nextRepeat == sliceEnd) {
                 // the first repeat is due, so the whole slice is known: some of its hits already
                 // played or passed over, the rest still waiting. Kept now, before they are forgotten.
@@ -929,9 +935,9 @@ public final class AudioEngine {
             while (tempo.frameAt(nextRepeat) < blockEnd) {
                 for (LiveHit hit : slice) {
                     double into = hit.beat() - sliceStart;
-                    repeats.addLast(hit.repeatedAt(nextRepeat + into, stutterBeats - into));
+                    repeats.addLast(hit.repeatedAt(nextRepeat + into, beatRepeatBeats - into));
                 }
-                nextRepeat += stutterBeats;
+                nextRepeat += beatRepeatBeats;
             }
         }
 
@@ -1044,7 +1050,7 @@ public final class AudioEngine {
          * The jam as it is now in place of the one queued for the rest of the loop under way: every
          * hit still to come in it - a drum, a loop's pass or slice, a synth's note - is dropped and
          * queued again from {@code jam}. What has played stays played, a note already sounding
-         * rings on, and a stutter's repeats go on as they were. Notes already queued for an
+         * rings on, and the beat repeats go on as they were. Notes already queued for an
          * external synth are left as they are: they are on their way out, and sending them again
          * would send them twice.
          *
@@ -1349,21 +1355,12 @@ public final class AudioEngine {
             externalLatencyMillis = millis;
         }
 
-        /**
-         * Holds a beat repeat over everything that plays — drums, synth and its effects — slicing
-         * the grid into {@code beats}-long pieces (0.25 is a sixteenth); 0 lets go, and the jam
-         * carries on from wherever it got to underneath.
-         */
-        /**
-         * Sounds one note now, through {@code synth}'s own channel: a key pressed on the roll,
-         * heard whether the jam is playing or the session is an idle one. It lasts
-         * {@code seconds}, since a voice is made with its length rather than let go of by hand.
-         */
         /** Sounds a piece of audio now: a loop, or one slice of it, as it would sound in the jam. */
         public void audition(Sample audio, int from, int until, double rate, float gain, EffectSource channel) {
             renderer.audition(audio, from, until, rate, gain, channel);
         }
 
+        /** Sounds a note through the synth's channel, whether the jam is playing or stopped. */
         public void audition(PitchSynth synth, int midiNote, double seconds, float velocity) {
             renderer.audition(synth, midiNote, seconds, velocity);
         }
@@ -1373,8 +1370,14 @@ public final class AudioEngine {
             renderer.takeNow();
         }
 
-        public void stutter(double beats) {
-            renderer.stutter(beats);
+        /** Retriggers events from a slice of the grid, in beats. Zero releases the repeat. */
+        public void beatRepeat(double beats) {
+            renderer.beatRepeat(beats);
+        }
+
+        /** Holds the last part of the mix before the master effects, or releases it at zero. */
+        public void stutter(int millis) {
+            renderer.stutter(millis);
         }
 
         /** The effects held over everything that plays: Crush, Filter and the rest of the Perform screen. */

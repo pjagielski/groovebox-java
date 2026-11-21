@@ -29,10 +29,15 @@ public final class StripGestureCheck extends Application {
                 Strip.continuous("Dub", 200, values::add), Strip.continuous("Talkbox", 200, values::add));
         VBox root = new VBox(); effects.forEach(effect -> root.getChildren().add(effect.node()));
         Strip compactTalkbox = Strip.continuous("Talkbox", 400, values::add);
+        List<Double> beatRepeats = new ArrayList<>();
+        List<Double> stutters = new ArrayList<>();
+        Strip beatRepeat = Strip.zones("Beat Repeat", List.of("1/16", "1/8", "1/4", "1/2"), 400, beatRepeats::add);
+        Strip stutter = Strip.momentaryZones("Stutter", List.of("20 ms", "40 ms", "80 ms", "120 ms"),
+                400, stutters::add);
         double[] xy = {-1, -1};
         FxPad pad = new FxPad((filter, dub) -> { xy[0] = filter; xy[1] = dub; });
-        root.getChildren().addAll(compactTalkbox.compact(), pad);
-        stage.setScene(new Scene(root, 480, 350)); stage.show();
+        root.getChildren().addAll(compactTalkbox.compact(), beatRepeat.compact(), stutter.compact(), pad);
+        stage.setScene(new Scene(root, 480, 395)); stage.show();
         Platform.runLater(() -> {
             try {
                 root.applyCss(); root.layout();
@@ -59,11 +64,38 @@ public final class StripGestureCheck extends Application {
                     if (lock.isSelected() || slider.getValue() != neutral || values.getLast() != -1) throw new AssertionError("Force release failed");
                 }
                 checkPad(pad, xy);
+                checkRepeatButtons(beatRepeat, stutter, beatRepeats, stutters);
                 if (!failures.isEmpty()) throw new AssertionError("Slider drag failed", failures.getFirst());
-                System.out.println("PASS: slider gestures; compact Talkbox; XY axes, bounds, hold, lock, keyboard and release");
+                System.out.println("PASS: slider gestures, XY pad, Beat Repeat lock and momentary Stutter");
                 Platform.exit();
             } catch (Throwable error) { error.printStackTrace(); System.exit(1); }
         });
+    }
+
+    private static void checkRepeatButtons(Strip beatRepeat, Strip stutter, List<Double> beatRepeats,
+                                           List<Double> stutters) {
+        Node beat = beatRepeat.node().lookup("#fx-beat-repeat-zone-1");
+        mouse(beat, MouseEvent.MOUSE_PRESSED, MouseButton.PRIMARY, 5, true);
+        ToggleButton lock = (ToggleButton) beatRepeat.node().lookup("#fx-lock-beat-repeat");
+        lock.fire();
+        mouse(beat, MouseEvent.MOUSE_RELEASED, MouseButton.PRIMARY, 5, false);
+        if (beatRepeats.getLast() != 1) throw new AssertionError("Beat Repeat did not stay locked");
+
+        for (int i = 0; i < 4; i++) {
+            Node zone = stutter.node().lookup("#fx-stutter-zone-" + i);
+            mouse(zone, MouseEvent.MOUSE_PRESSED, MouseButton.PRIMARY, 5, true);
+            if (stutters.getLast() != i) throw new AssertionError("Stutter did not start on press");
+            gesture(zone, MouseButton.SECONDARY);
+            mouse(zone, MouseEvent.MOUSE_RELEASED, MouseButton.PRIMARY, 5, false);
+            if (stutters.getLast() != -1) throw new AssertionError("Stutter did not stop on release");
+        }
+        Node first = stutter.node().lookup("#fx-stutter-zone-0");
+        key(first, KeyEvent.KEY_PRESSED, KeyCode.ENTER);
+        if (stutters.getLast() != 0) throw new AssertionError("Enter did not start Stutter");
+        key(first, KeyEvent.KEY_RELEASED, KeyCode.ENTER);
+        if (stutters.getLast() != -1) throw new AssertionError("Stutter latched on Enter release");
+        beatRepeat.release();
+        if (lock.isSelected() || beatRepeats.getLast() != -1) throw new AssertionError("Beat Repeat did not reset");
     }
 
     private static void checkPad(FxPad pad, double[] xy) {

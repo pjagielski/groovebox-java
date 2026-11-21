@@ -1427,8 +1427,8 @@ public final class Groovebox extends Application {
         mixerPane.setVisible(false); mixerPane.setManaged(false);
         StackPane viewsPane = new StackPane(instrumentView, mixerPane);
         viewsPane.setAlignment(Pos.TOP_LEFT);
-        // Reserve the original instrument's height, so switching never resizes the box.
-        viewsPane.setMinHeight(396); viewsPane.setPrefHeight(396); viewsPane.setMaxHeight(396);
+        // Both views share enough room for the three mixer effect rows.
+        viewsPane.setMinHeight(416); viewsPane.setPrefHeight(416); viewsPane.setMaxHeight(416);
 
         status.setStyle("-fx-font-family: 'Consolas', monospace; -fx-font-size: 12px; -fx-text-fill: "
                 + Look.web(Look.QUIET_INK) + ";");
@@ -1479,10 +1479,18 @@ public final class Groovebox extends Application {
     private Node performance() {
         double width = (INSIDE - 24 - STRIP_GAP) / 2;
         double[] slices = {0.25, 0.5, 1.0, 2.0};
-        strips.add(Strip.zones("Stutter", List.of("1/16", "1/8", "1/4", "1/2"), width, zone -> {
+        strips.add(Strip.zones("Beat Repeat", List.of("1/16", "1/8", "1/4", "1/2"), width, zone -> {
             var live = playback.live();
             if (live != null) {
-                live.stutter(zone < 0 ? 0 : slices[(int) zone]);
+                live.beatRepeat(zone < 0 ? 0 : slices[(int) zone]);
+            }
+        }));
+        List<Integer> stutterMillis = List.of(20, 40, 80, 120);
+        List<String> stutterLabels = stutterMillis.stream().map(millis -> millis + " ms").toList();
+        strips.add(Strip.momentaryZones("Stutter", stutterLabels, width, zone -> {
+            var live = playback.live();
+            if (live != null) {
+                live.stutter(zone < 0 ? 0 : stutterMillis.get((int) zone));
             }
         }));
         fxPad = new FxPad((filter, dub) -> {
@@ -1498,14 +1506,15 @@ public final class Groovebox extends Application {
                 live.performance().talkbox(value);
             }
         }));
-        VBox side = new VBox(6);
+        VBox side = new VBox(3);
         strips.forEach(strip -> side.getChildren().add(strip.compact()));
         side.setPrefWidth(width); side.setMinWidth(350);
         HBox.setHgrow(side, Priority.ALWAYS); HBox.setHgrow(fxPad, Priority.ALWAYS);
         HBox row = new HBox(STRIP_GAP, fxPad, side);
+        row.setAlignment(Pos.CENTER_LEFT);
         Label title = new Label("Master FX");
         title.setStyle("-fx-font-size: 13px; -fx-font-weight: bold; -fx-text-fill: " + Look.web(Look.INK) + ";");
-        Label hint = new Label("All tracks · hold to perform · Lock to keep");
+        Label hint = new Label("Hold to play · Use locks to keep effects on");
         hint.setStyle("-fx-font-size: 11px; -fx-text-fill: " + Look.web(Look.QUIET_INK) + ";");
         Region gap = new Region(); HBox.setHgrow(gap, Priority.ALWAYS);
         Button release = new Button("Release FX"); release.setId("release-fx");
@@ -1513,7 +1522,6 @@ public final class Groovebox extends Application {
         release.setOnAction(event -> releaseEffects());
         HBox header = new HBox(8, title, hint, gap, release); header.setAlignment(Pos.CENTER_LEFT);
         VBox panel = new VBox(8, header, row); panel.setPadding(new Insets(8, 12, 8, 12));
-        panel.setPrefHeight(122); panel.setMinHeight(122); panel.setMaxHeight(122);
         panel.setStyle("-fx-background-color: #e4e1d7; -fx-border-color: #c5c2b5; -fx-border-radius: 11; -fx-background-radius: 11;");
         panel.getStylesheets().add(Groovebox.class.getResource("master-fx.css").toExternalForm());
         return panel;

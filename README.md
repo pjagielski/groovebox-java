@@ -12,7 +12,7 @@ using only core Java APIs for audio: PCM buffers and Java Sound's `SourceDataLin
 ![The box with a drum loop cut into sixteen slices, one to a pad](docs/loop.png)
 
 Sequence drums, play synths, import MIDI and slice audio loops. Mix tracks with effects,
-mute and solo, then perform with the master XY pad, stutter and talkbox. Save your workspace
+mute and solo, then perform with the master XY pad, Beat Repeat, Stutter and Talkbox. Save your workspace
 as a YAML session.
 
 ![The drum sequencer with the kick's steps on the pads](docs/drums.png)

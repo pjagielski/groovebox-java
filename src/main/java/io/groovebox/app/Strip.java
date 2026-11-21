@@ -13,13 +13,14 @@ import java.util.List;
 import java.util.Locale;
 import java.util.function.DoubleConsumer;
 
-/** An effect card played while held, with an explicit lock that keeps its setting after release. */
+/** An effect card played while held, optionally with a lock to keep its setting after release. */
 final class Strip {
     static final double HEIGHT = 46;
     private static final double OFF = -1;
     private final String name;
     private final List<String> zones;
     private final DoubleConsumer onChange;
+    private final boolean lockable;
     private final VBox card;
     private final Label title;
     private final HBox header;
@@ -30,29 +31,35 @@ final class Strip {
     private final double neutral;
     private double active = OFF;
     private double chosen;
-    private boolean pressing;
+    private Node heldControl;
     private boolean updating;
     private boolean compact;
 
     static Strip zones(String name, List<String> zones, double width, DoubleConsumer onChange) {
-        return new Strip(name, List.copyOf(zones), width, onChange);
+        return new Strip(name, List.copyOf(zones), width, true, onChange);
+    }
+
+    static Strip momentaryZones(String name, List<String> zones, double width, DoubleConsumer onChange) {
+        return new Strip(name, List.copyOf(zones), width, false, onChange);
     }
 
     static Strip continuous(String name, double width, DoubleConsumer onChange) {
-        return new Strip(name, List.of(), width, onChange);
+        return new Strip(name, List.of(), width, true, onChange);
     }
 
-    private Strip(String name, List<String> zones, double width, DoubleConsumer onChange) {
+    private Strip(String name, List<String> zones, double width, boolean lockable, DoubleConsumer onChange) {
         this.name = name; this.zones = zones; this.onChange = onChange;
+        this.lockable = lockable;
         neutral = name.equals("Filter") ? 0.5 : 0; chosen = neutral;
-        String id = name.toLowerCase(Locale.ROOT);
+        String id = name.toLowerCase(Locale.ROOT).replace(' ', '-');
         title = new Label(name);
         title.setStyle("-fx-font-size: 12px; -fx-text-fill: " + Look.web(Look.INK) + ";");
         state.setStyle("-fx-font: 10px Consolas; -fx-text-fill: #66685e;");
         lock.setId("fx-lock-" + id); lock.setAccessibleText("Lock " + name);
         lock.getStyleClass().add("fx-lock");
-        lock.setOnAction(event -> { if (lock.isSelected()) choose(chosen); else if (!pressing) choose(OFF); });
-        header = new HBox(8, title, spacer(), state, lock); header.setAlignment(Pos.CENTER_LEFT);
+        lock.setOnAction(event -> { if (lock.isSelected()) choose(chosen); else if (heldControl == null) choose(OFF); });
+        header = new HBox(8, title, spacer(), state); header.setAlignment(Pos.CENTER_LEFT);
+        if (lockable) header.getChildren().add(lock);
         card = new VBox(5, header); card.setPadding(new Insets(7, 11, 7, 11));
         card.setId("fx-" + id); card.getStyleClass().add("fx-card");
         card.setMinWidth(0); card.setPrefWidth(width); card.setMaxWidth(Double.MAX_VALUE);
@@ -67,7 +74,7 @@ final class Strip {
             slider.valueProperty().addListener((obs, was, value) -> {
                 if (updating) return;
                 chosen = value.doubleValue();
-                if (pressing || lock.isSelected()) choose(chosen);
+                if (heldControl != null || lock.isSelected()) choose(chosen);
                 paintSlider();
             });
             hold(slider, () -> choose(slider.getValue()));
@@ -81,7 +88,8 @@ final class Strip {
             for (int i = 0; i < zones.size(); i++) {
                 int zone = i;
                 Button button = new Button(zones.get(i));
-                button.setId("fx-stutter-zone-" + i); button.setAccessibleText("Stutter " + zones.get(i));
+                button.setId("fx-" + id + "-zone-" + i);
+                button.setAccessibleText(name + " " + zones.get(i));
                 button.getStyleClass().add("fx-zone");
                 button.setMinWidth(0); button.setMaxWidth(Double.MAX_VALUE); HBox.setHgrow(button, Priority.ALWAYS);
                 hold(button, () -> { chosen = zone; choose(zone); });
@@ -90,7 +98,7 @@ final class Strip {
             card.getChildren().add(row);
         }
         card.addEventFilter(MouseEvent.MOUSE_PRESSED, event -> {
-            if (event.getButton() == MouseButton.SECONDARY) {
+            if (lockable && event.getButton() == MouseButton.SECONDARY) {
                 lock.setSelected(!lock.isSelected()); choose(lock.isSelected() ? chosen : OFF); event.consume();
             }
         });
@@ -118,37 +126,48 @@ final class Strip {
             direction.setStyle("-fx-font: 9px Consolas; -fx-text-fill: #a6c5b5;");
             control = new StackPane(control, direction);
         }
-        title.setMinWidth(49); state.setMinWidth(32); lock.setMinWidth(30);
+        title.setMinWidth(76); state.setMinWidth(40); lock.setMinWidth(30);
         if (control instanceof Region region) region.setMinWidth(0);
         HBox.setHgrow(control, Priority.ALWAYS);
-        HBox line = new HBox(6, title, control, state, lock); line.setAlignment(Pos.CENTER_LEFT);
+        HBox line = new HBox(6, title, control, state); line.setAlignment(Pos.CENTER_LEFT);
+        if (lockable) {
+            line.getChildren().add(lock);
+        } else {
+            Region lockSpace = new Region();
+            lockSpace.setMinWidth(lock.getMinWidth());
+            line.getChildren().add(lockSpace);
+        }
         card.getChildren().add(line); card.getStyleClass().add("fx-compact");
-        card.setPadding(new Insets(2, 0, 2, 0));
-        card.setMinHeight(33); card.setPrefHeight(33); card.setMaxHeight(33);
+        card.setPadding(Insets.EMPTY);
+        card.setMinHeight(28); card.setPrefHeight(28); card.setMaxHeight(28);
         return card;
     }
 
     /** Stop and Release FX clear locks as well as the held effects. */
-    void release() { pressing = false; lock.setSelected(false); chosen = neutral; choose(OFF); }
+    void release() { heldControl = null; lock.setSelected(false); chosen = neutral; choose(OFF); }
 
     private void hold(Node control, Runnable start) {
         control.addEventFilter(MouseEvent.MOUSE_PRESSED, event -> {
-            if (event.getButton() == MouseButton.PRIMARY) { pressing = true; start.run(); }
+            if (event.getButton() == MouseButton.PRIMARY) { heldControl = control; start.run(); }
         });
         control.addEventFilter(MouseEvent.MOUSE_RELEASED, event -> {
-            if (event.getButton() == MouseButton.PRIMARY) endHold();
+            if (event.getButton() == MouseButton.PRIMARY) endHold(control);
         });
         control.addEventFilter(KeyEvent.KEY_PRESSED, event -> {
             if (event.getCode() == KeyCode.ENTER || control instanceof Slider
                     && List.of(KeyCode.LEFT, KeyCode.RIGHT, KeyCode.HOME, KeyCode.END).contains(event.getCode())) {
-                pressing = true; start.run();
+                heldControl = control; start.run();
             }
         });
-        control.addEventFilter(KeyEvent.KEY_RELEASED, event -> { if (pressing) endHold(); });
-        control.focusedProperty().addListener((obs, was, focused) -> { if (!focused && pressing) endHold(); });
+        control.addEventFilter(KeyEvent.KEY_RELEASED, event -> endHold(control));
+        control.focusedProperty().addListener((obs, was, focused) -> { if (!focused) endHold(control); });
     }
 
-    private void endHold() { pressing = false; if (!lock.isSelected()) choose(OFF); }
+    private void endHold(Node control) {
+        if (heldControl != control) return;
+        heldControl = null;
+        if (!lock.isSelected()) choose(OFF);
+    }
 
     private void choose(double value) {
         if (active != value) { active = value; onChange.accept(value); }
