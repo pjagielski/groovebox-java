@@ -6,6 +6,7 @@ import io.groovebox.audio.SampleBank;
 import io.groovebox.midi.ExternalMidiOutput;
 
 import javax.sound.sampled.LineUnavailableException;
+import java.util.Objects;
 import java.util.function.Supplier;
 import java.nio.file.Path;
 import java.io.IOException;
@@ -30,6 +31,7 @@ public final class Playback {
     private AudioEngine.LiveSession ringing;
     // a session that plays no loop, for sounds asked for while the jam is stopped
     private AudioEngine.LiveSession idle;
+    private AudioEngine.OutputBuffer outputBuffer = AudioEngine.DEFAULT_OUTPUT_BUFFER;
     // read by the thread that sends notes out as well as set here, so always the output as it is now
     private volatile ExternalMidiOutput midi;
     private double externalLatencyMillis;
@@ -61,6 +63,23 @@ public final class Playback {
         return live;
     }
 
+    /** The buffer to request the next time the jam or a pad audition opens an output line. */
+    public AudioEngine.OutputBuffer outputBuffer() {
+        return outputBuffer;
+    }
+
+    /** An idle audition line is reopened on demand so it can also use the new buffer. */
+    public void setOutputBuffer(AudioEngine.OutputBuffer buffer) {
+        if (outputBuffer == buffer) {
+            return;
+        }
+        outputBuffer = Objects.requireNonNull(buffer, "output buffer");
+        if (idle != null) {
+            idle.close();
+            idle = null;
+        }
+    }
+
     /** Starts the jam from its first beat; nothing happens if it is already playing. */
     public void play() throws LineUnavailableException {
         if (live != null) {
@@ -76,7 +95,7 @@ public final class Playback {
             idle.close();
             idle = null;
         }
-        live = engine.playLive(jam, toMidi());
+        live = engine.playLive(jam, toMidi(), outputBuffer);
         live.setExternalLatencyMillis(externalLatencyMillis);
     }
 
@@ -99,7 +118,7 @@ public final class Playback {
             return live;
         }
         if (idle == null) {
-            idle = engine.openIdle(jam);
+            idle = engine.openIdle(jam, outputBuffer);
         }
         return idle;
     }

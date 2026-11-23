@@ -61,6 +61,14 @@ Nothing is shipped but code: no samples, no MIDI files, no native libraries.
 
 ## Playing it
 
+During playback, the footer in either view shows **Buffer** (the Java Sound output line's actual
+capacity in frames and milliseconds), **Queued** (the estimated duration of the audio waiting in
+that buffer), and **Render** (the time to mix, limit and encode the latest block, before writing
+it to the output line). The queue reading covers the Java Sound buffer only.
+While stopped, choose **Playback → Audio buffer** to request 2, 4 or 8 blocks for the next Play.
+The app starts with 8 blocks selected. A shorter buffer reduces the time audio spends in the queue
+and gives the renderer less time to catch up after a stall.
+
 | | |
 |---|---|
 | Space | play and stop |

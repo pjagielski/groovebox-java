@@ -108,6 +108,8 @@ public final class Groovebox extends Application {
     private static final Map<String, Double> CUTS = new LinkedHashMap<>();
     private static final double FIRST_CUT = 0.5;
     private static final int PEAK_BUCKETS = 2048;
+    private static final long DIAGNOSTICS_INTERVAL_NANOS = 250_000_000L;
+    private static final String NO_DIAGNOSTICS = "Buffer —  ·  Queued —  ·  Render —";
 
     static {
         CUTS.put("1/4", 1.0);
@@ -142,7 +144,9 @@ public final class Groovebox extends Application {
     private final ScrollPane trackScroll = new ScrollPane(chips);
     private final GridPane knobs = new GridPane();
     private final Button play = new Button();
+    private final Menu audioBuffer = new Menu("Audio buffer");
     private final Label status = new Label("stopped");
+    private final Label audioDiagnostics = new Label(NO_DIAGNOSTICS);
     private final Tempo tempo = new Tempo(Strip.HEIGHT, next -> {
         session.setBpm(next);
         shown = "";
@@ -685,6 +689,8 @@ public final class Groovebox extends Application {
     /** Every frame: the screen and the pads, redrawn when what they show has moved. */
     private AnimationTimer frames() {
         return new AnimationTimer() {
+            private long diagnosticsUpdatedAt;
+
             @Override
             public void handle(long now) {
                 if (mixing) mixer.refresh(playback.live() == null ? MixLevels.SILENT : playback.live().levels());
@@ -692,6 +698,10 @@ public final class Groovebox extends Application {
                     Throwable failure = playback.live().failure().get();
                     togglePlayback();
                     showError(failure);
+                }
+                if (now - diagnosticsUpdatedAt >= DIAGNOSTICS_INTERVAL_NANOS) {
+                    refreshAudioDiagnostics();
+                    diagnosticsUpdatedAt = now;
                 }
                 double beat = beat();
                 // a melody's playhead moves within a pad, so it is drawn every frame while it plays
@@ -704,6 +714,20 @@ public final class Groovebox extends Application {
                 draw(beat);
             }
         };
+    }
+
+    private void refreshAudioDiagnostics() {
+        var live = playback.live();
+        if (live == null) {
+            audioDiagnostics.setText(NO_DIAGNOSTICS);
+            return;
+        }
+        var readings = live.diagnostics();
+        String render = Double.isNaN(readings.renderMillis()) ? "—"
+                : String.format(Locale.ROOT, "%.2f ms", readings.renderMillis());
+        audioDiagnostics.setText(String.format(Locale.ROOT,
+                "Buffer %d frames / %.1f ms  ·  Queued ~%.1f ms  ·  Render %s",
+                readings.bufferFrames(), readings.bufferMillis(), readings.queuedMillis(), render));
     }
 
     private void draw(double beat) {
@@ -762,6 +786,8 @@ public final class Groovebox extends Application {
     private void showTransport() {
         shown = "";
         boolean playing = playback.playing();
+        audioBuffer.setDisable(playing);
+        refreshAudioDiagnostics();
         play.setGraphic(playing ? Glyph.stop(15, Color.WHITE) : Glyph.play(17, Color.WHITE));
         play.setStyle("-fx-background-color: " + (playing ? "#a63d1d" : Look.PLAY)
                 + "; -fx-background-radius: 10; -fx-padding: 0; -fx-cursor: hand;");
@@ -1212,7 +1238,15 @@ public final class Groovebox extends Application {
         Menu transport = new Menu("_Playback");
         MenuItem toggle = new MenuItem("Play / Stop");
         toggle.setOnAction(event -> togglePlayback());
-        transport.getItems().add(toggle);
+        ToggleGroup bufferSizes = new ToggleGroup();
+        for (AudioEngine.OutputBuffer buffer : AudioEngine.OutputBuffer.values()) {
+            RadioMenuItem size = new RadioMenuItem(buffer.blocks() + " blocks");
+            size.setToggleGroup(bufferSizes);
+            size.setSelected(buffer == playback.outputBuffer());
+            size.setOnAction(event -> playback.setOutputBuffer(buffer));
+            audioBuffer.getItems().add(size);
+        }
+        transport.getItems().addAll(toggle, new SeparatorMenuItem(), audioBuffer);
         Menu edit = new Menu("_Edit");
         MenuItem undo = new MenuItem("Undo");
         undo.setAccelerator(KeyCombination.keyCombination("Shortcut+Z"));
@@ -1434,9 +1468,17 @@ public final class Groovebox extends Application {
                 + Look.web(Look.QUIET_INK) + ";");
         Label made = new Label("jdk " + Runtime.version().feature() + " · javafx · java sound");
         made.setStyle(status.getStyle());
-        Region gap = new Region();
-        HBox.setHgrow(gap, Priority.ALWAYS);
-        HBox footer = new HBox(made, gap, status);
+        audioDiagnostics.setId("audio-diagnostics");
+        audioDiagnostics.setStyle("-fx-font-family: 'Consolas', monospace; -fx-font-size: 12px; -fx-text-fill: "
+                + Look.web(Look.INK) + ";");
+        audioDiagnostics.setTooltip(new Tooltip("Buffer is the capacity reported by Java Sound.\n"
+                + "Queued estimates how much audio is waiting in that buffer.\n"
+                + "Render measures the time to mix, limit and encode the latest block."));
+        audioDiagnostics.setAlignment(Pos.CENTER);
+        audioDiagnostics.setMaxWidth(Double.MAX_VALUE);
+        HBox.setHgrow(audioDiagnostics, Priority.ALWAYS);
+        HBox footer = new HBox(12, made, audioDiagnostics, status);
+        footer.setAlignment(Pos.CENTER_LEFT);
 
         VBox body = new VBox(16, title, viewsPane, footer);
         VBox.setMargin(footer, new Insets(2, 0, 0, 0));

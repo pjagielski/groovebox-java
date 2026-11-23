@@ -48,6 +48,7 @@ public final class AudioEngine {
     public static final int DEFAULT_SAMPLE_RATE = 44_100;
     public static final int DEFAULT_BLOCK_SIZE = 512;
     public static final int DEFAULT_MAX_VOICES = 32;
+    public static final OutputBuffer DEFAULT_OUTPUT_BUFFER = OutputBuffer.EIGHT_BLOCKS;
 
     private static final int CHANNELS = 2;
     private static final PitchSynth DEFAULT_SYNTH = new AnthemLeadSynth()::render;
@@ -173,7 +174,13 @@ public final class AudioEngine {
      */
     public LiveSession playLive(Supplier<Jam> jam, NoteListener externalMelody)
             throws LineUnavailableException {
-        return new LiveSession(jam, externalMelody);
+        return playLive(jam, externalMelody, DEFAULT_OUTPUT_BUFFER);
+    }
+
+    /** Plays live with the requested output buffer capacity. The device may grant a different size. */
+    public LiveSession playLive(Supplier<Jam> jam, NoteListener externalMelody, OutputBuffer outputBuffer)
+            throws LineUnavailableException {
+        return new LiveSession(jam, externalMelody, true, outputBuffer);
     }
 
     /**
@@ -362,7 +369,12 @@ public final class AudioEngine {
      * roll plays through while the jam is stopped, so a note can be heard before it is written.
      */
     public LiveSession openIdle(Supplier<Jam> jam) throws LineUnavailableException {
-        return new LiveSession(jam, null, false);
+        return openIdle(jam, DEFAULT_OUTPUT_BUFFER);
+    }
+
+    /** Opens an audition session with the requested output buffer capacity. */
+    public LiveSession openIdle(Supplier<Jam> jam, OutputBuffer outputBuffer) throws LineUnavailableException {
+        return new LiveSession(jam, null, false, outputBuffer);
     }
 
     /**
@@ -370,6 +382,26 @@ public final class AudioEngine {
      * tempo it is playing at — which can be newer than the song's own, as a tempo is taken up at once.
      */
     public record Position(Song song, double beat, double lengthBeats, double bpm) {
+    }
+
+    /** The output line's buffer capacity, estimated fill, and time to prepare the latest block. */
+    public record AudioDiagnostics(int bufferFrames, double bufferMillis, double queuedMillis,
+                                   double renderMillis) {
+    }
+
+    /** Buffer sizes the live engine can request, in render blocks. */
+    public enum OutputBuffer {
+        TWO_BLOCKS(2), FOUR_BLOCKS(4), EIGHT_BLOCKS(8);
+
+        private final int blocks;
+
+        OutputBuffer(int blocks) {
+            this.blocks = blocks;
+        }
+
+        public int blocks() {
+            return blocks;
+        }
     }
 
     /**
@@ -1321,21 +1353,18 @@ public final class AudioEngine {
         private volatile boolean sendingMelody = true;
         private volatile boolean releasing;
         private volatile double externalLatencyMillis;
+        private volatile long renderNanos = -1;
 
-        private LiveSession(Supplier<Jam> jams, NoteListener externalMelody)
-                throws LineUnavailableException {
-            this(jams, externalMelody, true);
-        }
-
-        private LiveSession(Supplier<Jam> jams, NoteListener externalMelody, boolean scheduling)
+        private LiveSession(Supplier<Jam> jams, NoteListener externalMelody, boolean scheduling,
+                            OutputBuffer outputBuffer)
                 throws LineUnavailableException {
             this.externalMelody = externalMelody;
             this.renderer = new LiveRenderer(jams, externalMelody != null, scheduling);
             AudioFormat format = new AudioFormat(sampleRate, 16, CHANNELS, true, false);
             this.line = AudioSystem.getSourceDataLine(format);
-            // Twice the buffer play() uses: a loop that brings a new synth renders its notes on the
-            // audio thread, and the extra headroom keeps that from reaching the speakers.
-            line.open(format, blockSize * CHANNELS * 2 * 8);
+            // A loop that brings in a new synth can take longer to render. A larger queue gives it
+            // more time before that delay reaches the speakers.
+            line.open(format, blockSize * format.getFrameSize() * outputBuffer.blocks());
             line.start();
             this.renderThread = Thread.ofPlatform().name("live-render").daemon().start(this::render);
             this.melodyThread = externalMelody == null
@@ -1388,6 +1417,18 @@ public final class AudioEngine {
         /** Actual levels of the most recently rendered block, safe for the window to read. */
         public MixLevels levels() { return renderer.levels(); }
 
+        /** Reads the output line on demand. Render time is NaN until the first block is ready. */
+        public AudioDiagnostics diagnostics() {
+            int bufferBytes = line.getBufferSize();
+            int queuedBytes = bufferBytes - Math.clamp(line.available(), 0, bufferBytes);
+            int frameBytes = line.getFormat().getFrameSize();
+            double frameMillis = 1_000.0 / sampleRate;
+            int bufferFrames = bufferBytes / frameBytes;
+            long elapsed = renderNanos;
+            return new AudioDiagnostics(bufferFrames, bufferFrames * frameMillis,
+                    queuedBytes / frameBytes * frameMillis, elapsed < 0 ? Double.NaN : elapsed / 1_000_000.0);
+        }
+
         public Optional<Throwable> failure() {
             return Optional.ofNullable(failure.get());
         }
@@ -1430,9 +1471,12 @@ public final class AudioEngine {
             long tailFrames = 0;
             try {
                 while (running) {
+                    long start = System.nanoTime();
                     renderer.renderNext(mix);
                     limiter.process(mix, blockSize);
-                    writeFully(line, pcm, encodePcm16(mix, blockSize, pcm));
+                    int bytes = encodePcm16(mix, blockSize, pcm);
+                    renderNanos = System.nanoTime() - start;
+                    writeFully(line, pcm, bytes);
                     if (!releasing) {
                         continue;
                     }

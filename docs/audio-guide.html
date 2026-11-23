@@ -66,6 +66,12 @@
     .beat h2 { font-size: clamp(1.6rem, 3.2vw, 2.3rem); line-height: 1.1; letter-spacing: -.015em; margin: .3rem 0 .8rem; font-weight: 500; text-wrap: balance; }
     .beat p { margin: 0 0 .8rem; }
     .beat .src { font: .78rem/1.5 var(--mono); color: var(--muted); }
+    .latency { width: 100%; margin: .2rem 0 .8rem; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+    .latency caption { margin-bottom: .3rem; text-align: left; font-weight: 600; }
+    .latency th, .latency td { padding: .25rem .4rem; border-bottom: 1px solid var(--line); text-align: right; }
+    .latency th:first-child { text-align: left; }
+    .latency tbody th { font-weight: 400; }
+    .latency td { white-space: nowrap; }
 
     @media (min-width: 62rem) {
       .scrolly { display: grid; grid-template-columns: minmax(22rem, 30rem) 1fr; }
@@ -193,13 +199,13 @@ renderVoices(voices, mix, gains, position,
       </figure>
       <p class="src"><a href="../src/main/java/io/groovebox/audio/Limiter.java">Limiter.java</a></p>
     </li>
-    <li class="beat" data-say="The render thread writes ahead, the device reads behind. The gap is the queue.">
+    <li class="beat" data-say="The queue buys time to render. On one Windows setup, the median pad response at the digital output was 71 ms with two blocks, 89 ms with four and 130 ms with eight.">
       <span class="n">6 · OUTPUT QUEUE</span>
       <h2>Two heads on one tape</h2>
       <p>Zoom back out. The render thread writes ahead of time, a block at a time. The device reads behind it at a steady 44,100 frames per second. The gap between the two heads is audio that exists but has not been heard yet.</p>
-      <p>Groovebox asks <code>SourceDataLine</code> for room for eight blocks, 92.88 ms. When the queue is full, <code>write()</code> blocks and the render thread waits. If the play head ever catches the write head, you hear a dropout.</p>
+      <p>By default, Groovebox asks <code>SourceDataLine</code> for room for eight blocks, or 92.88 ms. The Playback menu also lets you request two or four blocks before you start playing. When the queue is full, <code>write()</code> blocks and the render thread waits. If the play head ever catches the write head, you hear a dropout.</p>
       <figure class="code">
-<pre>line.open(format, blockSize * CHANNELS * 2 * 8);
+<pre>line.open(format, blockSize * format.getFrameSize() * outputBuffer.blocks());
 
 <span class="c">// … and for every block:</span>
 while (written &lt; bytes) {
@@ -210,7 +216,18 @@ while (written &lt; bytes) {
 }</pre>
         <figcaption>AudioEngine.java, LiveSession and writeFully, abridged</figcaption>
       </figure>
-      <p class="src"><a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.desktop/javax/sound/sampled/SourceDataLine.html">SourceDataLine</a></p>
+      <table class="latency">
+        <caption>Measured pad response on Windows</caption>
+        <thead><tr><th scope="col">Buffer</th><th scope="col">Median (ms)</th><th scope="col">Min–max (ms)</th></tr></thead>
+        <tbody>
+          <tr><th scope="row">2 blocks</th><td>70.7</td><td>63.6–75.5</td></tr>
+          <tr><th scope="row">4 blocks</th><td>89.4</td><td>79.5–95.8</td></tr>
+          <tr><th scope="row">8 blocks</th><td>129.8</td><td>119.5–145.5</td></tr>
+        </tbody>
+      </table>
+      <p>For each setting, we clicked a melody pad 12 times in the <em>Disco in A minor</em> demo. We muted the backing tracks and turned off the pad’s echo and reverb to isolate each note.</p>
+      <p>We timed each click from mouse release to the start of the note captured by WASAPI loopback. This measures the response at the digital output on that Windows setup.</p>
+      <p class="src"><a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.desktop/javax/sound/sampled/SourceDataLine.html">SourceDataLine</a> · <a href="https://learn.microsoft.com/en-us/windows/win32/coreaudio/loopback-recording">WASAPI loopback</a></p>
     </li>
     <li class="beat" data-say="The DAC turns held numbers into one continuous voltage.">
       <span class="n">7 · SYSTEM AND SOUND CARD</span>
@@ -219,17 +236,17 @@ while (written &lt; bytes) {
       <p>The digital-to-analog converter ends that. It turns the held values into one continuously changing voltage. In a USB headset this happens inside the headset.</p>
       <p class="src"><a href="https://learn.microsoft.com/en-us/windows-hardware/drivers/audio/windows-audio-architecture">Windows audio architecture</a></p>
     </li>
-    <li class="beat" data-say="Every note leaves the speaker the same 115 ms late, so the rhythm is intact.">
+    <li class="beat" data-say="With the example delay of 115 ms, every note shifts by the same amount and the rhythm stays intact.">
       <span class="n">8 · SPEAKER</span>
       <h2>The same sound, a little later</h2>
       <p>An amplifier drives the cone, the cone pushes air. What leaves the speaker is what was written at frame 5,513, shifted by the queue, the limiter and the device.</p>
-      <p>Every note is shifted by the same amount, so the rhythm survives intact. A pad press is a different story.</p>
+      <p>The animation uses an example delay of 115 ms. Every note is shifted by the same amount, so the rhythm survives intact. A pad press is a different story.</p>
     </li>
     <li class="beat" data-say="A pad press lands at the start of the next block, then rides out the whole queue.">
       <span class="n">9 · PAD</span>
       <h2>A press has no frame yet</h2>
       <p>Pattern notes are known ahead of time, so the renderer puts each one at its frame long before the play head gets there. A pad press is news. At the moment you press, everything up to the write head is already made and cannot be changed.</p>
-      <p>So the hit waits for the next block, lands on that block's first frame, and then rides out the whole queue. That is up to one block of waiting and up to eight blocks of queue, before the limiter and the device add theirs.</p>
+      <p>So the hit waits for the next block, lands on that block's first frame, and then rides out the whole queue. With the default buffer, that is up to one block of waiting and up to eight blocks of queue, before the limiter and the device add their own delay.</p>
       <p>A shorter queue shortens the ride and leaves less slack when the render thread stalls.</p>
       <figure class="code">
 <pre><span class="c">// any thread: a pad or a key was pressed</span>
