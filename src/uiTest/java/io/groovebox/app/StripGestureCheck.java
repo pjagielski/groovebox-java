@@ -1,10 +1,15 @@
 package io.groovebox.app;
 
+import io.groovebox.audio.PerformanceFx;
+import io.groovebox.audio.SampleBank;
+import io.groovebox.session.DemoJam;
+import io.groovebox.session.Session;
 import javafx.application.Application;
 import javafx.application.Platform;
 import javafx.event.EventType;
 import javafx.scene.Node;
 import javafx.scene.Scene;
+import javafx.scene.control.Button;
 import javafx.scene.control.Slider;
 import javafx.scene.control.ToggleButton;
 import javafx.scene.input.MouseButton;
@@ -17,6 +22,7 @@ import javafx.stage.Stage;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 
 /** Runs real slider-skin gestures without audio; separate from the offline test suite because it needs a display. */
 public final class StripGestureCheck extends Application {
@@ -32,7 +38,7 @@ public final class StripGestureCheck extends Application {
         List<Double> beatRepeats = new ArrayList<>();
         List<Double> stutters = new ArrayList<>();
         Strip beatRepeat = Strip.zones("Beat Repeat", List.of("1/16", "1/8", "1/4", "1/2"), 400, beatRepeats::add);
-        Strip stutter = Strip.momentaryZones("Stutter", List.of("20 ms", "40 ms", "80 ms", "120 ms"),
+        Strip stutter = Strip.zones("Stutter", List.of("20 ms", "40 ms", "80 ms", "120 ms"),
                 400, stutters::add);
         double[] xy = {-1, -1};
         FxPad pad = new FxPad((filter, dub) -> { xy[0] = filter; xy[1] = dub; });
@@ -65,11 +71,85 @@ public final class StripGestureCheck extends Application {
                 }
                 checkPad(pad, xy);
                 checkRepeatButtons(beatRepeat, stutter, beatRepeats, stutters);
+                checkEngine(stage, pad);
+                checkScopeShortcut(stage);
                 if (!failures.isEmpty()) throw new AssertionError("Slider drag failed", failures.getFirst());
-                System.out.println("PASS: slider gestures, XY pad, Beat Repeat lock and momentary Stutter");
+                System.out.println("PASS: slider gestures, XY pad, both repeats, engine controls and PCM 16 to Scope");
                 Platform.exit();
             } catch (Throwable error) { error.printStackTrace(); System.exit(1); }
         });
+    }
+
+    private static void checkScopeShortcut(Stage stage) throws Exception {
+        var box = new Box(SampleBank.from(Map.of()), null, () -> {});
+        try {
+            box.open(null);
+            box.show(stage);
+            var root = stage.getScene().getRoot();
+            var engine = (ToggleButton) root.lookup("#view-engine");
+            var scope = (ToggleButton) root.lookup("#view-scope");
+            engine.fire();
+            root.applyCss();
+            root.layout();
+            var pcm = (Button) root.lookup("#engine-pcm");
+            if (pcm == null || !pcm.isVisible()) throw new AssertionError("Missing PCM 16 shortcut");
+            var code = (ToggleButton) root.lookup("#engine-java");
+            code.fire();
+            if (pcm.isVisible()) throw new AssertionError("PCM 16 covers the Java code");
+            code.fire();
+            gesture(pcm, MouseButton.PRIMARY);
+            if (!scope.isSelected() || engine.isSelected() || !root.lookup("#master-scope").isVisible()) {
+                throw new AssertionError("PCM 16 did not open Scope");
+            }
+            if (!root.lookup("#scope-freeze").isDisabled()) throw new AssertionError("Freeze needs a signal");
+            var span = (ToggleButton) root.lookup("#scope-5ms");
+            span.fire();
+            engine.fire();
+            pcm.fire();
+            if (!span.isSelected()) throw new AssertionError("PCM 16 reset the timebase");
+        } finally {
+            box.close();
+        }
+    }
+
+    private static void checkEngine(Stage stage, FxPad pad) {
+        var session = new Session();
+        DemoJam.startIn(session);
+        session.tracks().add(session.duplicate(session.tracks().get(1)));
+        session.publish();
+        var engine = new EngineView(830, 354, session, pad, () -> {}, () -> {});
+        var root = new VBox(engine.node(), engine.controls());
+        stage.setScene(new Scene(root, 830, 410));
+        engine.refresh(System.nanoTime(), -1, null);
+        root.applyCss();
+        root.layout();
+        var mute = (ToggleButton) root.lookup("#engine-mute-0");
+        var image = engine.node().snapshot(null, null).getPixelReader();
+        for (int x : new int[]{5, 85, 360, 373, 520, 670, 824}) {
+            if (image.getColor(x, 101).getBrightness() > .45) {
+                throw new AssertionError("Light gap in Engine signal path at " + x);
+            }
+        }
+        if (image.getColor(5, 25).getBrightness() < .8 || image.getColor(5, 300).getBrightness() < .8) {
+            throw new AssertionError("Engine header and diagnostics should stay light");
+        }
+        ((Button) root.lookup("#engine-next")).fire();
+        engine.refresh(System.nanoTime(), -1, null);
+        mute.fire();
+        if (!session.tracks().get(4).muted() || session.tracks().get(0).muted()) {
+            throw new AssertionError("Engine muted the wrong page");
+        }
+        ((ToggleButton) root.lookup("#engine-java")).fire();
+        engine.refresh(System.nanoTime(), -1, null);
+        if (mute.isVisible()) throw new AssertionError("Mute button on top of code");
+        var stall = (Button) root.lookup("#engine-stall");
+        if (!stall.isDisabled()) throw new AssertionError("Stall must only run on a simulated queue");
+        ((ToggleButton) root.lookup("#engine-blocks-2")).fire();
+        if (stall.isDisabled()) throw new AssertionError("Cannot start buffer simulation while stopped");
+        stall.fire();
+        engine.refresh(System.nanoTime(), -1, null);
+        ((ToggleButton) root.lookup("#engine-live")).fire();
+        if (!stall.isDisabled()) throw new AssertionError("Live queue still in simulation mode");
     }
 
     private static void checkRepeatButtons(Strip beatRepeat, Strip stutter, List<Double> beatRepeats,
@@ -85,15 +165,27 @@ public final class StripGestureCheck extends Application {
             Node zone = stutter.node().lookup("#fx-stutter-zone-" + i);
             mouse(zone, MouseEvent.MOUSE_PRESSED, MouseButton.PRIMARY, 5, true);
             if (stutters.getLast() != i) throw new AssertionError("Stutter did not start on press");
-            gesture(zone, MouseButton.SECONDARY);
             mouse(zone, MouseEvent.MOUSE_RELEASED, MouseButton.PRIMARY, 5, false);
-            if (stutters.getLast() != -1) throw new AssertionError("Stutter did not stop on release");
+            if (stutters.getLast() != -1) throw new AssertionError("Stutter did not request release");
         }
         Node first = stutter.node().lookup("#fx-stutter-zone-0");
+        var stutterLock = (ToggleButton) stutter.node().lookup("#fx-lock-stutter");
+        gesture(first, MouseButton.SECONDARY);
+        gesture(first, MouseButton.PRIMARY);
+        if (!stutterLock.isSelected() || stutters.getLast() != 0) {
+            throw new AssertionError("Stutter did not stay locked after releasing the button");
+        }
+        stutterLock.fire();
+        if (stutters.getLast() != -1) throw new AssertionError("Unlock did not request release");
         key(first, KeyEvent.KEY_PRESSED, KeyCode.ENTER);
         if (stutters.getLast() != 0) throw new AssertionError("Enter did not start Stutter");
         key(first, KeyEvent.KEY_RELEASED, KeyCode.ENTER);
-        if (stutters.getLast() != -1) throw new AssertionError("Stutter latched on Enter release");
+        if (stutters.getLast() != -1) throw new AssertionError("Enter release did not release Stutter");
+        stutterLock.fire();
+        stutter.setZoneLabels(List.of("1/16T", "1/8T", "1/8", "1/4"));
+        if (stutterLock.isSelected() || stutters.getLast() != -1 || !((Button) first).getText().equals("1/16T")) {
+            throw new AssertionError("Changing choices did not update Stutter pads and release the old lock");
+        }
         beatRepeat.release();
         if (lock.isSelected() || beatRepeats.getLast() != -1) throw new AssertionError("Beat Repeat did not reset");
     }
@@ -116,6 +208,13 @@ public final class StripGestureCheck extends Application {
         mouse(surface, MouseEvent.MOUSE_PRESSED, MouseButton.PRIMARY, w * 0.75, h / 2, true);
         mouse(surface, MouseEvent.MOUSE_RELEASED, MouseButton.PRIMARY, w * 0.75, h / 2, false);
         pair(xy, 0.75, 0.5);
+        pad.toggleFilter();
+        pair(xy, 0.5, 0.5);
+        pad.toggleFilter();
+        pair(xy, PerformanceFx.lowPassPosition(600), 0.5);
+        if (!lock.isSelected() || Math.abs(PerformanceFx.cutoffHz(xy[0]) - 600) > .001) {
+            throw new AssertionError("Engine filter lost its lock or cutoff");
+        }
         pad.release();
         if (lock.isSelected()) throw new AssertionError("Force release left XY locked");
         pair(xy, -1, -1);

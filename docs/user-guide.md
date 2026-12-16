@@ -2,6 +2,24 @@
 
 [Back to README](../README.md)
 
+## Showcase
+
+Click **Showcase** in the top bar to hear the disco demo build up over 44 seconds. Watch the
+bass, pad and lead join the drums in **Mixer**. The box turns the lead's cutoff knob, plays
+the XY pad, Stutter and Scatter, then shows the stereo signal in **Scope**. **Engine** follows
+the mix into Java Sound and shows the Java loop that renders each block.
+
+![Showcase in Scope with the tour timeline and Take over button, captured on a silent test output](showcase.png)
+
+- **Take over** keeps the demo playing and hands you the controls. You can also use a knob,
+  pad or tab directly. Use **File → Save session as…** to keep your version before going **Back**.
+- **Back** returns to your workspace. During the automatic tour, **Esc**, **Space** and
+  **Stop** also return immediately. After taking over, **Space** plays and stops the demo as usual.
+
+Starting the tour stops playback of your own session. The demo runs in a separate workspace
+using your selected buffer size. When the tour finishes, your edits, undo history and selected
+view are still there, with playback stopped.
+
 ## What is in the box
 
 - **A step-sequenced drum kit.** The screen shows the whole kit and the pads show the selected
@@ -27,9 +45,8 @@
   right-click makes the step a rest.
 - **A channel per track.** Every track goes through drive, delay, reverb and bitcrush, and
   ducks under the kick as far as you want it to. Each track has its own mute and solo.
-- **A compact mixer.** The title bar switches between **Instrument** and **Mixer**, without
-  changing the window size. Each channel has a volume fader, a dB readout, mute, solo and a live
-  peak meter. Extra channels scroll horizontally; the master stays in view. Double-click a
+- **A compact mixer.** Open **Mixer** in the title bar. Each channel has a volume fader, a dB readout,
+  mute, solo and a live peak meter. Extra channels scroll horizontally; the master stays in view. Double-click a
   fader to return to 0 dB. Channel faders and Master can boost by up to +6 dB, and their levels
   are saved with the session. Track meters show the signal before effects, and the master meter
   shows the mix before the output limiter. Master volume and mute control local audio.
@@ -38,13 +55,21 @@
 
   ![The compact mixer with track faders and a fixed master](mixer.png)
 
-- **Performance controls in Mixer.** The XY pad combines filter (left: low-pass, centre: off,
+- **Master effects.** Open **Effects** in the title bar. The XY pad combines filter (left: low-pass, centre: off,
   right: high-pass) and dub (up: more feedback). Click or drag to play both; releasing returns
   them to neutral. **Lock XY** or Enter holds the setting; Escape releases it. Arrow keys move
   either axis, with Shift for finer steps. **Beat Repeat** retriggers events on the beat grid
-  at 1/16, 1/8, 1/4 or 1/2. **Stutter** loops the last 20, 40, 80 or 120 ms of audio before
-  the master effects while you hold its button. Let go to hear the current mix again.
-  Beat Repeat and Talkbox have locks. Right-click can toggle a lock on lockable controls.
+  at 1/16, 1/8, 1/4 or 1/2. Hold or lock **Stutter** to capture and loop the last 20, 40, 80 or
+  120 ms of audio before the master effects. Turn on **Stutter Sync** to choose a sixteenth-note
+  triplet (1/16T), an eighth-note triplet (1/8T), an eighth or a quarter note instead. In both
+  modes, changing the tempo changes the speed and pitch of the captured audio. When you release
+  or unlock Stutter, the live mix returns immediately in millisecond mode or on the next
+  quarter-note beat with room for at least one pass in Sync mode.
+  **Scatter** rolls for a repeat on each **Step** (1/8, 1/4 or 1/2). The four pads set the chance from
+  25% to 100%. **Repeat range** sets the possible subdivisions of a step (2–8×, 2–4× or exactly 2×).
+  Fewer subdivisions make longer slices. For example, 1/2 with 2× plays a quarter-note slice twice.
+  On a hit, the first slice plays through, then repeats at a stereo position picked for that step.
+  Beat Repeat, Stutter, Talkbox and Scatter each have a lock you can also toggle with a right click.
   **Release FX** and Stop clear every lock and release the effects.
 - **MIDI in a jam.** `+ MIDI` lets you choose one track, its range and repeat setting from each
   file. Preview it in the overview and piano roll, or use **Listen range** before **Add track**.
@@ -59,9 +84,36 @@
 
 Nothing is shipped but code: no samples, no MIDI files, no native libraries.
 
+## Inside the audio engine
+
+![Engine showing four demo tracks, the master signal path and the queue on a silent test output](engine.png)
+
+Load a demo, press **Space** and open **Engine**. Each row shows the signal before that
+track's effects. The drum rows share one trace. Use **M** to mute a track in the mixer,
+or the arrows to see more tracks when there are more than four.
+
+Click **Master FX** to latch a 600 Hz low-pass filter on the Effects XY pad. Click again to
+remove the filter. A locked dub stays in place. The limiter shows its gain in dB. The **PCM 16**
+preview shows the stereo output sent to Java Sound, with each trace scaled independently.
+**Java** switches between the signal path and the main calls in the render loop.
+
+Click **PCM 16** to open **Scope** while the music keeps playing. Choose **5**, **10** or
+**20 ms** to inspect the left and right channels at the same magnification. **Freeze** holds
+the waveforms, stereo field and peak meters while the beat indicator keeps moving.
+The meters show the actual peaks in dBFS, unaffected by the display's auto gain.
+
+**Render** compares the latest render time with the 11.61 ms of sound in a 512-frame block.
+**Active voices** counts the voice slots still playing, including releases. **Live** shows
+the estimated fill of the Java Sound queue with the most recent blocks written to it.
+
+Try **Buffer simulation → 2 → 50 ms stall**, then repeat with **8**. The simulation starts
+with a full queue and shows 50 ms without writes at 40× slower speed. Two blocks run out
+after 23.2 ms. Eight have 42.9 ms left. Playback and the actual buffer stay unchanged.
+Click **Live** to return to the device readings. The footer always shows the real output.
+
 ## Playing it
 
-During playback, the footer in either view shows **Buffer** (the Java Sound output line's actual
+During playback, the footer in every view shows **Buffer** (the Java Sound output line's actual
 capacity in frames and milliseconds), **Queued** (the estimated duration of the audio waiting in
 that buffer), and **Render** (the time to mix, limit and encode the latest block, before writing
 it to the output line). The queue reading covers the Java Sound buffer only.

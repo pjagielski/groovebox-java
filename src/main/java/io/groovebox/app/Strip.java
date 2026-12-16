@@ -18,7 +18,7 @@ final class Strip {
     static final double HEIGHT = 46;
     private static final double OFF = -1;
     private final String name;
-    private final List<String> zones;
+    private List<String> zones;
     private final DoubleConsumer onChange;
     private final boolean lockable;
     private final VBox card;
@@ -92,7 +92,7 @@ final class Strip {
                 button.setAccessibleText(name + " " + zones.get(i));
                 button.getStyleClass().add("fx-zone");
                 button.setMinWidth(0); button.setMaxWidth(Double.MAX_VALUE); HBox.setHgrow(button, Priority.ALWAYS);
-                hold(button, () -> { chosen = zone; choose(zone); });
+                hold(button, () -> perform(zone));
                 buttons.add(button); row.getChildren().add(button);
             }
             card.getChildren().add(row);
@@ -113,6 +113,24 @@ final class Strip {
     }
 
     Node node() { return card; }
+
+    void addHeaderControl(Node control) {
+        header.getChildren().add(2, control);
+    }
+
+    /** Switches the choices shown on the same pads. The previous gesture belongs to the old choices. */
+    void setZoneLabels(List<String> labels) {
+        if (labels.size() != buttons.size()) {
+            throw new IllegalArgumentException("Each pad needs a label");
+        }
+        release();
+        zones = List.copyOf(labels);
+        for (int i = 0; i < buttons.size(); i++) {
+            Button button = buttons.get(i);
+            button.setText(zones.get(i));
+            button.setAccessibleText(name + " " + zones.get(i));
+        }
+    }
 
     /** A single compact row beside the XY pad, using the same gesture and lock behavior. */
     Node compact() {
@@ -145,6 +163,11 @@ final class Strip {
 
     /** Stop and Release FX clear locks as well as the held effects. */
     void release() { heldControl = null; lock.setSelected(false); chosen = neutral; choose(OFF); }
+
+    void perform(int zone) {
+        chosen = zone;
+        if (active != zone) choose(zone);
+    }
 
     private void hold(Node control, Runnable start) {
         control.addEventFilter(MouseEvent.MOUSE_PRESSED, event -> {

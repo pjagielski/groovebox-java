@@ -164,7 +164,7 @@ Jam current = jams.get();</pre>
       <span class="n">4 · RENDERER</span>
       <h2>So the note starts mid-block</h2>
       <p>The renderer mixes the first 393 frames of whatever is already sounding, starts the new voice, then mixes the remaining 119. The voice carries on into the next block as if the boundary were not there.</p>
-      <p>Each source runs through its own channel effects, then the renderer adds the channels together. Beat Repeat retriggers notes and slices on the beat grid. Stutter loops up to 120 ms of the summed audio, just before the master effects process it.</p>
+      <p>Each source runs through its own channel effects, then the renderer adds the channels together. Beat Repeat retriggers notes and slices on the beat grid. Stutter loops a slice of the summed audio before the master effects. Choose how many milliseconds to capture, or choose a beat length with Stutter Sync. When the tempo changes, the renderer speeds up or slows down the captured audio in either mode. After you let go, the live mix comes back immediately in millisecond mode or on a beat in Sync mode.</p>
       <figure class="code">
 <pre>long segmentStart = position;
 LiveHit hit;

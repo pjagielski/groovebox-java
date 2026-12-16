@@ -166,8 +166,8 @@ public final class Playback {
         }
     }
 
-    /** Everything let go of: the jam, its tail, the idle session and the MIDI device. */
-    public void close() {
+    /** Give the audio device to another session without losing this one's MIDI connection. */
+    public void silence() {
         stop();
         if (ringing != null) {
             ringing.close();
@@ -177,6 +177,11 @@ public final class Playback {
             idle.close();
             idle = null;
         }
+    }
+
+    /** Everything let go of: the jam, its tail, the idle session and the MIDI device. */
+    public void close() {
+        silence();
         disconnect();
     }
 

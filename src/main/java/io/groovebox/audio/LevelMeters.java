@@ -15,6 +15,18 @@ final class LevelMeters {
         if (track < 0 || track >= tracks.length) return;
         tracks[track][frame * 2] += left; tracks[track][frame * 2 + 1] += right;
     }
+
+    /** Fold the visible channel's rows down to one pre-effects trace for the engine view. */
+    void trace(int first, int end, float[] samples) {
+        Arrays.fill(samples, 0);
+        for (int track = first; track < Math.min(end, tracks.length); track++) {
+            float[] stereo = tracks[track];
+            for (int i = 0; i < samples.length; i++) {
+                int at = 2 * (i * (frames - 1) / (samples.length - 1));
+                samples[i] += (stereo[at] + stereo[at + 1]) * .5f;
+            }
+        }
+    }
     MixLevels finish(float[] output) {
         float[] peaks = new float[tracks.length];
         for (int i = 0; i < peaks.length; i++) peaks[i] = peak(tracks[i]);

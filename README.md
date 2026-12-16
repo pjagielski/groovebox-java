@@ -11,15 +11,21 @@ using only core Java APIs for audio: PCM buffers and Java Sound's `SourceDataLin
 
 ![The box with a drum loop cut into sixteen slices, one to a pad](docs/loop.png)
 
-Sequence drums, play synths, import MIDI and slice audio loops. Mix tracks with effects,
-mute and solo, then perform with the master XY pad, Beat Repeat, Stutter and Talkbox. Save your workspace
-as a YAML session.
+Sequence drums, play synths, import MIDI and slice audio loops. Mix tracks with effects, mute and
+solo. Open **Effects** to perform with the master XY pad, Beat Repeat, Stutter, Scatter and Talkbox.
+Save your workspace as a YAML session.
 
 ![The drum sequencer with the kick's steps on the pads](docs/drums.png)
 
 ![The synth piano roll with notes named on the pads](docs/melody.png)
 
-![The mixer with track faders and master performance effects](docs/mixer.png)
+![The mixer with track faders, mute and solo controls, and the master channel](docs/mixer.png)
+
+![The live master scope with left and right waveforms, peak meters and a stereo field](docs/scope.png)
+
+🔎 Open [Engine](docs/user-guide.md#inside-the-audio-engine) to follow the mix from tracks to
+Java Sound and see what happens when the renderer stalls for 50 ms. Click **PCM 16** to
+inspect the stereo output in **Scope**.
 
 ## 🚀 Run
 
@@ -29,8 +35,11 @@ Needs JDK 25 (Gradle fetches one if it is missing).
 ./gradlew run
 ```
 
-To get started, just choose **File → Load demo** to load a ready-to-play demo session,
-then press **Space**. Press **Space** again to stop.
+🎬 Click **[Showcase](docs/user-guide.md#showcase)** for a 44-second live tour with sound.
+Choose **Take over** to play along or **Back** to return to your session.
+
+To start on your own, choose **File → Load demo** and press **Space**.
+Press **Space** again to stop.
 
 📖 See the [user guide](docs/user-guide.md) for controls, MIDI and audio imports, session files,
 custom drum kits and configuration examples.

@@ -187,7 +187,7 @@ public final class AudioEngine {
      * Sixteen bits, little-endian. The clamp is the last resort it has always been; what keeps the
      * mix off it on the live path is {@link Limiter}, which runs before this.
      */
-    private static int encodePcm16(float[] mix, int frames, byte[] pcm) {
+    static int encodePcm16(float[] mix, int frames, byte[] pcm) {
         int samplesToEncode = frames * CHANNELS;
         for (int i = 0; i < samplesToEncode; i++) {
             float clipped = Math.max(-1.0f, Math.min(1.0f, mix[i]));
@@ -604,6 +604,7 @@ public final class AudioEngine {
         // the slice's hits, kept from its first repeat on: the song's memory moves on, the slice must not
         private final List<LiveHit> slice = new ArrayList<>();
         private final MixStutter mixStutter = new MixStutter(sampleRate);
+        private final ScatterRepeat scatter = new ScatterRepeat(sampleRate);
         // the effects played over the finished mix, drums and synth together
         private final PerformanceFx performance = new PerformanceFx(sampleRate);
         // each track's gain, read from the jam every block and applied to its voices as they play
@@ -613,6 +614,12 @@ public final class AudioEngine {
         private float lastMaster = -1;
 
         MixLevels levels() { return levels; }
+
+        void publishBlock(EngineMonitor monitor, byte[] pcm, Limiter limiter) {
+            int active = 0;
+            for (VoiceSlot voice : voices) if (voice.active) active++;
+            monitor.accept(meters, pcm, active, limiter.gain());
+        }
         // the pass each loop track is playing, so starting it again can end the one before it
         // keyed by the loop's channel when it has one, which stays the loop's however the tracks
         // around it are numbered; by its track otherwise
@@ -687,7 +694,24 @@ public final class AudioEngine {
         }
 
         void stutter(int millis) {
-            mixStutter.hold(millis);
+            if (millis > 0) mixStutter.trigger(millis);
+            else mixStutter.release();
+        }
+
+        void stutterBeats(double beats) {
+            mixStutter.triggerBeats(beats);
+        }
+
+        void cancelStutter() {
+            mixStutter.cancel();
+        }
+
+        void scatter(double probability) {
+            scatter.probability(probability);
+        }
+
+        void scatterTiming(ScatterTiming timing) {
+            scatter.timing(Objects.requireNonNull(timing));
         }
 
         /**
@@ -699,7 +723,8 @@ public final class AudioEngine {
         void stopScheduling() {
             scheduling = false;
             beatRepeatRequested = 0;
-            mixStutter.hold(0);
+            cancelStutter();
+            scatter(0);
             performance.releaseAll();
             hits.clear();
         }
@@ -751,7 +776,8 @@ public final class AudioEngine {
             }
             renderVoices(voices, mix, gains, position, segmentStart, blockEnd, meters);
             mixInBuses(mix);
-            mixStutter.process(mix);
+            mixStutter.process(mix, position, tempo);
+            scatter.process(mix, position, tempo);
             performance.process(mix, blockSize, tempo.bpm());
             float target = current.masterGain();
             if (lastMaster < 0) lastMaster = target;
@@ -1354,6 +1380,8 @@ public final class AudioEngine {
         private volatile boolean releasing;
         private volatile double externalLatencyMillis;
         private volatile long renderNanos = -1;
+        private volatile AudioScope scope;
+        private volatile EngineMonitor monitor;
 
         private LiveSession(Supplier<Jam> jams, NoteListener externalMelody, boolean scheduling,
                             OutputBuffer outputBuffer)
@@ -1374,6 +1402,11 @@ public final class AudioEngine {
 
         public Position position() {
             return renderer.positionAt(line.getLongFramePosition());
+        }
+
+        /** Time played by the output line, continuing across loop boundaries. */
+        public double playedSeconds() {
+            return line.getLongFramePosition() / (double) sampleRate;
         }
 
         /**
@@ -1404,9 +1437,32 @@ public final class AudioEngine {
             renderer.beatRepeat(beats);
         }
 
-        /** Holds the last part of the mix before the master effects, or releases it at zero. */
+        /**
+         * Captures the given milliseconds of the mix and repeats them at the current tempo.
+         * Zero releases the slice according to its mode.
+         */
         public void stutter(int millis) {
             renderer.stutter(millis);
+        }
+
+        /** Loops a slice of the mix at the current tempo and returns on a beat when released. */
+        public void stutterBeats(double beats) {
+            renderer.stutterBeats(beats);
+        }
+
+        /** Returns to the live mix without waiting for a beat. */
+        public void cancelStutter() {
+            renderer.cancelStutter();
+        }
+
+        /** Sets the probability of a scattered repeat on each step. Zero releases the effect. */
+        public void scatter(double probability) {
+            renderer.scatter(probability);
+        }
+
+        /** Sets the grid and subdivision range for upcoming Scatter steps. */
+        public void scatterTiming(ScatterTiming timing) {
+            renderer.scatterTiming(timing);
         }
 
         /** The effects held over everything that plays: Crush, Filter and the rest of the Perform screen. */
@@ -1416,6 +1472,16 @@ public final class AudioEngine {
 
         /** Actual levels of the most recently rendered block, safe for the window to read. */
         public MixLevels levels() { return renderer.levels(); }
+
+        /** Sends the post-limiter master to a scope while it is visible. Pass null to detach it. */
+        public void captureScope(AudioScope next) {
+            scope = next;
+        }
+
+        /** Taps only the visible engine lanes. Passing null skips the copies altogether. */
+        public void captureEngine(EngineMonitor next) {
+            monitor = next;
+        }
 
         /** Reads the output line on demand. Render time is NaN until the first block is ready. */
         public AudioDiagnostics diagnostics() {
@@ -1476,7 +1542,12 @@ public final class AudioEngine {
                     limiter.process(mix, blockSize);
                     int bytes = encodePcm16(mix, blockSize, pcm);
                     renderNanos = System.nanoTime() - start;
+                    AudioScope display = scope;
+                    if (display != null) display.accept(mix);
                     writeFully(line, pcm, bytes);
+                    // This block belongs to the queue only once the line has accepted it.
+                    EngineMonitor observing = monitor;
+                    if (observing != null) renderer.publishBlock(observing, pcm, limiter);
                     if (!releasing) {
                         continue;
                     }

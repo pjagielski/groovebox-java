@@ -25,6 +25,8 @@ import javafx.scene.control.Tooltip;
 import javafx.scene.input.KeyCode;
 import javafx.scene.input.KeyEvent;
 import javafx.scene.input.KeyCombination;
+import javafx.scene.input.MouseEvent;
+import javafx.scene.input.ScrollEvent;
 import javafx.scene.layout.GridPane;
 import javafx.scene.layout.HBox;
 import javafx.scene.layout.Priority;
@@ -41,6 +43,7 @@ import io.groovebox.audio.AudioEngine;
 import io.groovebox.audio.MixLevels;
 import io.groovebox.audio.Sample;
 import io.groovebox.audio.SampleBank;
+import io.groovebox.audio.ScatterTiming;
 import io.groovebox.model.Note;
 import io.groovebox.session.GridRow;
 import io.groovebox.session.Instrument;
@@ -61,11 +64,13 @@ import io.groovebox.synth.SynthParams;
 import io.groovebox.synth.SynthSetting;
 import io.groovebox.synth.Waveform;
 
+import javax.sound.sampled.LineUnavailableException;
 import java.io.File;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.EnumMap;
 import java.util.IdentityHashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -86,13 +91,67 @@ import java.util.function.UnaryOperator;
  * show note by note and a press on one sounds. Which drum row is a matter for the screen, where
  * the whole kit is: a click on a row picks it, and so do the up and down arrows. The knobs
  * are the chip's: a drum row's level, a melody's synth. The mixer shares the same space and
- * holds the channel faders and global effects. Play and tempo stay in reach in both views.
+ * holds the channel faders. The Effects view has its own space for master effects. Play and
+ * tempo stay in reach in every view.
  * Space plays and stops.
  *
  * <p>Starts from {@code --config <file>} when given one - its melody, its tempo and its drums -
  * and otherwise with an empty workspace. {@link DemoJam} can be loaded from the title bar.
  */
 public final class Groovebox extends Application {
+    private Stage stage;
+    private SampleBank kit;
+    private Box workspace;
+    private Box demo;
+
+    @Override
+    public void start(Stage stage) throws Exception {
+        this.stage = stage;
+        kit = SampleBank.load(Path.of("samples"), AudioEngine.DEFAULT_SAMPLE_RATE);
+        workspace = new Box(kit, argument("--loops"), this::startShowcase);
+        workspace.open(argument("--config"));
+        stage.getIcons().setAll(StudioIcon.sizes());
+        stage.setResizable(false);
+        workspace.show(stage);
+        stage.show();
+    }
+
+    // Keep the entire workspace, including edits, undo history, loaded samples and the selected bar.
+    // Only one box at a time gets the output line and the JavaFX pulse.
+    private void startShowcase() {
+        workspace.suspend();
+        try {
+            demo = new Box(kit, argument("--loops"), this::returnToWorkspace);
+            demo.showcase(stage, workspace.buffer());
+        } catch (Exception failure) {
+            returnToWorkspace();
+            Box.showError(failure);
+        }
+    }
+
+    private void returnToWorkspace() {
+        if (demo != null) demo.close();
+        demo = null;
+        workspace.show(stage);
+    }
+
+    @Override
+    public void stop() {
+        if (demo != null) demo.close();
+        if (workspace != null) workspace.close();
+    }
+
+    private Path argument(String option) {
+        List<String> args = getParameters().getRaw();
+        int index = args.indexOf(option);
+        return index >= 0 && index + 1 < args.size() ? Path.of(args.get(index + 1)) : null;
+    }
+}
+
+/** One session and its controls. A showcase has its own box for as long as it is on screen. */
+final class Box {
+    private enum View { INSTRUMENT, MIXER, EFFECTS, SCOPE, ENGINE }
+
     // how long a melody pad sounds its note: a voice is made with its length, not let go of
     private static final double AUDITION_SECONDS = 0.4;
     private static final double KNOBS_WIDTH = 290;
@@ -100,7 +159,7 @@ public final class Groovebox extends Application {
     /** How wide the box is inside its edge: the screen and the knobs beside it. */
     private static final double INSIDE = Screen.WIDTH + GAP + KNOBS_WIDTH;
     private static final double PLAY_WIDTH = 64;
-    private static final double STRIP_GAP = 10;
+    private static final double VIEW_HEIGHT = 354;
     private static final double LONGEST_DECAY_MILLIS = 2000;
     // a loop's filter all the way open is no filter at all, which is where a loop starts
     private static final double OPEN_CUTOFF = 18000;
@@ -109,6 +168,7 @@ public final class Groovebox extends Application {
     private static final double FIRST_CUT = 0.5;
     private static final int PEAK_BUCKETS = 2048;
     private static final long DIAGNOSTICS_INTERVAL_NANOS = 250_000_000L;
+    private static final long ENGINE_INTERVAL_NANOS = 80_000_000L;
     private static final String NO_DIAGNOSTICS = "Buffer —  ·  Queued —  ·  Render —";
 
     static {
@@ -118,7 +178,16 @@ public final class Groovebox extends Application {
     }
 
     private final Session session = new Session();
-    private Playback playback;
+    private final Playback playback;
+    private final AnimationTimer animation = frames();
+    private final Runnable switchBox;
+    private final Button showcaseButton = new Button();
+    private Scene scene;
+    private ShowcaseBar tour;
+    private Showcase.Cue cue;
+    private PanelKnob cutoff;
+    private double originalCutoff;
+    private Strip stutter, scatter;
     private Part selected = new Part.DrumRow(0);
     // the drum row the drums chip goes back to, so leaving the drums for a melody does not lose it
     private int drumRow;
@@ -129,11 +198,12 @@ public final class Groovebox extends Application {
     private int chosenSlice = -1;
     // where the last loop came from, which is where the next chooser opens
     private Path loopFolder;
+    private final Path defaultLoops;
     // the next MIDI chooser opens where the last import came from
     private Path midiFolder;
     private Path drumFolder;
     private Path projectFile;
-    private SampleBank defaultDrumKit;
+    private final SampleBank defaultDrumKit;
     // each loop's waveform as the screen draws it, worked out once per recording
     private final Map<Sample, float[]> peaks = new IdentityHashMap<>();
 
@@ -147,6 +217,8 @@ public final class Groovebox extends Application {
     private final Menu audioBuffer = new Menu("Audio buffer");
     private final Label status = new Label("stopped");
     private final Label audioDiagnostics = new Label(NO_DIAGNOSTICS);
+    private AudioEngine.AudioDiagnostics readings;
+    private final ScopeView scope = new ScopeView(INSIDE, VIEW_HEIGHT);
     private final Tempo tempo = new Tempo(Strip.HEIGHT, next -> {
         session.setBpm(next);
         shown = "";
@@ -154,13 +226,11 @@ public final class Groovebox extends Application {
     private final List<Strip> strips = new ArrayList<>();
     private FxPad fxPad;
     private MixerView mixer;
-    private VBox instrumentView;
-    private VBox mixerPane;
-    private HBox transport;
-    private Node globalEffects;
-    private ToggleButton instrumentTab;
-    private ToggleButton mixerTab;
-    private boolean mixing;
+    private EngineView engineView;
+    private final Map<View, Node> panels = new EnumMap<>(View.class);
+    private final Map<View, ToggleButton> tabs = new EnumMap<>(View.class);
+    private ScatterTiming scatterTiming = ScatterTiming.DEFAULT;
+    private View view = View.INSTRUMENT;
     // the knobs' second page, printed in orange under each of them; latched, not held: a mouse
     // cannot hold one button and turn a knob at the same time
     private final Button shift = new Button("shift");
@@ -168,12 +238,15 @@ public final class Groovebox extends Application {
     // what was last drawn, so a frame that changes nothing draws nothing
     private String shown = "";
 
-    @Override
-    public void start(Stage stage) throws Exception {
-        defaultDrumKit = SampleBank.load(Path.of("samples"), AudioEngine.DEFAULT_SAMPLE_RATE);
-        playback = new Playback(
-                new AudioEngine(defaultDrumKit), session::jam);
-        Path config = configPath();
+    Box(SampleBank kit, Path defaultLoops, Runnable switchBox) {
+        this.switchBox = switchBox;
+        this.defaultLoops = defaultLoops;
+        defaultDrumKit = kit;
+        AudioEngine engine = new AudioEngine(defaultDrumKit);
+        playback = new Playback(engine, session::jam);
+    }
+
+    void open(Path config) throws Exception {
         if (config != null) {
             SampleBank kit = session.open(config);
             projectFile = config.toAbsolutePath().normalize();
@@ -183,20 +256,54 @@ public final class Groovebox extends Application {
             session.startEmpty();
         }
 
-        Scene scene = new Scene(layout());
+        buildScene();
+    }
+
+    AudioEngine.OutputBuffer buffer() {
+        return playback.outputBuffer();
+    }
+
+    void showcase(Stage stage, AudioEngine.OutputBuffer buffer) throws LineUnavailableException {
+        tour = new ShowcaseBar(this::takeOver);
+        DemoJam.startIn(session);
+        playback.setOutputBuffer(buffer);
+        new Showcase(0).mix(session);
+        buildScene();
+        show(stage);
+        playback.play();
+        showTransport();
+    }
+
+    private void buildScene() {
+        scene = new Scene(layout());
         scene.addEventFilter(KeyEvent.KEY_PRESSED, event -> {
-            if (event.getCode() == KeyCode.SPACE) {
+            if (touring() && event.getCode() == KeyCode.ESCAPE) {
+                switchBox.run();
+                event.consume();
+            } else if (event.getCode() == KeyCode.SPACE) {
                 togglePlayback();
                 event.consume();
-            } else if (event.getCode() == KeyCode.TAB && !mixing) {
+            } else {
+                takeOver();
+                if (event.getCode() != KeyCode.TAB || view != View.INSTRUMENT) return;
                 // Tab, since Shift on the keyboard already turns a knob in fine steps
                 toggleShift();
                 event.consume();
             }
         });
+        if (tour != null) {
+            scene.addEventFilter(MouseEvent.MOUSE_PRESSED, event -> {
+                if (!touring()) return;
+                for (Node node = event.getTarget() instanceof Node n ? n : null; node != null; node = node.getParent()) {
+                    if (node == play || node == showcaseButton || node == tour) return;
+                }
+                takeOver();
+            });
+            scene.addEventFilter(ScrollEvent.SCROLL, event -> takeOver());
+        }
         // a handler rather than a filter: a knob with focus keeps its arrows to itself
         scene.addEventHandler(KeyEvent.KEY_PRESSED, event -> {
-            if (mixing) return;
+            if (view != View.INSTRUMENT) return;
             if (selected instanceof Part.DrumRow(int row)
                     && (event.getCode() == KeyCode.UP || event.getCode() == KeyCode.DOWN)) {
                 int next = row + (event.getCode() == KeyCode.UP ? -1 : 1);
@@ -210,31 +317,93 @@ public final class Groovebox extends Application {
             }
         });
         pads.setDragging(this::dragged, this::dropped);
-        stage.setScene(scene);
-        stage.setTitle(projectFile == null ? "Groovebox" : "Groovebox · " + projectFile.getFileName());
-        stage.getIcons().setAll(StudioIcon.sizes());
-        stage.setResizable(false);
         refreshJamView();
-        stage.show();
-        frames().start();
     }
 
-    @Override
-    public void stop() {
+    void show(Stage stage) {
+        stage.setScene(scene);
+        stage.setTitle(projectFile == null ? "Groovebox" : "Groovebox · " + projectFile.getFileName());
+        animation.start();
+    }
+
+    void suspend() {
+        animation.stop();
+        releaseEffects();
+        playback.silence();
+        showTransport();
+    }
+
+    void close() {
+        animation.stop();
         releaseEffects();
         playback.close();
     }
 
-    /** The jam config named by {@code --config}; null when none is. */
-    private Path configPath() {
-        List<String> args = getParameters().getRaw();
-        int index = args.indexOf("--config");
-        return index >= 0 && index + 1 < args.size() ? Path.of(args.get(index + 1)) : null;
+    private boolean touring() {
+        return tour != null && tour.isVisible();
+    }
+
+    private void takeOver() {
+        if (!touring()) return;
+        releaseEffects();
+        tour.setVisible(false);
+        tour.setManaged(false);
+        showView(view);
+    }
+
+    private void perform(Showcase score) {
+        score.mix(session);
+        if (score.cue() != cue) {
+            if (cue == Showcase.Cue.SYNTH) cutoff.setValue(originalCutoff);
+            releaseEffects();
+            cue = score.cue();
+            switch (cue) {
+                case DRUMS -> showView(View.INSTRUMENT);
+                case BASS_IN -> introduce(Showcase.BASS);
+                case PAD_IN -> introduce(Showcase.PAD);
+                case LEAD_IN -> introduce(Showcase.LEAD);
+                case SYNTH -> {
+                    select(new Part.Melody(Showcase.LEAD));
+                    originalCutoff = cutoff.value();
+                    showView(View.INSTRUMENT);
+                }
+                case XY, STUTTER, SCATTER -> showView(View.EFFECTS);
+                case SCOPE -> showView(View.SCOPE);
+                case ENGINE, JAVA -> {
+                    engineView.showCode(cue == Showcase.Cue.JAVA);
+                    if (view != View.ENGINE) showView(View.ENGINE);
+                }
+                case MIX -> showView(View.MIXER);
+                case END -> {
+                    switchBox.run();
+                    return;
+                }
+            }
+        }
+        tour.show(score, session.bpm());
+        double sweep = score.sweep();
+        switch (cue) {
+            case SYNTH -> cutoff.setValue(originalCutoff * Math.pow(7, sweep));
+            case XY -> fxPad.perform(0.5 - 0.34 * sweep, 0.55 * sweep);
+            case STUTTER -> stutter.perform(score.beat() < cue.start + 1 ? 2 : 1);
+            case SCATTER -> scatter.perform(score.beat() < cue.start + 4 ? 1 : 2);
+            case SCOPE -> fxPad.perform(0.5 - 0.39 * sweep, 0);
+            default -> { }
+        }
+    }
+
+    private void introduce(int track) {
+        select(new Part.Melody(track));
+        if (view != View.MIXER) showView(View.MIXER);
     }
 
     // ---- what a hand does
 
     private void togglePlayback() {
+        if (touring()) {
+            switchBox.run();
+            return;
+        }
         if (playback.playing()) {
             releaseEffects();
             playback.stop();
@@ -565,11 +734,7 @@ public final class Groovebox extends Application {
         if (loopFolder != null) {
             where.add(loopFolder);
         }
-        List<String> args = getParameters().getRaw();
-        int index = args.indexOf("--loops");
-        if (index >= 0 && index + 1 < args.size()) {
-            where.add(Path.of(args.get(index + 1)));
-        }
+        if (defaultLoops != null) where.add(defaultLoops);
         if (session.config() != null && session.config().loopsFolder() != null) {
             where.add(session.config().loopsFolder());
         }
@@ -613,7 +778,7 @@ public final class Groovebox extends Application {
     }
 
     private void turnPage(int direction) {
-        if (mixing || playback.playing()) return;
+        if (view != View.INSTRUMENT || playback.playing()) return;
         int lastPage = switch (selected) {
             case Part.Melody ignored -> melodyBars() - 1;
             case Part.Loop(int track) -> Steps.pages(loopAt(track).slicing().order().size()) - 1;
@@ -693,17 +858,25 @@ public final class Groovebox extends Application {
 
             @Override
             public void handle(long now) {
-                if (mixing) mixer.refresh(playback.live() == null ? MixLevels.SILENT : playback.live().levels());
+                if (view == View.MIXER) mixer.refresh(playback.live() == null ? MixLevels.SILENT : playback.live().levels());
                 if (playback.live() != null && playback.live().failure().isPresent()) {
                     Throwable failure = playback.live().failure().get();
                     togglePlayback();
                     showError(failure);
+                    return;
                 }
-                if (now - diagnosticsUpdatedAt >= DIAGNOSTICS_INTERVAL_NANOS) {
+                if (touring()) {
+                    perform(new Showcase(playback.live().playedSeconds() * session.bpm() / 60));
+                    if (cue == Showcase.Cue.END) return;
+                }
+                long interval = view == View.ENGINE ? ENGINE_INTERVAL_NANOS : DIAGNOSTICS_INTERVAL_NANOS;
+                if (now - diagnosticsUpdatedAt >= interval) {
                     refreshAudioDiagnostics();
                     diagnosticsUpdatedAt = now;
                 }
                 double beat = beat();
+                if (view == View.SCOPE) scope.refresh(beat);
+                if (view == View.ENGINE) engineView.refresh(now, beat, readings);
                 // a melody's playhead moves within a pad, so it is drawn every frame while it plays
                 String key = selected + " " + (!(selected instanceof Part.DrumRow) && beat >= 0
                         ? String.valueOf(beat) : Steps.sixteenth(beat) + " " + Steps.bar(beat));
@@ -718,11 +891,11 @@ public final class Groovebox extends Application {
 
     private void refreshAudioDiagnostics() {
         var live = playback.live();
-        if (live == null) {
+        readings = live == null ? null : live.diagnostics();
+        if (readings == null) {
             audioDiagnostics.setText(NO_DIAGNOSTICS);
             return;
         }
-        var readings = live.diagnostics();
         String render = Double.isNaN(readings.renderMillis()) ? "—"
                 : String.format(Locale.ROOT, "%.2f ms", readings.renderMillis());
         audioDiagnostics.setText(String.format(Locale.ROOT,
@@ -788,6 +961,9 @@ public final class Groovebox extends Application {
         boolean playing = playback.playing();
         audioBuffer.setDisable(playing);
         refreshAudioDiagnostics();
+        if (playing) playback.live().scatterTiming(scatterTiming);
+        scope.observe(view == View.SCOPE ? playback.live() : null);
+        if (view == View.ENGINE) engineView.observe(playback.live());
         play.setGraphic(playing ? Glyph.stop(15, Color.WHITE) : Glyph.play(17, Color.WHITE));
         play.setStyle("-fx-background-color: " + (playing ? "#a63d1d" : Look.PLAY)
                 + "; -fx-background-radius: 10; -fx-padding: 0; -fx-cursor: hand;");
@@ -1066,8 +1242,10 @@ public final class Groovebox extends Application {
         List<Slot> sound = new ArrayList<>();
         sound.add(new Slot("wave", () -> knob(StudioPanels.boxStepKnob("Wave", waves, params.waveform().ordinal()),
                 value -> synth(instrument, p -> p.withWaveform(Waveform.values()[(int) Math.round(value)])))));
-        sound.add(new Slot("cutoff", () -> knob(StudioPanels.boxExponentialKnob("Cutoff", 40, 12000, "Hz", 0,
-                params.cutoffHz()), value -> synth(instrument, p -> p.withCutoff((float) value)))));
+        sound.add(new Slot("cutoff", () -> {
+            cutoff = StudioPanels.boxExponentialKnob("Cutoff", 40, 12000, "Hz", 0, params.cutoffHz());
+            return knob(cutoff, value -> synth(instrument, p -> p.withCutoff((float) value)));
+        }));
         sound.add(new Slot("res", () -> knob(StudioPanels.boxKnob("Res", 0, 0.95, "", 2, params.resonance()),
                 value -> synth(instrument, p -> p.withResonance((float) value)))));
         sound.add(new Slot("env", () -> knob(StudioPanels.boxBipolarKnob("Env", -4000, 8000, "Hz", 0,
@@ -1238,6 +1416,8 @@ public final class Groovebox extends Application {
         Menu transport = new Menu("_Playback");
         MenuItem toggle = new MenuItem("Play / Stop");
         toggle.setOnAction(event -> togglePlayback());
+        MenuItem showcase = new MenuItem(tour == null ? "Start Showcase" : "Back to session");
+        showcase.setOnAction(event -> switchBox.run());
         ToggleGroup bufferSizes = new ToggleGroup();
         for (AudioEngine.OutputBuffer buffer : AudioEngine.OutputBuffer.values()) {
             RadioMenuItem size = new RadioMenuItem(buffer.blocks() + " blocks");
@@ -1246,7 +1426,7 @@ public final class Groovebox extends Application {
             size.setOnAction(event -> playback.setOutputBuffer(buffer));
             audioBuffer.getItems().add(size);
         }
-        transport.getItems().addAll(toggle, new SeparatorMenuItem(), audioBuffer);
+        transport.getItems().addAll(toggle, showcase, new SeparatorMenuItem(), audioBuffer);
         Menu edit = new Menu("_Edit");
         MenuItem undo = new MenuItem("Undo");
         undo.setAccelerator(KeyCombination.keyCombination("Shortcut+Z"));
@@ -1265,6 +1445,7 @@ public final class Groovebox extends Application {
 
     /** A different jam starts stopped, with the first drum row visible and its tempo on the strip. */
     private void replaceJam(Runnable load) {
+        releaseEffects();
         playback.stop();
         load.run();
         projectFile = null;
@@ -1327,6 +1508,7 @@ public final class Groovebox extends Application {
     /** A failed read leaves the workspace playing; a successfully opened project starts stopped. */
     private void openProject(Path file) throws Exception {
         SampleBank kit = session.open(file);
+        releaseEffects();
         playback.stop();
         drumFolder = session.drumSamplesFolder();
         playback.useDrumKit(kit == null ? defaultDrumKit : kit);
@@ -1355,9 +1537,8 @@ public final class Groovebox extends Application {
     }
 
     /**
-     * The box as its sketch has it, top to bottom: the screen with the knobs beside it, play and
-     * the tempo with the performance strips, the pads, the tracks, and a line saying what it runs
-     * on.
+     * The active view sits above a shared transport and the audio status line, so play and tempo
+     * stay in place when the view changes.
      */
     private StackPane layout() {
         Label name = new Label("groovebox");
@@ -1369,15 +1550,31 @@ public final class Groovebox extends Application {
         Region beforeShift = new Region();
         HBox.setHgrow(beforeShift, Priority.ALWAYS);
         ToggleGroup views = new ToggleGroup();
-        instrumentTab = new ToggleButton("Instrument"); instrumentTab.setId("view-instrument");
-        mixerTab = new ToggleButton("Mixer"); mixerTab.setId("view-mixer");
-        instrumentTab.setToggleGroup(views); mixerTab.setToggleGroup(views); instrumentTab.setSelected(true);
-        styleViewTab(instrumentTab); styleViewTab(mixerTab);
-        instrumentTab.setOnAction(event -> showMixer(false));
-        mixerTab.setOnAction(event -> showMixer(true));
-        HBox title = new HBox(12, name, menuBar(), instrumentTab, mixerTab, beforeShift, shift);
+        HBox title = new HBox(10, name, menuBar());
+        for (View tabView : View.values()) {
+            String id = tabView.name().toLowerCase(Locale.ROOT);
+            var tab = new ToggleButton(Character.toUpperCase(id.charAt(0)) + id.substring(1));
+            tab.setId("view-" + id);
+            tab.setToggleGroup(views);
+            tab.setOnAction(event -> showView(tabView));
+            tabs.put(tabView, tab);
+            title.getChildren().add(tab);
+        }
+        showcaseButton.setId("showcase");
+        showcaseButton.setText(tour == null ? "Showcase" : "← Back");
+        if (tour == null) showcaseButton.setGraphic(Glyph.play(10, Color.web(Look.PLAY)));
+        showcaseButton.setFocusTraversable(false);
+        showcaseButton.setTooltip(new Tooltip(tour == null
+                ? "Play a 44-second live demo with sound. Your session stays here."
+                : "Return to your session and discard the demo"));
+        showcaseButton.setStyle("-fx-background-color: #fae2d4; -fx-text-fill: #913818; -fx-font-size: 12px;"
+                + "-fx-font-weight: bold; -fx-background-radius: 14; -fx-padding: 4 11; -fx-cursor: hand;");
+        showcaseButton.setOnAction(event -> switchBox.run());
+        title.getChildren().addAll(beforeShift, shift, showcaseButton);
         title.setAlignment(Pos.CENTER_LEFT);
 
+        knobs.setId("knobs");
+        chips.setId("track-chips");
         knobs.setHgap(8);
         knobs.setVgap(10);
         knobs.setPrefWidth(KNOBS_WIDTH);
@@ -1442,27 +1639,31 @@ public final class Groovebox extends Application {
         play.setOnAction(event -> togglePlayback());
         showTransport();
         tempo.show(session.bpm());
-        globalEffects = performance(); globalEffects.setId("global-effects");
-        globalEffects.setVisible(false);
-        transport = new HBox(STRIP_GAP + 6, play, tempo.node());
-        transport.setId("transport"); play.setId("play-stop");
-        transport.setAlignment(Pos.CENTER_LEFT);
-
-        instrumentView = new VBox(16, top, transport, pads.node(), trackBar());
+        VBox instrumentView = new VBox(16, top, pads.node(), trackBar());
         instrumentView.setId("instrument-view");
         mixer = new MixerView(session, track -> select(switch (session.tracks().get(track)) {
             case StudioTrack.Drums ignored -> new Part.DrumRow(drumRow);
             case StudioTrack.Melody ignored -> new Part.Melody(track);
             case StudioTrack.Loop ignored -> new Part.Loop(track);
-        }), () -> showMixer(false), track -> chooseMidiWindow(mixer.node(), track), () -> {
-            showChips(); shown = "";
-        });
-        mixerPane = new VBox(8, mixer.node(), globalEffects);
-        mixerPane.setVisible(false); mixerPane.setManaged(false);
-        StackPane viewsPane = new StackPane(instrumentView, mixerPane);
+        }), () -> showView(View.INSTRUMENT), track -> chooseMidiWindow(mixer.node(), track), this::mixChanged);
+        panels.put(View.INSTRUMENT, instrumentView);
+        panels.put(View.MIXER, mixer.node());
+        panels.put(View.EFFECTS, performance());
+        panels.put(View.SCOPE, scope.node());
+        engineView = new EngineView(INSIDE, VIEW_HEIGHT, session, fxPad, this::mixChanged,
+                () -> showView(View.SCOPE));
+        panels.put(View.ENGINE, engineView.node());
+        HBox transport = new HBox(16, play, tempo.node(), mixer.inspector(), engineView.controls());
+        if (tour != null) transport.getChildren().add(tour);
+        transport.setId("transport"); play.setId("play-stop");
+        transport.setAlignment(Pos.CENTER_LEFT);
+
+        StackPane viewsPane = new StackPane();
+        viewsPane.getChildren().addAll(panels.values());
+        showView(View.INSTRUMENT);
         viewsPane.setAlignment(Pos.TOP_LEFT);
-        // Both views share enough room for the three mixer effect rows.
-        viewsPane.setMinHeight(416); viewsPane.setPrefHeight(416); viewsPane.setMaxHeight(416);
+        // The views share a fixed space so switching screens keeps the box the same size.
+        viewsPane.setMinHeight(VIEW_HEIGHT); viewsPane.setPrefHeight(VIEW_HEIGHT); viewsPane.setMaxHeight(VIEW_HEIGHT);
 
         status.setStyle("-fx-font-family: 'Consolas', monospace; -fx-font-size: 12px; -fx-text-fill: "
                 + Look.web(Look.QUIET_INK) + ";");
@@ -1480,7 +1681,7 @@ public final class Groovebox extends Application {
         HBox footer = new HBox(12, made, audioDiagnostics, status);
         footer.setAlignment(Pos.CENTER_LEFT);
 
-        VBox body = new VBox(16, title, viewsPane, footer);
+        VBox body = new VBox(16, title, viewsPane, transport, footer);
         VBox.setMargin(footer, new Insets(2, 0, 0, 0));
         body.setPadding(new Insets(20, 24, 16, 24));
         body.setPrefWidth(INSIDE + 48);
@@ -1493,21 +1694,31 @@ public final class Groovebox extends Application {
         return room;
     }
 
-    private void showMixer(boolean active) {
-        mixing = active;
-        globalEffects.setVisible(active);
-        instrumentView.getChildren().remove(transport);
-        mixerPane.getChildren().remove(transport);
-        transport.getChildren().remove(mixer.inspector());
-        if (active) transport.getChildren().add(mixer.inspector());
-        if (active) mixerPane.getChildren().add(1, transport);
-        else instrumentView.getChildren().add(1, transport);
-        instrumentView.setVisible(!active); instrumentView.setManaged(!active);
-        mixerPane.setVisible(active); mixerPane.setManaged(active);
-        instrumentTab.setSelected(!active); mixerTab.setSelected(active);
-        styleViewTab(instrumentTab); styleViewTab(mixerTab);
-        shift.setVisible(!active); shift.setManaged(!active);
-        if (active) mixer.refresh(playback.live() == null ? MixLevels.SILENT : playback.live().levels());
+    private void mixChanged() {
+        showChips();
+        shown = "";
+    }
+
+    private void showView(View next) {
+        view = next;
+        boolean instrument = next == View.INSTRUMENT;
+        boolean mixing = next == View.MIXER;
+        boolean inspect = mixing && !touring();
+        mixer.inspector().setVisible(inspect); mixer.inspector().setManaged(inspect);
+        boolean experiment = next == View.ENGINE && !touring();
+        engineView.controls().setVisible(experiment);
+        engineView.controls().setManaged(experiment);
+        panels.forEach((key, panel) -> {
+            panel.setVisible(key == next);
+            panel.setManaged(key == next);
+            ToggleButton tab = tabs.get(key);
+            tab.setSelected(key == next);
+            styleViewTab(tab);
+        });
+        shift.setVisible(instrument); shift.setManaged(instrument);
+        scope.observe(next == View.SCOPE ? playback.live() : null);
+        engineView.observe(next == View.ENGINE ? playback.live() : null);
+        if (mixing) mixer.refresh(playback.live() == null ? MixLevels.SILENT : playback.live().levels());
     }
 
     private static void styleViewTab(ToggleButton tab) {
@@ -1519,22 +1730,36 @@ public final class Groovebox extends Application {
 
     /** The effects played over the whole mix, with explicit locks and one release for all cards. */
     private Node performance() {
-        double width = (INSIDE - 24 - STRIP_GAP) / 2;
+        double rightWidth = 432;
+        double leftWidth = INSIDE - 24 - 16 - rightWidth;
         double[] slices = {0.25, 0.5, 1.0, 2.0};
-        strips.add(Strip.zones("Beat Repeat", List.of("1/16", "1/8", "1/4", "1/2"), width, zone -> {
+        Strip beatRepeat = Strip.zones("Beat Repeat", List.of("1/16", "1/8", "1/4", "1/2"), rightWidth, zone -> {
             var live = playback.live();
             if (live != null) {
                 live.beatRepeat(zone < 0 ? 0 : slices[(int) zone]);
             }
-        }));
+        });
+        strips.add(beatRepeat);
         List<Integer> stutterMillis = List.of(20, 40, 80, 120);
-        List<String> stutterLabels = stutterMillis.stream().map(millis -> millis + " ms").toList();
-        strips.add(Strip.momentaryZones("Stutter", stutterLabels, width, zone -> {
+        List<String> millisLabels = stutterMillis.stream().map(millis -> millis + " ms").toList();
+        List<String> syncLabels = List.of("1/16T", "1/8T", "1/8", "1/4");
+        double[] stutterBeats = {1.0 / 6, 1.0 / 3, 0.5, 1};
+        ToggleButton stutterSync = new ToggleButton("Sync");
+        stutterSync.setId("fx-stutter-sync");
+        stutterSync.setAccessibleText("Stutter Sync");
+        stutterSync.setStyle("-fx-font-size: 10px; -fx-padding: 2 6;");
+        stutterSync.setTooltip(new Tooltip("Use beat lengths for Stutter. T marks a triplet."));
+        stutter = Strip.zones("Stutter", millisLabels, rightWidth, zone -> {
             var live = playback.live();
             if (live != null) {
-                live.stutter(zone < 0 ? 0 : stutterMillis.get((int) zone));
+                if (zone < 0) live.stutter(0);
+                else if (stutterSync.isSelected()) live.stutterBeats(stutterBeats[(int) zone]);
+                else live.stutter(stutterMillis.get((int) zone));
             }
-        }));
+        });
+        stutterSync.setOnAction(event -> stutter.setZoneLabels(stutterSync.isSelected() ? syncLabels : millisLabels));
+        stutter.addHeaderControl(stutterSync);
+        strips.add(stutter);
         fxPad = new FxPad((filter, dub) -> {
             var live = playback.live();
             if (live != null) {
@@ -1542,39 +1767,78 @@ public final class Groovebox extends Application {
                 live.performance().dub(dub);
             }
         });
-        strips.add(Strip.continuous("Talkbox", width, value -> {
+        Strip talkbox = Strip.continuous("Talkbox", leftWidth, value -> {
             var live = playback.live();
             if (live != null) {
                 live.performance().talkbox(value);
             }
-        }));
-        VBox side = new VBox(3);
-        strips.forEach(strip -> side.getChildren().add(strip.compact()));
-        side.setPrefWidth(width); side.setMinWidth(350);
-        HBox.setHgrow(side, Priority.ALWAYS); HBox.setHgrow(fxPad, Priority.ALWAYS);
-        HBox row = new HBox(STRIP_GAP, fxPad, side);
-        row.setAlignment(Pos.CENTER_LEFT);
+        });
+        strips.add(talkbox);
+
+        fxPad.setMinHeight(203); fxPad.setPrefHeight(203); fxPad.setMaxHeight(203);
+        VBox left = new VBox(10, fxPad, talkbox.node());
+        left.setPrefWidth(leftWidth);
+        VBox right = new VBox(8, scatterControls(rightWidth), beatRepeat.node(), stutter.node());
+        right.setPrefWidth(rightWidth);
+        HBox.setHgrow(right, Priority.ALWAYS); HBox.setHgrow(left, Priority.ALWAYS);
+        HBox row = new HBox(16, left, right);
         Label title = new Label("Master FX");
-        title.setStyle("-fx-font-size: 13px; -fx-font-weight: bold; -fx-text-fill: " + Look.web(Look.INK) + ";");
-        Label hint = new Label("Hold to play · Use locks to keep effects on");
-        hint.setStyle("-fx-font-size: 11px; -fx-text-fill: " + Look.web(Look.QUIET_INK) + ";");
+        title.setStyle("-fx-font-size: 17px; -fx-font-weight: bold; -fx-text-fill: " + Look.web(Look.INK) + ";");
         Region gap = new Region(); HBox.setHgrow(gap, Priority.ALWAYS);
         Button release = new Button("Release FX"); release.setId("release-fx");
         release.setStyle("-fx-font-size: 11px; -fx-padding: 4 9;");
         release.setOnAction(event -> releaseEffects());
-        HBox header = new HBox(8, title, hint, gap, release); header.setAlignment(Pos.CENTER_LEFT);
-        VBox panel = new VBox(8, header, row); panel.setPadding(new Insets(8, 12, 8, 12));
+        HBox header = new HBox(8, title, gap, release); header.setAlignment(Pos.CENTER_LEFT);
+        VBox panel = new VBox(10, header, row); panel.setPadding(new Insets(12));
+        panel.setId("global-effects");
+        panel.setMinHeight(VIEW_HEIGHT); panel.setPrefHeight(VIEW_HEIGHT); panel.setMaxHeight(VIEW_HEIGHT);
         panel.setStyle("-fx-background-color: #e4e1d7; -fx-border-color: #c5c2b5; -fx-border-radius: 11; -fx-background-radius: 11;");
         panel.getStylesheets().add(Groovebox.class.getResource("master-fx.css").toExternalForm());
         return panel;
     }
 
+    private Node scatterControls(double width) {
+        scatter = Strip.zones("Scatter", List.of("25%", "50%", "75%", "100%"), width, zone -> {
+            var live = playback.live();
+            if (live != null) live.scatter((zone + 1) * 0.25);
+        });
+        strips.add(scatter);
+        Tooltip.install(scatter.node(), new Tooltip("Chance of a repeat on each step. Hold a pad or use Lock."));
+
+        var steps = ScatterTiming.Step.values();
+        var ranges = ScatterTiming.Range.values();
+        var step = StudioPanels.boxStepKnob("Step", Arrays.stream(steps).map(ScatterTiming.Step::label).toList(),
+                scatterTiming.step().ordinal());
+        var range = StudioPanels.boxStepKnob("Repeat range", Arrays.stream(ranges).map(ScatterTiming.Range::label).toList(),
+                scatterTiming.range().ordinal());
+        step.node().setId("fx-scatter-step");
+        step.node().setAccessibleText("Scatter step length");
+        range.node().setId("fx-scatter-range");
+        range.node().setAccessibleText("Scatter repeat range");
+        DoubleConsumer update = ignored -> {
+            var selectedStep = steps[(int) step.value()];
+            var selectedRange = ranges[(int) range.value()];
+            if (scatterTiming.step() == selectedStep && scatterTiming.range() == selectedRange) return;
+            scatterTiming = new ScatterTiming(selectedStep, selectedRange);
+            var live = playback.live();
+            if (live != null) live.scatterTiming(scatterTiming);
+        };
+        step.setOnChange(update);
+        range.setOnChange(update);
+        VBox card = new VBox(4, scatter.compact(), StudioPanels.knobRow(step.node(), range.node()));
+        card.setPadding(new Insets(7, 10, 8, 10));
+        card.getStyleClass().add("fx-scatter-card");
+        return card;
+    }
+
     private void releaseEffects() {
         strips.forEach(Strip::release);
         if (fxPad != null) fxPad.release();
+        var live = playback.live();
+        if (live != null) live.cancelStutter();
     }
 
-    private static void showError(Throwable failure) {
+    static void showError(Throwable failure) {
         Alert alert = new Alert(Alert.AlertType.ERROR, String.valueOf(failure.getMessage()));
         alert.setHeaderText(failure.getClass().getSimpleName());
         alert.show();

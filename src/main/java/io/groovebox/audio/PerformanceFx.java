@@ -48,6 +48,17 @@ public final class PerformanceFx {
         filter.target = position;
     }
 
+    /** The cutoff for the filter pad's horizontal position, shared with the engine display. */
+    public static double cutoffHz(double position) {
+        return position > 0.5 ? 20 * Math.pow(400, (position - 0.5) * 2)
+                : 150 * Math.pow(120, position * 2);
+    }
+
+    /** The low-pass side of the pad uses a logarithmic sweep from 150 Hz to 18 kHz. */
+    public static double lowPassPosition(double hz) {
+        return Math.log(Math.clamp(hz, 150, 18_000) / 150) / (2 * Math.log(120));
+    }
+
     /**
      * Talkbox: the mix sung through a vowel, a — e — i — o — u from the bottom of the strip to the
      * top, gliding from one to the next in between.
@@ -231,8 +242,7 @@ public final class PerformanceFx {
         @Override
         void apply(float[] mix, int left) {
             boolean highPass = position > 0.5;
-            double sweep = highPass ? (position - 0.5) * 2 : position * 2;
-            double cutoff = highPass ? 20 * Math.pow(400, sweep) : 150 * Math.pow(120, sweep);
+            double cutoff = cutoffHz(position);
             double g = Math.tan(Math.PI * Math.min(cutoff, sampleRate * 0.45) / sampleRate);
             // no resonance at the centre, where the filter should be heard as nothing at all
             double k = 2 - 2 * RESONANCE * Math.min(1, Math.abs(position - 0.5) * 8);

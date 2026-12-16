@@ -49,6 +49,8 @@ final class Limiter {
         return lookahead;
     }
 
+    float gain() { return gain; }
+
     /** Limits {@code frames} frames of {@code mix} in place. */
     void process(float[] mix, int frames) {
         for (int frame = 0; frame < frames; frame++) {

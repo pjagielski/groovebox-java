@@ -1,5 +1,6 @@
 package io.groovebox.app;
 
+import io.groovebox.audio.PerformanceFx;
 import javafx.scene.AccessibleRole;
 import javafx.scene.canvas.Canvas;
 import javafx.scene.control.ToggleButton;
@@ -94,9 +95,26 @@ final class FxPad extends Region {
         active = false; x = 0.5; y = 0; changed.accept(-1.0, -1.0); draw();
     }
 
+    double filterPosition() { return active ? x : 0.5; }
+
+    /** The engine's filter shortcut shares the pad's lock and leaves a latched dub untouched. */
+    void toggleFilter() {
+        x = filterPosition() == 0.5 ? PerformanceFx.lowPassPosition(600) : 0.5;
+        if (x == 0.5 && y == 0) {
+            release();
+        } else {
+            lock.setSelected(true);
+            publish();
+        }
+    }
+
     private void point(double horizontal, double vertical) {
-        x = clamp(horizontal / Math.max(1, surface.getWidth()));
-        y = clamp(1 - vertical / Math.max(1, surface.getHeight()));
+        perform(horizontal / Math.max(1, surface.getWidth()), 1 - vertical / Math.max(1, surface.getHeight()));
+    }
+
+    void perform(double filter, double dub) {
+        x = clamp(filter);
+        y = clamp(dub);
         publish();
     }
 

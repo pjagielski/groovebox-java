@@ -1,0 +1,214 @@
+package io.groovebox.app;
+
+import io.groovebox.audio.AudioEngine;
+import io.groovebox.audio.AudioEngine.OutputBuffer;
+import io.groovebox.audio.EngineMonitor;
+import io.groovebox.session.Session;
+import io.groovebox.session.StudioTrack;
+import javafx.geometry.Pos;
+import javafx.scene.control.Button;
+import javafx.scene.control.Label;
+import javafx.scene.control.ToggleButton;
+import javafx.scene.control.ToggleGroup;
+import javafx.scene.control.Tooltip;
+import javafx.scene.layout.HBox;
+import javafx.scene.layout.Pane;
+import javafx.scene.layout.Priority;
+
+import java.util.Arrays;
+
+/** A page of the playing channels, the master chain and a separate experiment with a full queue. */
+final class EngineView {
+    static final int LANES = 4;
+    private final Session session;
+    private final FxPad pad;
+    private final EngineDiagram diagram;
+    private final Pane root;
+    private final HBox controls = new HBox(7);
+    private final ToggleButton[] mute = new ToggleButton[LANES];
+    private final Button previous = new Button("‹");
+    private final Button next = new Button("›");
+    private final Label page = new Label();
+    private final HBox pages = new HBox(5, previous, page, next);
+    private final ToggleButton filter = new ToggleButton();
+    private final ToggleButton java = new ToggleButton("Java");
+    private final ToggleButton actual = new ToggleButton("Live");
+    private final Button stall = new Button("50 ms stall");
+    private final ToggleGroup sizes = new ToggleGroup();
+    private final boolean[] heard = new boolean[LANES];
+    private int first;
+    private int[] boundaries = {};
+    private AudioEngine.Jam shown;
+    private AudioEngine.LiveSession live;
+    private EngineMonitor monitor;
+    private BufferStall model;
+    private long stalledAt;
+    private boolean redraw;
+
+    EngineView(double width, double height, Session session, FxPad pad, Runnable changed, Runnable openScope) {
+        this.session = session;
+        this.pad = pad;
+        diagram = new EngineDiagram(width, height);
+        root = new Pane(diagram);
+        root.setId("engine-view");
+        root.setPrefSize(width, height);
+        root.setMaxSize(width, height);
+        var css = EngineView.class.getResource("engine.css").toExternalForm();
+        root.getStylesheets().add(css);
+        controls.getStylesheets().add(css);
+        root.getChildren().addAll(java, pages, filter);
+        java.setId("engine-java");
+        java.setTooltip(new Tooltip("Show the render loop from AudioEngine.LiveSession"));
+        java.relocate(width - 76, 11);
+        java.setOnAction(event -> shown = null);
+        pages.setAlignment(Pos.CENTER);
+        pages.relocate(147, 11);
+        previous.setId("engine-previous");
+        next.setId("engine-next");
+        previous.setAccessibleText("Previous tracks");
+        next.setAccessibleText("Next tracks");
+        previous.setOnAction(event -> turn(-1));
+        next.setOnAction(event -> turn(1));
+        for (int i = 0; i < LANES; i++) {
+            int lane = i;
+            ToggleButton button = new ToggleButton("M");
+            mute[i] = button;
+            button.getStyleClass().add("engine-mute");
+            button.setId("engine-mute-" + i);
+            button.setOnAction(event -> {
+                session.setMuted(first + lane, button.isSelected());
+                changed.run();
+            });
+            root.getChildren().add(button);
+        }
+        filter.setId("engine-filter");
+        filter.setAccessibleText("Master filter");
+        filter.setTooltip(new Tooltip("Toggle a 600 Hz low-pass on the Effects XY pad. The dub setting is kept."));
+        filter.setPrefSize(113, EngineDiagram.STAGE_HEIGHT);
+        filter.relocate(367, EngineDiagram.STAGE_Y);
+        filter.setOnAction(event -> pad.toggleFilter());
+        var pcm = new Button();
+        pcm.setId("engine-pcm");
+        pcm.setAccessibleText("PCM 16 – open master scope");
+        pcm.setTooltip(new Tooltip("Open Scope to inspect the stereo output"));
+        pcm.setPrefSize(EngineDiagram.PCM_WIDTH, EngineDiagram.STAGE_HEIGHT);
+        pcm.relocate(EngineDiagram.PCM_X, EngineDiagram.STAGE_Y);
+        pcm.visibleProperty().bind(java.selectedProperty().not());
+        pcm.setOnAction(event -> openScope.run());
+        root.getChildren().add(pcm);
+        setupExperiment();
+    }
+
+    private void setupExperiment() {
+        controls.setId("engine-controls");
+        controls.setAlignment(Pos.CENTER_RIGHT);
+        HBox.setHgrow(controls, Priority.ALWAYS);
+        actual.setToggleGroup(sizes);
+        actual.setSelected(true);
+        actual.setId("engine-live");
+        actual.setTooltip(new Tooltip("Return to the actual Java Sound queue"));
+        actual.setOnAction(event -> choose(null));
+        controls.getChildren().addAll(actual, new Label("Buffer simulation"));
+        for (OutputBuffer size : OutputBuffer.values()) {
+            var button = new ToggleButton(Integer.toString(size.blocks()));
+            button.setId("engine-blocks-" + size.blocks());
+            button.setToggleGroup(sizes);
+            button.setUserData(size);
+            button.setTooltip(new Tooltip("Simulate " + size.blocks() + " full blocks without changing playback"));
+            button.setOnAction(event -> choose(size));
+            controls.getChildren().add(button);
+        }
+        stall.setId("engine-stall");
+        stall.setTooltip(new Tooltip("Model 50 ms without writes, slowed down 40×. Audio keeps playing."));
+        stall.setOnAction(event -> {
+            stalledAt = System.nanoTime();
+            stall.setDisable(true);
+            redraw = true;
+        });
+        controls.getChildren().addAll(new Label("blocks"), stall);
+        choose(null);
+    }
+
+    private void choose(OutputBuffer size) {
+        sizes.getToggles().forEach(b -> b.setSelected(b.getUserData() == size));
+        model = size == null ? null : new BufferStall(size);
+        stalledAt = 0;
+        redraw = true;
+        stall.setDisable(model == null);
+    }
+
+    Pane node() { return root; }
+    HBox controls() { return controls; }
+
+    void showCode(boolean selected) {
+        java.setSelected(selected);
+        shown = null;
+    }
+
+    void observe(AudioEngine.LiveSession next) {
+        if (next != live) {
+            if (live != null) live.captureEngine(null);
+            live = next;
+            monitor = null;
+        }
+        shown = null;
+    }
+
+    private void turn(int direction) {
+        first += direction * LANES;
+        shown = null;
+    }
+
+    private void syncTracks() {
+        shown = session.jam();
+        var tracks = session.tracks();
+        int lastPage = (tracks.size() - 1) / LANES;
+        first = Math.clamp(first, 0, lastPage * LANES);
+        int count = Math.min(LANES, tracks.size() - first);
+        pages.setVisible(lastPage > 0 && !java.isSelected());
+        previous.setDisable(first == 0);
+        next.setDisable(first + count == tracks.size());
+        page.setText((first / LANES + 1) + " / " + (lastPage + 1));
+        filter.setVisible(!java.isSelected());
+        filter.setDisable(live == null);
+        for (int i = 0; i < LANES; i++) {
+            mute[i].setVisible(i < count && !java.isSelected());
+            if (i >= count) continue;
+            var track = tracks.get(first + i);
+            mute[i].setSelected(track.muted());
+            mute[i].setAccessibleText("Mute " + track.name());
+            if (mute[i].getTooltip() == null) mute[i].setTooltip(new Tooltip());
+            mute[i].getTooltip().setText("Mute " + track.name());
+            mute[i].relocate(223, EngineDiagram.laneY(i, count) - 13);
+            heard[i] = session.heard(first + i);
+        }
+        int[] ranges = new int[count + 1];
+        int channel = 0;
+        for (int i = 0; i < first + count; i++) {
+            if (i >= first) ranges[i - first] = channel;
+            channel += tracks.get(i) instanceof StudioTrack.Drums ? Math.max(1, session.rows().size()) : 1;
+        }
+        ranges[count] = channel;
+        if (live != null && (monitor == null || !Arrays.equals(boundaries, ranges))) {
+            monitor = new EngineMonitor(ranges);
+            live.captureEngine(monitor);
+        }
+        boundaries = ranges;
+    }
+
+    void refresh(long now, double beat, AudioEngine.AudioDiagnostics readings) {
+        if (live == null && shown == session.jam() && !redraw) return;
+        if (shown != session.jam()) syncTracks();
+        double elapsed = stalledAt == 0 ? 0 : Math.clamp(
+                (System.nanoTime() - stalledAt) / 1_000_000.0 / BufferStall.SLOWDOWN, 0, BufferStall.PAUSE_MS);
+        redraw = stalledAt != 0 && elapsed < BufferStall.PAUSE_MS;
+        if (elapsed >= BufferStall.PAUSE_MS) stall.setDisable(false);
+        double position = live == null ? 0.5 : pad.filterPosition();
+        filter.setSelected(position != 0.5);
+        var block = monitor == null ? null : monitor.latest();
+        diagram.header(beat, pages.isVisible());
+        if (java.isSelected()) diagram.code();
+        else diagram.signal(session, first, boundaries.length - 1, heard, block, position, now);
+        diagram.stats(block, readings, model, elapsed);
+    }
+}

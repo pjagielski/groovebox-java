@@ -1,5 +1,6 @@
 .fx-card { -fx-background-color: #d5d3c8; -fx-background-radius: 7; -fx-border-color: #c5c2b5; -fx-border-radius: 7; }
 .fx-card:active { -fx-background-color: #f4dcc0; -fx-border-color: #d59263; }
+.fx-scatter-card { -fx-background-color: #ede6d7; -fx-background-radius: 7; -fx-border-color: #c5c2b5; -fx-border-radius: 7; }
 .fx-lock { -fx-background-color: transparent; -fx-padding: 2 3; -fx-font-size: 10px; -fx-text-fill: #6f6f64; }
 .fx-lock:selected { -fx-text-fill: #b24b25; -fx-font-weight: bold; }
 .fx-lock:focused { -fx-border-color: #db5830; -fx-border-radius: 3; }

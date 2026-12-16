@@ -1,0 +1,44 @@
+#master-scope .toggle-button, #engine-view .button, #engine-view .toggle-button,
+#engine-controls .button, #engine-controls .toggle-button {
+    -fx-background-color: #e1dfd5;
+    -fx-text-fill: #34372f;
+    -fx-background-radius: 6;
+    -fx-padding: 4 9;
+    -fx-font-size: 12px;
+    -fx-cursor: hand;
+}
+#master-scope .toggle-button:hover, #engine-view .button:hover, #engine-view .toggle-button:hover,
+#engine-controls .toggle-button:hover { -fx-background-color: #d3d1c7; }
+#master-scope .toggle-button:focused, #engine-view .button:focused, #engine-view .toggle-button:focused,
+#engine-controls .button:focused, #engine-controls .toggle-button:focused {
+    -fx-border-color: #b94a20;
+    -fx-border-insets: -2;
+    -fx-border-radius: 7;
+}
+#master-scope #scope-freeze:selected {
+    -fx-background-color: #fac59e;
+    -fx-text-fill: #803010;
+}
+#master-scope .toggle-button:selected, #engine-controls .toggle-button:selected, #engine-view #engine-java:selected {
+    -fx-background-color: #226956;
+    -fx-text-fill: white;
+}
+#engine-view .engine-mute {
+    -fx-background-color: #37534a;
+    -fx-text-fill: #e3f2eb;
+}
+#engine-view .engine-mute:hover { -fx-background-color: #46675c; }
+#engine-view .engine-mute:selected { -fx-background-color: #803f23; -fx-text-fill: #ffe2cc; }
+#engine-view .engine-mute:focused { -fx-border-color: #ffab80; }
+#engine-view #engine-pcm, #engine-view #engine-filter {
+    -fx-background-color: transparent;
+    -fx-border-color: #497967;
+    -fx-border-radius: 9;
+}
+#engine-view #engine-pcm { -fx-border-color: transparent; }
+#engine-view #engine-pcm:hover, #engine-view #engine-pcm:focused,
+#engine-view #engine-filter:hover, #engine-view #engine-filter:focused,
+#engine-view #engine-filter:selected { -fx-border-color: #ffab80; }
+#engine-controls #engine-stall { -fx-background-color: #ffddc3; -fx-text-fill: #84360c; -fx-font-weight: bold; }
+#engine-controls #engine-stall:hover { -fx-background-color: #ffc696; }
+#engine-controls .label, #engine-view .label { -fx-text-fill: #595a51; -fx-font-size: 12px; }

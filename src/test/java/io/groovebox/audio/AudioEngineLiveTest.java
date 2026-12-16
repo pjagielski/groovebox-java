@@ -8,6 +8,7 @@ import io.groovebox.model.MelodyTrack;
 import io.groovebox.model.Note;
 import io.groovebox.model.Song;
 import io.groovebox.model.Step;
+import io.groovebox.model.Track;
 import io.groovebox.model.Voice;
 import io.groovebox.synth.LivePitchSynth;
 import io.groovebox.synth.PitchSynth;
@@ -414,7 +415,7 @@ class AudioEngineLiveTest {
     }
 
     @Test
-    void audioStutterLoopsTheRecentStereoMixAndReleasesToTheCurrentMix() {
+    void audioStutterLoopsTheRecentStereoMixAndReturnsOnTheBeatInsideABlock() {
         float[] left = new float[2_000];
         float[] right = new float[left.length];
         for (int frame = 0; frame < left.length; frame++) {
@@ -430,7 +431,8 @@ class AudioEngineLiveTest {
             renderer.performance().dirty(1);
             float[] actual = new float[BLOCK * 2];
             float[] dry = new float[BLOCK * 2];
-            for (int block = 0; block < 3; block++) {
+            int start = 2 * BLOCK;
+            for (int block = 0; block < 2; block++) {
                 renderer.renderNext(actual);
                 reference.renderNext(dry);
             }
@@ -438,11 +440,19 @@ class AudioEngineLiveTest {
 
             mixState.set(jam(song));
             renderer.performance().releaseAll();
-            renderer.stutter(millis);
+            renderer.stutterBeats(millis / 500.0);
+            renderer.stutter(0);
             for (int block = 0; block < 3; block++) {
                 renderer.renderNext(actual);
                 reference.renderNext(dry);
                 for (int frame = 0; frame < BLOCK; frame++) {
+                    int position = start + block * BLOCK + frame;
+                    if (position >= 500) {
+                        assertEquals(dry[2 * frame], actual[2 * frame], 1e-6f, "dry mix from the beat");
+                        assertEquals(dry[2 * frame + 1], actual[2 * frame + 1], 1e-6f, "dry right channel");
+                        continue;
+                    }
+                    if (position >= 498) continue; // fade out into the beat
                     int withinSlice = (block * BLOCK + frame) % millis;
                     if (block == 0) continue; // give the master gain and drive time to return to dry
                     if (withinSlice == 0 && frame > 0) {
@@ -453,13 +463,36 @@ class AudioEngineLiveTest {
                     assertEquals(captured[2 * withinSlice + 1], actual[2 * frame + 1], 1e-6f, "right at " + millis + " ms");
                 }
             }
-
-            renderer.stutter(0);
-            renderer.renderNext(actual);
-            reference.renderNext(dry);
-            assertArrayEquals(Arrays.copyOfRange(dry, 6, dry.length),
-                    Arrays.copyOfRange(actual, 6, actual.length));
         }
+    }
+
+    @Test
+    void aHeldMillisecondStutterFollowsLiveTempoChanges() {
+        float[] ramp = new float[2_000];
+        for (int frame = 0; frame < ramp.length; frame++) {
+            ramp[frame] = frame / 2_000f;
+        }
+        var tracks = List.<Track>of(new LoopTrack(Sample.stereo(ramp, ramp), 1, 1.0f));
+        var mixState = new AtomicReference<>(jam(new Song(120, 4, tracks)));
+        var renderer = engine().liveRenderer(mixState::get, false);
+        float[] before = render(renderer, 1);
+
+        renderer.stutter(80);
+        float[] held = render(renderer, 1);
+        int sliceStart = BLOCK - 80;
+        assertEquals(before[sliceStart + 4], held[4], 1e-6f, "capture the last 80 ms");
+        assertEquals(held[4], held[84], 1e-6f, "repeat after 80 ms at the starting tempo");
+
+        mixState.set(jam(new Song(240, 4, tracks)));
+        float[] faster = render(renderer, 1);
+        assertEquals(before[sliceStart + 48], faster[0], 1e-6f, "preserve the read position");
+        assertEquals(before[sliceStart + 50], faster[1], 1e-6f, "double the playback rate");
+        assertEquals(faster[4], faster[44], 1e-6f, "repeat after 40 ms at double the tempo");
+
+        mixState.set(jam(new Song(120, 4, tracks)));
+        float[] slower = render(renderer, 1);
+        assertEquals(before[sliceStart + 65], slower[1], 1e-6f, "return to the original playback rate");
+        assertEquals(slower[4], slower[84], 1e-6f, "return to the original period");
     }
 
     @Test
