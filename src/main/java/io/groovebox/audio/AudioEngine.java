@@ -2,12 +2,14 @@ package io.groovebox.audio;
 
 import io.groovebox.model.Drum;
 import io.groovebox.model.Envelope;
+import io.groovebox.model.Glide;
 import io.groovebox.model.LoopTrack;
 import io.groovebox.model.MelodyTrack;
 import io.groovebox.model.MixGain;
 import io.groovebox.model.Step;
 import io.groovebox.model.Note;
 import io.groovebox.model.PatternCompiler;
+import io.groovebox.model.Slides;
 import io.groovebox.model.Song;
 import io.groovebox.model.Track;
 import io.groovebox.model.Voice;
@@ -60,9 +62,20 @@ public final class AudioEngine {
     // the line play() is writing to, so that heardNanos() can tell another thread how far it has got
     private volatile SourceDataLine playing;
     private volatile long heardFrames;
+    // where every block a live session sends to the device is also written; null for nowhere
+    private volatile WavTape tape;
 
     public AudioEngine(SampleBank samples) {
         this(samples, DEFAULT_SAMPLE_RATE, DEFAULT_BLOCK_SIZE, DEFAULT_MAX_VOICES);
+    }
+
+    /**
+     * Keeps what the live sessions play on {@code next} from the next block on, the jam and the
+     * sounds heard while it is stopped alike; null stops keeping it. The tape is the caller's to
+     * close.
+     */
+    public void recordTo(WavTape next) {
+        tape = next;
     }
 
     /** Publishes a complete drum kit; notes already sounding keep the samples they started with. */
@@ -126,7 +139,8 @@ public final class AudioEngine {
 
     public void play(List<Note> notes, double bpm, double patternLengthBeats, int loops, PitchSynth synth)
             throws LineUnavailableException {
-        var hits = notes.stream().map(note -> new RenderNote(note, note.velocity())).toList();
+        var hits = Slides.of(notes).stream()
+                .map(played -> new RenderNote(played.note(), played.note().velocity(), played.glide())).toList();
         play(session(hits, bpm, patternLengthBeats, loops, synth));
     }
 
@@ -215,8 +229,8 @@ public final class AudioEngine {
         List<RenderNote> notes = new ArrayList<>();
         for (int track = 0; track < parts.size(); track++) {
             float gain = song.tracks().get(track).gain();
-            for (Note note : parts.get(track)) {
-                notes.add(new RenderNote(note, note.velocity() * gain));
+            for (Slides.Played played : Slides.of(parts.get(track))) {
+                notes.add(new RenderNote(played.note(), played.note().velocity() * gain, played.glide()));
             }
         }
         notes.sort(Comparator.comparingDouble(hit -> hit.note().beat()));
@@ -234,7 +248,7 @@ public final class AudioEngine {
         return new RenderSession(notes, bpm, patternLengthBeats, loops, synth);
     }
 
-    private record RenderNote(Note note, float amplitude) {
+    private record RenderNote(Note note, float amplitude, Glide glide) {
     }
 
     private final class RenderSession {
@@ -258,7 +272,7 @@ public final class AudioEngine {
             this.patternLengthBeats = patternLengthBeats;
             this.loops = loops;
             this.barHits = notes.stream()
-                    .map(hit -> new BarHit(hit.note().beat(), sampleFor(hit.note()), hit.amplitude()))
+                    .map(hit -> new BarHit(hit.note().beat(), sampleFor(hit.note(), hit.glide()), hit.amplitude()))
                     .toArray(BarHit[]::new);
             totalFrames = transport.frameAtBeat(loops * patternLengthBeats);
             voices = new VoiceSlot[maxVoices];
@@ -267,13 +281,14 @@ public final class AudioEngine {
             }
         }
 
-        private Sample sampleFor(Note note) {
+        private Sample sampleFor(Note note, Glide glide) {
             return switch (note.voice()) {
                 case Drum drum -> drumSample(drum, note, transport, shapeCache);
                 case Voice.Pitch pitch -> {
                     int frameCount = (int) transport.frameAtBeat(note.durationBeats());
-                    yield synthCache.computeIfAbsent(new SynthKey(pitch.midiNote(), frameCount),
-                            key -> synth.render(key.midiNote(), key.frameCount(), sampleRate));
+                    Glide frames = glide.measured(transport::frameAtBeat);
+                    yield synthCache.computeIfAbsent(new SynthKey(pitch.midiNote(), frameCount, frames),
+                            key -> synth.render(key.midiNote(), key.frameCount(), sampleRate, key.glide()));
                 }
             };
         }
@@ -481,7 +496,7 @@ public final class AudioEngine {
         }
     }
 
-    private record LiveSynthKey(PitchSynth synth, int midiNote, int frameCount) {
+    private record LiveSynthKey(PitchSynth synth, int midiNote, int frameCount, Glide glide) {
     }
 
     /**
@@ -510,21 +525,22 @@ public final class AudioEngine {
      */
     private record LiveHit(double beat, Sample sample, LivePitchSynth synth, int midiNote, double heldBeats,
                            float gain, boolean kick, int track, Supplier<LoopVoice> loop, boolean passes,
-                           EffectSource channel) {
+                           EffectSource channel, Glide glide) {
 
         /** A rendered drum, mixed in dry or, with a {@code channel}, through that channel's effects. */
         static LiveHit sample(double beat, Sample sample, float gain, boolean kick, int track,
                               EffectSource channel) {
-            return new LiveHit(beat, sample, null, 0, 0, gain, kick, track, null, false, channel);
+            return new LiveHit(beat, sample, null, 0, 0, gain, kick, track, null, false, channel, Glide.NONE);
         }
 
-        static LiveHit note(double beat, LivePitchSynth synth, int midiNote, double heldBeats, float gain, int track) {
-            return new LiveHit(beat, null, synth, midiNote, heldBeats, gain, false, track, null, false, synth);
+        static LiveHit note(double beat, LivePitchSynth synth, int midiNote, double heldBeats, float gain, int track,
+                            Glide glide) {
+            return new LiveHit(beat, null, synth, midiNote, heldBeats, gain, false, track, null, false, synth, glide);
         }
 
         /** A loop starting its pass: the voice is made when it is due, so it reads the tempo as it then is. */
         static LiveHit pass(double beat, Supplier<LoopVoice> loop, int track, EffectSource channel) {
-            return new LiveHit(beat, null, null, 0, 0, 1.0f, false, track, loop, true, channel);
+            return new LiveHit(beat, null, null, 0, 0, 1.0f, false, track, loop, true, channel, Glide.NONE);
         }
 
         /**
@@ -532,18 +548,18 @@ public final class AudioEngine {
          * which is why it does not end the piece struck before it the way a whole pass does.
          */
         static LiveHit slice(double beat, Supplier<LoopVoice> loop, int track, EffectSource channel) {
-            return new LiveHit(beat, null, null, 0, 0, 1.0f, false, track, loop, false, channel);
+            return new LiveHit(beat, null, null, 0, 0, 1.0f, false, track, loop, false, channel, Glide.NONE);
         }
 
         /** Limits a copied synth note to the time remaining in the slice. */
         LiveHit repeatedAt(double at, double room) {
             return new LiveHit(at, sample, synth, midiNote, Math.min(heldBeats, room), gain, kick, track, loop,
-                    passes, channel);
+                    passes, channel, glide);
         }
     }
 
     /** A note of one loop and the track it comes from. */
-    private record TrackNote(Note note, int track) {
+    private record TrackNote(Note note, int track, Glide glide) {
     }
 
     /**
@@ -581,6 +597,11 @@ public final class AudioEngine {
     final class LiveRenderer {
         // how far back a beat repeat can reach for its slice: more than the longest slice
         private static final double BEAT_REPEAT_MEMORY_BEATS = 16;
+        /**
+         * How long the note slid from is held under the note slid to, for an external synth: a 64th,
+         * long enough that no synth reads the two as apart, short enough not to be heard as a chord.
+         */
+        private static final double LEGATO_BEATS = 1.0 / 16;
 
         private final Supplier<Jam> jams;
         private final PriorityBlockingQueue<ExternalNote> externalMelody;
@@ -811,7 +832,8 @@ public final class AudioEngine {
                 return;
             }
             if (asked.synth() instanceof LivePitchSynth live) {
-                slot.trigger(live.voice(asked.midiNote(), asked.frames(), sampleRate), position, asked.velocity());
+                slot.trigger(live.voice(asked.midiNote(), asked.frames(), sampleRate, Glide.NONE, asked.velocity()),
+                        position, asked.velocity());
                 slot.out = busFor(live).frames;
             } else {
                 slot.trigger(asked.synth().render(asked.midiNote(), asked.frames(), sampleRate), position,
@@ -866,7 +888,10 @@ public final class AudioEngine {
             if (hit.synth() != null) {
                 // the note's length at the tempo it starts in
                 int heldFrames = (int) tempo.frames(hit.heldBeats());
-                slot.trigger(hit.synth().voice(hit.midiNote(), heldFrames, sampleRate), frame, hit.gain());
+                Glide glide = hit.glide().measured(tempo::frames);
+                // the velocity both as the level and to the synth, whose sound may change with it
+                slot.trigger(hit.synth().voice(hit.midiNote(), heldFrames, sampleRate, glide, hit.gain()), frame,
+                        hit.gain());
                 SynthBus bus = busFor(hit.synth());
                 slot.out = bus.frames;
                 strike(bus, frame);
@@ -1201,8 +1226,9 @@ public final class AudioEngine {
             List<List<Note>> byTrack = PatternCompiler.compileByTrack(song);
             List<TrackNote> loop = new ArrayList<>();
             for (int track = 0; track < byTrack.size(); track++) {
-                for (Note note : byTrack.get(track)) {
-                    loop.add(new TrackNote(note, track));
+                // a run of slides is one note that glides, so it is queued as one
+                for (Slides.Played played : Slides.of(byTrack.get(track))) {
+                    loop.add(new TrackNote(played.note(), track, played.glide()));
                 }
             }
             // in order of their beats across the tracks, which is the order the hits are played in
@@ -1235,7 +1261,20 @@ public final class AudioEngine {
                     // velocity 0 on a note-on would be read as a note-off by the receiving synth
                     int velocity = Math.max(1, Math.round(note.velocity() * 127.0f));
                     externalMelody.add(new ExternalNote(beat, true, pitch.midiNote(), velocity, beat, track, channel));
-                    externalMelody.add(new ExternalNote(beat + note.durationBeats(), false, pitch.midiNote(), 0, beat,
+                    // a slide goes out as notes that overlap, which is how a mono synth is told to
+                    // glide: the next note is pressed before the last is let go. A slide onto the
+                    // same pitch is a tie, and only holds the key down
+                    int held = pitch.midiNote();
+                    for (Glide.Step step : trackNote.glide().steps()) {
+                        if (step.midiNote() == held) {
+                            continue;
+                        }
+                        double at = beat + step.at();
+                        externalMelody.add(new ExternalNote(at, true, step.midiNote(), velocity, beat, track, channel));
+                        externalMelody.add(new ExternalNote(at + LEGATO_BEATS, false, held, 0, beat, track, channel));
+                        held = step.midiNote();
+                    }
+                    externalMelody.add(new ExternalNote(beat + note.durationBeats(), false, held, 0, beat,
                             track, channel));
                 } else if (jam.synthFor(track) instanceof LivePitchSynth live
                         && note.voice() instanceof Voice.Pitch pitch) {
@@ -1244,7 +1283,7 @@ public final class AudioEngine {
                     // a voice of its own, reading the synth's parameters as it plays, so a knob
                     // moved now is heard in this note rather than in the loop after it
                     queued.add(LiveHit.note(beat, live, pitch.midiNote(), note.durationBeats(), note.velocity(),
-                            track));
+                            track, trackNote.glide()));
                 } else {
                     // a drum row with effects of its own is heard through them, as a loop is
                     EffectSource effects = song.tracks().get(track) instanceof MelodyTrack drums
@@ -1252,8 +1291,9 @@ public final class AudioEngine {
                     if (effects != null) {
                         busFor(effects);
                     }
-                    queued.add(LiveHit.sample(beat, sampleFor(note, transport, jam.synthFor(track)), note.velocity(),
-                            note.voice() == Drum.KICK, track, effects));
+                    queued.add(LiveHit.sample(beat, sampleFor(note, trackNote.glide(), transport, jam.synthFor(track)),
+                            note.velocity(),
+                            note.voice() == Drum.KICK || note.voice() == Drum.FAT_KICK, track, effects));
                 }
             }
             // a stable sort, so notes on the same beat keep the order their tracks put them in
@@ -1350,13 +1390,14 @@ public final class AudioEngine {
             return Math.max(1, sampleRate / 200);
         }
 
-        private Sample sampleFor(Note note, Transport transport, PitchSynth synth) {
+        private Sample sampleFor(Note note, Glide glide, Transport transport, PitchSynth synth) {
             return switch (note.voice()) {
                 case Drum drum -> drumSample(drum, note, transport, shapeCache);
                 case Voice.Pitch pitch -> {
                     int frameCount = (int) transport.frameAtBeat(note.durationBeats());
-                    yield synthCache.computeIfAbsent(new LiveSynthKey(synth, pitch.midiNote(), frameCount),
-                            key -> synth.render(key.midiNote(), key.frameCount(), sampleRate));
+                    Glide frames = glide.measured(transport::frameAtBeat);
+                    yield synthCache.computeIfAbsent(new LiveSynthKey(synth, pitch.midiNote(), frameCount, frames),
+                            key -> synth.render(key.midiNote(), key.frameCount(), sampleRate, key.glide()));
                 }
             };
         }
@@ -1544,6 +1585,12 @@ public final class AudioEngine {
                     renderNanos = System.nanoTime() - start;
                     AudioScope display = scope;
                     if (display != null) display.accept(mix);
+                    // before the device, which blocks until it has room: the tape keeps time by
+                    // when a block was made
+                    WavTape recording = tape;
+                    if (recording != null) {
+                        recording.write(pcm, bytes);
+                    }
                     writeFully(line, pcm, bytes);
                     // This block belongs to the queue only once the line has accepted it.
                     EngineMonitor observing = monitor;
@@ -1639,7 +1686,7 @@ public final class AudioEngine {
     private record BarHit(double beat, Sample sample, float velocity) {
     }
 
-    private record SynthKey(int midiNote, int frameCount) {
+    private record SynthKey(int midiNote, int frameCount, Glide glide) {
     }
 
     private record ShapeKey(Sample sample, Envelope envelope, int heldFrames) {

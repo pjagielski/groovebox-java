@@ -12,6 +12,7 @@ final class DrumSamples {
     static Sample create(Drum drum, int sampleRate) {
         return switch (drum) {
             case KICK -> kick(sampleRate);
+            case FAT_KICK -> kick(sampleRate).tuned(-5);
             case SNARE -> snare(sampleRate);
             case CLOSED_HAT -> hat(sampleRate, 0.055, 90, 43);
             case OPEN_HAT -> hat(sampleRate, 0.30, 13, 44);

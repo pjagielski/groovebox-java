@@ -9,6 +9,10 @@ using only core Java APIs for audio: PCM buffers and Java Sound's `SourceDataLin
 
 🚧 Work in progress.
 
+[![The box playing its demos: a filter sweep, the mixer, the master effects and the echo knobs](docs/demo.gif)](docs/demo.mp4)
+
+▶️ The clip above is silent. [The same clip with sound](docs/demo.mp4) is 45 seconds long.
+
 ![The box with a drum loop cut into sixteen slices, one to a pad](docs/loop.png)
 
 Sequence drums, play synths, import MIDI and slice audio loops. Mix tracks with effects, mute and
@@ -38,7 +42,7 @@ Needs JDK 25 (Gradle fetches one if it is missing).
 🎬 Click **[Showcase](docs/user-guide.md#showcase)** for a 44-second live tour with sound.
 Choose **Take over** to play along or **Back** to return to your session.
 
-To start on your own, choose **File → Load demo** and press **Space**.
+To start on your own, choose a session under **File → Load demo** and press **Space**.
 Press **Space** again to stop.
 
 📖 See the [user guide](docs/user-guide.md) for controls, MIDI and audio imports, session files,

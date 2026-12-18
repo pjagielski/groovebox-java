@@ -2,6 +2,7 @@ package io.groovebox.app;
 
 import io.groovebox.audio.PerformanceFx;
 import io.groovebox.audio.SampleBank;
+import io.groovebox.session.DaFunkJam;
 import io.groovebox.session.DemoJam;
 import io.groovebox.session.Session;
 import javafx.application.Application;
@@ -20,6 +21,7 @@ import javafx.scene.input.PickResult;
 import javafx.scene.layout.VBox;
 import javafx.stage.Stage;
 
+import java.nio.file.Files;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -73,15 +75,77 @@ public final class StripGestureCheck extends Application {
                 checkRepeatButtons(beatRepeat, stutter, beatRepeats, stutters);
                 checkEngine(stage, pad);
                 checkScopeShortcut(stage);
+                checkFunk(stage);
                 if (!failures.isEmpty()) throw new AssertionError("Slider drag failed", failures.getFirst());
-                System.out.println("PASS: slider gestures, XY pad, both repeats, engine controls and PCM 16 to Scope");
+                System.out.println("PASS: slider gestures, XY pad, both repeats, engine controls, PCM 16 to Scope and synth A/B");
                 Platform.exit();
             } catch (Throwable error) { error.printStackTrace(); System.exit(1); }
         });
     }
 
+    private static void checkFunk(Stage stage) throws Exception {
+        var session = new Session();
+        DaFunkJam.startIn(session);
+        var box = new Box(SampleBank.from(Map.of()), null, null, () -> {});
+        var file = Files.createTempFile("funk-test", ".yml");
+        try {
+            session.save(file);
+            box.open(file);
+            box.show(stage);
+            var root = stage.getScene().getRoot();
+            var a = (ToggleButton) root.lookup("#synth-a");
+            var b = (ToggleButton) root.lookup("#synth-b");
+            var filter = (ToggleButton) root.lookup("#synth-page-filter");
+            var env = (ToggleButton) root.lookup("#synth-page-env");
+            var pages = Map.of(
+                    "osc", upper("Wave", "Voices", "Detune", "Sub", "Motion", "Osc 2", "Level", "Vibrato", "Rate", "Glide"),
+                    "filter", upper("Cutoff", "Res", "Env", "Accent", "Type", "Key", "Gate", "Drive", "Shape", "Pos"),
+                    "env", upper("Attack", "Decay", "Sustain", "Release", "End", "F.atk", "F.dec", "F.sus", "F.rel", "Curve"),
+                    "fx", upper("Delay", "Verb", "Crush", "Duck", "Tone", "Time", "Feedback", "Size", "Damp", "Mode"));
+            var shift = root.lookupAll(".button").stream()
+                    .filter(node -> node instanceof Button button && "shift".equals(button.getText()))
+                    .findFirst().orElseThrow();
+            if (!a.isSelected() || b.isSelected() || !a.getParent().isVisible()) throw new AssertionError("Missing A/B");
+            if (!filter.isSelected()) throw new AssertionError("Not on the filter page");
+            for (var page : List.of("osc", "filter", "env", "fx")) {
+                ((ToggleButton) root.lookup("#synth-page-" + page)).fire();
+                if (!knobNames(root).equals(pages.get(page)))
+                    throw new AssertionError(page + " page holds " + knobNames(root));
+                if (shift.isVisible()) throw new AssertionError("Shift shown on " + page + " with nothing under it");
+            }
+            env.fire();
+            env.fire();
+            if (!env.isSelected()) throw new AssertionError("A second click let go of the page");
+            b.fire();
+            if (a.isSelected() || !b.isSelected() || !env.isSelected() || filter.isSelected())
+                throw new AssertionError("Lost B or the page");
+            ((ToggleButton) root.lookup("#view-engine")).fire();
+            if (a.getParent().isManaged()) throw new AssertionError("Synth controls in Engine");
+            ((ToggleButton) root.lookup("#view-instrument")).fire();
+            a.fire();
+            if (!a.isSelected() || b.isSelected() || !env.isSelected()) throw new AssertionError("Lost A or the page");
+        } finally {
+            box.close();
+            Files.deleteIfExists(file);
+        }
+    }
+
+    /** The names over the eight knobs, as the box writes them. */
+    private static List<String> knobNames(javafx.scene.Parent root) {
+        var names = new ArrayList<String>();
+        for (Node cell : ((javafx.scene.Parent) root.lookup("#knobs")).getChildrenUnmodifiable()) {
+            Node dial = ((VBox) cell).getChildren().getFirst();
+            if (dial.isVisible()) names.add(((javafx.scene.control.Label) dial.lookup(".label")).getText());
+        }
+        return names;
+    }
+
+    private static List<String> upper(String... names) {
+        return java.util.Arrays.stream(names).map(String::toUpperCase).toList();
+    }
+
     private static void checkScopeShortcut(Stage stage) throws Exception {
-        var box = new Box(SampleBank.from(Map.of()), null, () -> {});
+        var box = new Box(SampleBank.from(Map.of()), null, null, () -> {});
         try {
             box.open(null);
             box.show(stage);

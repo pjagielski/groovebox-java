@@ -3,6 +3,7 @@ package io.groovebox.app;
 import javafx.animation.AnimationTimer;
 import javafx.application.Application;
 import javafx.application.Platform;
+import javafx.geometry.HPos;
 import javafx.geometry.Insets;
 import javafx.geometry.Pos;
 import javafx.scene.Cursor;
@@ -27,6 +28,7 @@ import javafx.scene.input.KeyEvent;
 import javafx.scene.input.KeyCombination;
 import javafx.scene.input.MouseEvent;
 import javafx.scene.input.ScrollEvent;
+import javafx.scene.layout.ColumnConstraints;
 import javafx.scene.layout.GridPane;
 import javafx.scene.layout.HBox;
 import javafx.scene.layout.Priority;
@@ -44,10 +46,14 @@ import io.groovebox.audio.MixLevels;
 import io.groovebox.audio.Sample;
 import io.groovebox.audio.SampleBank;
 import io.groovebox.audio.ScatterTiming;
+import io.groovebox.audio.WavTape;
 import io.groovebox.model.Note;
 import io.groovebox.session.GridRow;
 import io.groovebox.session.Instrument;
+import io.groovebox.session.DancehallJam;
+import io.groovebox.session.DaFunkJam;
 import io.groovebox.session.DemoJam;
+import io.groovebox.session.HipHopJam;
 import io.groovebox.session.Playback;
 import io.groovebox.session.Session;
 import io.groovebox.session.MidiWindow;
@@ -60,12 +66,14 @@ import io.groovebox.controls.StudioPanels;
 import io.groovebox.synth.ChannelFilter;
 import io.groovebox.synth.EffectParams;
 import io.groovebox.synth.LiveEffects;
+import io.groovebox.synth.SynthRouting;
 import io.groovebox.synth.SynthParams;
 import io.groovebox.synth.SynthSetting;
 import io.groovebox.synth.Waveform;
 
 import javax.sound.sampled.LineUnavailableException;
 import java.io.File;
+import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
@@ -96,11 +104,14 @@ import java.util.function.UnaryOperator;
  * Space plays and stops.
  *
  * <p>Starts from {@code --config <file>} when given one - its melody, its tempo and its drums -
- * and otherwise with an empty workspace. {@link DemoJam} can be loaded from the title bar.
+ * and otherwise with an empty workspace. With {@code --record <file.wav>} everything it plays is
+ * also kept on a {@link WavTape}. {@link DemoJam}, {@link HipHopJam} and
+ * {@link DancehallJam} can be loaded from the title bar.
  */
 public final class Groovebox extends Application {
     private Stage stage;
     private SampleBank kit;
+    private WavTape tape;
     private Box workspace;
     private Box demo;
 
@@ -108,7 +119,9 @@ public final class Groovebox extends Application {
     public void start(Stage stage) throws Exception {
         this.stage = stage;
         kit = SampleBank.load(Path.of("samples"), AudioEngine.DEFAULT_SAMPLE_RATE);
-        workspace = new Box(kit, argument("--loops"), this::startShowcase);
+        Path recording = argument("--record");
+        if (recording != null) tape = WavTape.open(recording, AudioEngine.DEFAULT_SAMPLE_RATE, 2);
+        workspace = new Box(kit, tape, argument("--loops"), this::startShowcase);
         workspace.open(argument("--config"));
         stage.getIcons().setAll(StudioIcon.sizes());
         stage.setResizable(false);
@@ -121,7 +134,7 @@ public final class Groovebox extends Application {
     private void startShowcase() {
         workspace.suspend();
         try {
-            demo = new Box(kit, argument("--loops"), this::returnToWorkspace);
+            demo = new Box(kit, tape, argument("--loops"), this::returnToWorkspace);
             demo.showcase(stage, workspace.buffer());
         } catch (Exception failure) {
             returnToWorkspace();
@@ -136,9 +149,10 @@ public final class Groovebox extends Application {
     }
 
     @Override
-    public void stop() {
+    public void stop() throws IOException {
         if (demo != null) demo.close();
         if (workspace != null) workspace.close();
+        if (tape != null) tape.close();
     }
 
     private Path argument(String option) {
@@ -154,8 +168,12 @@ final class Box {
 
     // how long a melody pad sounds its note: a voice is made with its length, not let go of
     private static final double AUDITION_SECONDS = 0.4;
-    private static final double KNOBS_WIDTH = 290;
+    // wide enough that a knob's reading, such as 14.5 ct or 5.05 kHz, never meets its neighbour's
+    private static final double KNOBS_WIDTH = 370;
     private static final double GAP = 20;
+    // as tall as the knobs stand at their tallest, a melody's tabs over its two rows, so that the
+    // pads below stay put whichever part is chosen
+    private static final double KNOBS_HEIGHT = 222;
     /** How wide the box is inside its edge: the screen and the knobs beside it. */
     private static final double INSIDE = Screen.WIDTH + GAP + KNOBS_WIDTH;
     private static final double PLAY_WIDTH = 64;
@@ -204,6 +222,7 @@ final class Box {
     private Path drumFolder;
     private Path projectFile;
     private final SampleBank defaultDrumKit;
+    private SampleBank chosenDrumKit;
     // each loop's waveform as the screen draws it, worked out once per recording
     private final Map<Sample, float[]> peaks = new IdentityHashMap<>();
 
@@ -213,6 +232,8 @@ final class Box {
     private final MenuButton addDrum = new MenuButton("+ drum");
     private final ScrollPane trackScroll = new ScrollPane(chips);
     private final GridPane knobs = new GridPane();
+    // a melody's pages, over the knobs they change
+    private final HBox pageTabs = new HBox(6);
     private final Button play = new Button();
     private final Menu audioBuffer = new Menu("Audio buffer");
     private final Label status = new Label("stopped");
@@ -235,14 +256,25 @@ final class Box {
     // cannot hold one button and turn a knob at the same time
     private final Button shift = new Button("shift");
     private boolean shifted;
+    private final HBox synthControls = new HBox(6);
+    /** A melody's knob pages, in the order the signal meets them. */
+    private enum SynthPage { OSC, FILTER, ENV, FX }
+    private SynthPage synthPage = SynthPage.FILTER;
+    private final Map<SynthPage, ToggleButton> synthPages = new EnumMap<>(SynthPage.class);
+    // whether the knobs shown have a second layer for shift to reach
+    private boolean layered = true;
+    private final ToggleButton nova = new ToggleButton("A · Novasaw");
+    private final ToggleButton wah = new ToggleButton("B · WahSynth");
     // what was last drawn, so a frame that changes nothing draws nothing
     private String shown = "";
 
-    Box(SampleBank kit, Path defaultLoops, Runnable switchBox) {
+    Box(SampleBank kit, WavTape tape, Path defaultLoops, Runnable switchBox) {
         this.switchBox = switchBox;
         this.defaultLoops = defaultLoops;
         defaultDrumKit = kit;
+        chosenDrumKit = kit;
         AudioEngine engine = new AudioEngine(defaultDrumKit);
+        if (tape != null) engine.recordTo(tape);
         playback = new Playback(engine, session::jam);
     }
 
@@ -251,7 +283,7 @@ final class Box {
             SampleBank kit = session.open(config);
             projectFile = config.toAbsolutePath().normalize();
             drumFolder = session.drumSamplesFolder();
-            if (kit != null) playback.useDrumKit(kit);
+            if (kit != null) playback.useDrumKit(chosenDrumKit = kit);
         } else {
             session.startEmpty();
         }
@@ -286,8 +318,9 @@ final class Box {
             } else {
                 takeOver();
                 if (event.getCode() != KeyCode.TAB || view != View.INSTRUMENT) return;
-                // Tab, since Shift on the keyboard already turns a knob in fine steps
-                toggleShift();
+                // Tab, since Shift on the keyboard already turns a knob in fine steps; on a page
+                // with nothing under shift it does nothing, rather than move the focus about
+                if (layered) toggleShift();
                 event.consume();
             }
         });
@@ -363,6 +396,8 @@ final class Box {
                 case PAD_IN -> introduce(Showcase.PAD);
                 case LEAD_IN -> introduce(Showcase.LEAD);
                 case SYNTH -> {
+                    // the page the cutoff is played from, whatever was left showing
+                    synthPage = SynthPage.FILTER;
                     select(new Part.Melody(Showcase.LEAD));
                     originalCutoff = cutoff.value();
                     showView(View.INSTRUMENT);
@@ -1012,6 +1047,7 @@ final class Box {
         for (Drum drum : Drum.values()) {
             MenuItem sound = new MenuItem(switch (drum) {
                 case KICK -> "Kick";
+                case FAT_KICK -> "Fat kick";
                 case SNARE -> "Snare";
                 case CLOSED_HAT -> "Closed hi-hat";
                 case OPEN_HAT -> "Open hi-hat";
@@ -1084,6 +1120,7 @@ final class Box {
                     menu.getItems().add(range);
                 }
                 Menu sounds = new Menu("Sound");
+                sounds.setDisable(melody.instrument() == null || !melody.instrument().playable());
                 ToggleGroup chosen = new ToggleGroup();
                 for (String name : Sounds.synthNames()) {
                     RadioMenuItem sound = new RadioMenuItem(name);
@@ -1116,13 +1153,14 @@ final class Box {
     }
 
     /**
-     * A part's two pages of knobs, eight to a page, null where a page has nothing. The sound page
+     * A part's two pages of knobs, two rows to a page, null where a knob has nothing, and a shape
+     * page of null where shift has nothing to reach. The sound page
      * is laid out alike for every part - what makes the sound, the filter's cutoff, resonance and
      * envelope, then drive, delay, reverb and crush - so a hand learns one box rather than three;
      * the shape page is what is set once rather than played: the part's own four on top, the
      * echo's time and feedback, the room's size and the duck under the kick below. A melody is
-     * the exception: its oscillators and envelope are played, so they take the first page's
-     * bottom row, and its drive and sends go up a row on the shape page.
+     * the exception: it has more to it than two pages hold, so it has a page of ten for each part
+     * of the sound instead, chosen over the knobs; see {@link #melodyPages}.
      */
     private record Pages(List<Slot> sound, List<Slot> shape) {
     }
@@ -1133,18 +1171,35 @@ final class Box {
      */
     private void showKnobs() {
         knobs.getChildren().clear();
+        showSynthControls();
         Pages pages = switch (selected) {
             case Part.DrumRow(int row) -> drumPages(row);
             case Part.Loop(int track) -> loopPages(track);
             case Part.Melody(int track) -> melodyPages(track);
         };
+        layered = pages == null || pages.shape() != null;
+        showShiftButton();
         if (pages == null) {
             // a synth from outside the ported patches has no knobs to turn: it plays as it is
             return;
         }
-        for (int index = 0; index < 8; index++) {
-            Slot active = (shifted ? pages.shape() : pages.sound()).get(index);
-            Slot other = (shifted ? pages.sound() : pages.shape()).get(index);
+        boolean up = shifted && layered;
+        int count = pages.sound().size(), columns = count / 2;
+        if (knobs.getColumnConstraints().size() != columns) {
+            // even columns, so a knob stays in its place whatever its reading says
+            knobs.getColumnConstraints().clear();
+            for (int column = 0; column < columns; column++) {
+                ColumnConstraints even = new ColumnConstraints();
+                even.setPercentWidth(100.0 / columns);
+                even.setHalignment(HPos.CENTER);
+                knobs.getColumnConstraints().add(even);
+            }
+        }
+        for (int index = 0; index < count; index++) {
+            Slot active = (up ? pages.shape() : pages.sound()).get(index);
+            Slot other = !layered ? null : (up ? pages.sound() : pages.shape()).get(index);
+            // a knob on both layers, as the filter's top row: nothing else for shift to show
+            if (other == active) other = null;
             Node dial;
             if (active != null) {
                 dial = active.knob().get().node();
@@ -1155,11 +1210,62 @@ final class Box {
             }
             Label printed = new Label(other == null ? " " : other.name());
             printed.setStyle("-fx-font-size: 11px; -fx-text-fill: "
-                    + (shifted ? Look.web(Look.QUIET_INK) : Look.PLAY) + ";");
+                    + (up ? Look.web(Look.QUIET_INK) : Look.PLAY) + ";");
+            // with nothing under shift the line for its name is left out, to make room for the pages
+            printed.setVisible(layered);
+            printed.setManaged(layered);
             VBox cell = new VBox(0, dial, printed);
             cell.setAlignment(Pos.TOP_CENTER);
-            knobs.add(cell, index % 4, index / 4);
+            knobs.add(cell, index % columns, index / columns);
         }
+    }
+
+    private Instrument selectedSynth() {
+        return selected instanceof Part.Melody(int track)
+                && session.tracks().get(track) instanceof StudioTrack.Melody melody ? melody.instrument() : null;
+    }
+
+    private void showSynthControls() {
+        Instrument instrument = selectedSynth();
+        boolean visible = view == View.INSTRUMENT && !touring() && instrument != null && instrument.playable();
+        synthControls.setVisible(visible);
+        synthControls.setManaged(visible);
+        pageTabs.setVisible(visible);
+        pageTabs.setManaged(visible);
+        if (!visible) return;
+        boolean compare = "funk".equalsIgnoreCase(instrument.patch());
+        boolean reference = instrument.auditioningWah();
+        nova.setSelected(!reference);
+        wah.setSelected(reference);
+        for (ToggleButton button : List.of(nova, wah)) {
+            button.setVisible(compare);
+            button.setManaged(compare);
+            styleViewTab(button);
+        }
+        synthPages.forEach((page, button) -> {
+            button.setSelected(page == synthPage);
+            stylePageTab(button);
+        });
+    }
+
+    /** A synth page's tab, drawn as shift is: lit while its knobs are the ones shown. */
+    private static void stylePageTab(ToggleButton tab) {
+        tab.setFocusTraversable(false);
+        tab.setStyle("-fx-background-color: " + (tab.isSelected() ? Look.PLAY : Look.CHIP_OFF) + "; -fx-text-fill: "
+                + (tab.isSelected() ? "white" : Look.CHIP_OFF_TEXT) + "; -fx-background-radius: 8;"
+                + " -fx-padding: 3 12 3 12; -fx-font-size: 12px; -fx-cursor: hand;");
+    }
+
+    /** The shift button, there only where the knobs shown have something under it. */
+    private void showShiftButton() {
+        boolean there = view == View.INSTRUMENT && layered;
+        shift.setVisible(there);
+        shift.setManaged(there);
+    }
+
+    private void audition(boolean reference) {
+        selectedSynth().auditionWah(reference);
+        showSynthControls();
     }
 
     /** Shift lit or let go: the knobs' other page. */
@@ -1229,6 +1335,11 @@ final class Box {
         return new Pages(sound, shape);
     }
 
+    /**
+     * A melody's knobs, ten to a page and a page for each part of the sound, in the order the signal
+     * meets them: what makes the sound, the filter and the drive around it, the two envelopes one
+     * over the other, and the effects. All of them are in sight, so a melody has no shift.
+     */
     private Pages melodyPages(int track) {
         StudioTrack.Melody melody = (StudioTrack.Melody) session.tracks().get(track);
         Instrument instrument = melody.instrument();
@@ -1236,37 +1347,104 @@ final class Box {
             return null;
         }
         SynthParams params = instrument.setting().params();
+        SynthRouting path = params.routing();
+        Consumer<UnaryOperator<SynthRouting>> route = change ->
+                synth(instrument, p -> p.withRouting(change.apply(p.routing())));
         Supplier<EffectParams> effects = () -> instrument.setting().effects();
         Consumer<UnaryOperator<EffectParams>> change = turned -> sends(instrument, turned);
         List<String> waves = Arrays.stream(Waveform.values()).map(Waveform::toString).toList();
-        List<Slot> sound = new ArrayList<>();
-        sound.add(new Slot("wave", () -> knob(StudioPanels.boxStepKnob("Wave", waves, params.waveform().ordinal()),
-                value -> synth(instrument, p -> p.withWaveform(Waveform.values()[(int) Math.round(value)])))));
-        sound.add(new Slot("cutoff", () -> {
+
+        Slot wave = new Slot("wave", () -> knob(StudioPanels.boxStepKnob("Wave", waves, params.waveform().ordinal()),
+                value -> synth(instrument, p -> p.withWaveform(Waveform.values()[(int) Math.round(value)]))));
+        Slot cutoffKnob = new Slot("cutoff", () -> {
             cutoff = StudioPanels.boxExponentialKnob("Cutoff", 40, 12000, "Hz", 0, params.cutoffHz());
             return knob(cutoff, value -> synth(instrument, p -> p.withCutoff((float) value)));
-        }));
-        sound.add(new Slot("res", () -> knob(StudioPanels.boxKnob("Res", 0, 0.95, "", 2, params.resonance()),
-                value -> synth(instrument, p -> p.withResonance((float) value)))));
-        sound.add(new Slot("env", () -> knob(StudioPanels.boxBipolarKnob("Env", -4000, 8000, "Hz", 0,
-                params.filterEnvAmountHz()), value -> synth(instrument, p -> p.withFilterEnvAmount((float) value)))));
-        // a synth is played by its oscillators and its level's envelope as much as by its filter,
-        // so all of them are on the first page and its effects go under shift
-        sound.add(new Slot("voices", () -> knob(StudioPanels.boxKnob("Voices", 1, 7, "", 0, params.unisonVoices()),
-                value -> synth(instrument, p -> p.withVoices((int) Math.round(value))))));
-        sound.add(new Slot("detune", () -> knob(StudioPanels.boxKnob("Detune", 0, 60, "ct", 1, params.detuneCents()),
-                value -> synth(instrument, p -> p.withDetune((float) value)))));
-        sound.add(new Slot("sustain", () -> knob(StudioPanels.boxKnob("Sustain", 0, 1, "", 2, params.sustainLevel()),
-                value -> synth(instrument, p -> p.withSustain((float) value)))));
-        sound.add(new Slot("release", () -> knob(StudioPanels.boxExponentialKnob("Release", 1, 4000, "ms", 0,
-                params.releaseSeconds() * 1000),
-                value -> synth(instrument, p -> p.withRelease((float) (value / 1000))))));
-        List<Slot> shape = new ArrayList<>();
-        shape.add(new Slot("drive", () -> knob(StudioPanels.boxKnob("Drive", 0, 2, "", 2, params.drive()),
-                value -> synth(instrument, p -> p.withDrive((float) value)))));
-        shape.addAll(sends(effects, change));
-        shape.addAll(details(effects, change));
-        return new Pages(sound, shape);
+        });
+        Slot res = new Slot("res", () -> knob(StudioPanels.boxKnob("Res", 0, 0.95, "", 2, params.resonance()),
+                value -> synth(instrument, p -> p.withResonance((float) value))));
+        Slot env = new Slot("env", () -> knob(StudioPanels.boxBipolarKnob("Env", -4000, 8000, "Hz", 0,
+                params.filterEnvAmountHz()), value -> synth(instrument, p -> p.withFilterEnvAmount((float) value))));
+        Slot accent = new Slot("accent", () -> knob(StudioPanels.boxKnob("Accent", 0, 1, "", 2, path.accent()),
+                value -> route.accept(r -> r.withAccent((float) value))));
+        Slot drive = new Slot("drive", () -> knob(StudioPanels.boxKnob("Drive", 0, 2, "", 2, params.drive()),
+                value -> synth(instrument, p -> p.withDrive((float) value))));
+
+        Slot voices = new Slot("voices", () -> knob(StudioPanels.boxKnob("Voices", 1, 7, "", 0, params.unisonVoices()),
+                value -> synth(instrument, p -> p.withVoices((int) Math.round(value)))));
+        Slot detune = new Slot("detune", () -> knob(StudioPanels.boxKnob("Detune", 0, 60, "ct", 1, params.detuneCents()),
+                value -> synth(instrument, p -> p.withDetune((float) value))));
+        Slot sub = new Slot("sub", () -> knob(StudioPanels.boxKnob("Sub", 0, 1, "", 2, params.subLevel()),
+                value -> synth(instrument, p -> p.withSub((float) value))));
+        Slot second = new Slot("osc 2", () -> knob(StudioPanels.boxBipolarKnob("Osc 2", -24, 24, "st", 0,
+                path.interval()), value -> route.accept(r -> r.withInterval((int) Math.round(value)))));
+        Slot level = new Slot("level", () -> knob(StudioPanels.boxKnob("Level", 0, 1, "", 2, path.level()),
+                value -> route.accept(r -> r.withLevel((float) value))));
+        Slot vibrato = new Slot("vibrato", () -> knob(StudioPanels.boxKnob("Vibrato", 0, 50, "ct", 1,
+                params.vibratoCents()), value -> synth(instrument, p -> p.withVibrato((float) value))));
+        Slot motion = new Slot("motion", () -> knob(StudioPanels.boxKnob("Motion", 0, 1, "", 2, params.motion()),
+                value -> synth(instrument, p -> p.withMotion((float) value))));
+
+        Slot type = choice("Type", params.filter(), f -> synth(instrument, p -> p.withFilter(f)));
+        Slot key = new Slot("key", () -> knob(StudioPanels.boxKnob("Key", 0, 60, "Hz", 1,
+                params.keyTrackHzPerSemitone()), value -> synth(instrument, p -> p.withKeyTrack((float) value))));
+        Slot gate = new Slot("gate", () -> knob(StudioPanels.boxKnob("Gate", 1, 100, "%", 0, path.filterGate() * 100),
+                value -> route.accept(r -> r.withGate((float) (value / 100)))));
+        Slot curve = choice("Curve", path.curve(), next -> route.accept(r -> r.withCurve(next)));
+        Slot filterAttack = seconds("F.atk", params.filterAttackSeconds(), instrument, (p, v) ->
+                p.withFilterEnvelope(v, p.filterDecaySeconds(), p.filterSustainLevel(), p.filterReleaseSeconds()));
+        Slot filterDecay = seconds("F.dec", params.filterDecaySeconds(), instrument, (p, v) ->
+                p.withFilterEnvelope(p.filterAttackSeconds(), v, p.filterSustainLevel(), p.filterReleaseSeconds()));
+        Slot filterSustain = new Slot("f.sus", () -> knob(StudioPanels.boxKnob("F.sus", 0, 1, "", 2,
+                params.filterSustainLevel()), value -> synth(instrument, p -> p.withFilterEnvelope(
+                p.filterAttackSeconds(), p.filterDecaySeconds(), (float) value, p.filterReleaseSeconds()))));
+        Slot filterRelease = seconds("F.rel", params.filterReleaseSeconds(), instrument, (p, v) ->
+                p.withFilterEnvelope(p.filterAttackSeconds(), p.filterDecaySeconds(), p.filterSustainLevel(), v));
+
+        Slot attack = seconds("Attack", params.attackSeconds(), instrument, (p, v) ->
+                p.withAmplitudeEnvelope(v, p.decaySeconds(), p.sustainLevel(), p.releaseSeconds()));
+        Slot decay = seconds("Decay", params.decaySeconds(), instrument, (p, v) ->
+                p.withAmplitudeEnvelope(p.attackSeconds(), v, p.sustainLevel(), p.releaseSeconds()));
+        Slot sustain = new Slot("sustain", () -> knob(StudioPanels.boxKnob("Sustain", 0, 1, "", 2,
+                params.sustainLevel()), value -> synth(instrument, p -> p.withSustain((float) value))));
+        Slot release = new Slot("release", () -> knob(StudioPanels.boxExponentialKnob("Release", 1, 4000, "ms", 0,
+                params.releaseSeconds() * 1000), value -> synth(instrument, p -> p.withRelease((float) (value / 1000)))));
+        Slot shape = choice("Shape", params.shape(), next -> synth(instrument, p -> p.withShape(next)));
+        Slot position = choice("Pos", path.drive(), next -> route.accept(r -> r.withDrive(next)));
+        Slot end = choice("End", path.release(), next -> route.accept(r -> r.withRelease(next)));
+
+        List<Slot> sends = sends(effects, change), details = details(effects, change);
+        Slot rate = new Slot("rate", () -> knob(StudioPanels.boxExponentialKnob("Rate", 0.1, 12, "Hz", 2,
+                Math.max(0.1, params.motionRateHz())), value -> synth(instrument, p -> p.withVibratoRate((float) value))));
+        Slot glide = new Slot("glide", () -> knob(StudioPanels.boxExponentialKnob("Glide", 10, 1000, "ms", 0,
+                path.glideSeconds() * 1000), value -> route.accept(r -> r.withGlide((float) (value / 1000)))));
+        Slot damp = new Slot("damp", () -> knob(StudioPanels.boxKnob("Damp", 0, 1, "", 2,
+                effects.get().reverbDamping()), value -> change.accept(e -> e.withReverbDamping((float) value))));
+        Slot mode = choice("Mode", effects.get().delayMode(), next -> change.accept(e -> e.withDelayMode(next)));
+        Slot tone = new Slot("tone", () -> knob(StudioPanels.boxKnob("Tone", 0, 1, "", 2, effects.get().delayTone()),
+                value -> change.accept(e -> e.withDelayTone((float) value))));
+
+        return new Pages(switch (synthPage) {
+            case OSC -> List.of(wave, voices, detune, sub, motion, second, level, vibrato, rate, glide);
+            case FILTER -> List.of(cutoffKnob, res, env, accent, type, key, gate, drive, shape, position);
+            case ENV -> List.of(attack, decay, sustain, release, end,
+                    filterAttack, filterDecay, filterSustain, filterRelease, curve);
+            case FX -> List.of(sends.get(0), sends.get(1), sends.get(2), details.get(3), tone,
+                    details.get(0), details.get(1), details.get(2), damp, mode);
+        }, null);
+    }
+
+    private static <E extends Enum<E>> Slot choice(String name, E value, Consumer<E> turn) {
+        E[] options = value.getDeclaringClass().getEnumConstants();
+        List<String> labels = Arrays.stream(options).map(Object::toString).toList();
+        return new Slot(name.toLowerCase(Locale.ROOT), () -> knob(StudioPanels.boxStepKnob(name, labels, value.ordinal()),
+                v -> turn.accept(options[(int) Math.round(v)])));
+    }
+
+    private static Slot seconds(String name, float seconds, Instrument instrument,
+                                java.util.function.BiFunction<SynthParams, Float, SynthParams> turn) {
+        return new Slot(name.toLowerCase(Locale.ROOT), () -> knob(
+                StudioPanels.boxExponentialKnob(name, 1, 4000, "ms", 0, seconds * 1000),
+                v -> synth(instrument, p -> turn.apply(p, (float) (v / 1000)))));
     }
 
     /** A channel's filter, as a drum row and a loop share it: all the way open is no filter at all. */
@@ -1363,6 +1541,7 @@ final class Box {
         if (chosen == null) return;
         try {
             SampleBank kit = playback.loadDrumKit(chosen.toPath());
+            chosenDrumKit = kit;
             drumFolder = chosen.toPath();
             session.setDrumSamplesFolder(drumFolder);
             StringBuilder summary = new StringBuilder();
@@ -1407,8 +1586,24 @@ final class Box {
         audio.setOnAction(event -> chooseLoop(bar));
         MenuItem drums = new MenuItem("Load drum samples folder...");
         drums.setOnAction(event -> chooseDrumKit(bar));
-        MenuItem demo = new MenuItem("Load demo");
-        demo.setOnAction(event -> replaceJam(() -> DemoJam.startIn(session)));
+        Menu demo = new Menu("Load demo");
+        MenuItem disco = new MenuItem("Disco in A minor");
+        disco.setOnAction(event -> replaceJam(() -> DemoJam.startIn(session)));
+        MenuItem hipHop = new MenuItem("Hip-hop in C minor");
+        hipHop.setOnAction(event -> replaceJam(() -> HipHopJam.startIn(session)));
+        MenuItem dancehall = new MenuItem("Dancehall in G minor");
+        dancehall.setOnAction(event -> replaceJam(() -> DancehallJam.startIn(session)));
+        MenuItem funk = new MenuItem("Da Funk in G minor");
+        funk.setOnAction(event -> {
+            Path folder = Path.of("samples", "da-funk").toAbsolutePath();
+            try {
+                SampleBank kit = Files.isDirectory(folder) ? SampleBank.loadKit(folder, AudioEngine.DEFAULT_SAMPLE_RATE) : null;
+                replaceJam(() -> DaFunkJam.startIn(session), kit, folder);
+            } catch (Exception failure) {
+                showError(failure);
+            }
+        });
+        demo.getItems().addAll(disco, hipHop, dancehall, funk);
         MenuItem exit = new MenuItem("Exit");
         exit.setOnAction(event -> Platform.exit());
         file.getItems().addAll(fresh, open, save, saveAs, new SeparatorMenuItem(), midi, audio, drums,
@@ -1445,9 +1640,15 @@ final class Box {
 
     /** A different jam starts stopped, with the first drum row visible and its tempo on the strip. */
     private void replaceJam(Runnable load) {
+        replaceJam(load, null, null);
+    }
+
+    private void replaceJam(Runnable load, SampleBank demoKit, Path demoFolder) {
         releaseEffects();
         playback.stop();
         load.run();
+        session.setDrumSamplesFolder(demoKit == null ? drumFolder : demoFolder);
+        playback.useDrumKit(demoKit == null ? chosenDrumKit : demoKit);
         projectFile = null;
         ((Stage)trackScroll.getScene().getWindow()).setTitle("Groovebox");
         refreshJamView();
@@ -1511,7 +1712,8 @@ final class Box {
         releaseEffects();
         playback.stop();
         drumFolder = session.drumSamplesFolder();
-        playback.useDrumKit(kit == null ? defaultDrumKit : kit);
+        chosenDrumKit = kit == null ? defaultDrumKit : kit;
+        playback.useDrumKit(chosenDrumKit);
         projectFile = file.toAbsolutePath().normalize();
         ((Stage)trackScroll.getScene().getWindow()).setTitle("Groovebox · " + projectFile.getFileName());
         refreshJamView();
@@ -1578,7 +1780,6 @@ final class Box {
         knobs.setHgap(8);
         knobs.setVgap(10);
         knobs.setPrefWidth(KNOBS_WIDTH);
-        knobs.setMinHeight(Screen.HEIGHT);
         knobs.setAlignment(Pos.TOP_CENTER);
         Node display = screen.canvas();
         display.setOnMouseMoved(event -> display.setCursor(selected instanceof Part.Loop
@@ -1630,7 +1831,11 @@ final class Box {
                 select(new Part.DrumRow(row));
             }
         });
-        HBox top = new HBox(GAP, screen.node(), knobs);
+        pageTabs.setAlignment(Pos.CENTER);
+        VBox knobColumn = new VBox(8, pageTabs, knobs);
+        knobColumn.setPrefWidth(KNOBS_WIDTH);
+        knobColumn.setMinHeight(KNOBS_HEIGHT);
+        HBox top = new HBox(GAP, screen.node(), knobColumn);
 
         play.setPrefSize(PLAY_WIDTH, Strip.HEIGHT);
         play.setMinSize(PLAY_WIDTH, Strip.HEIGHT);
@@ -1653,7 +1858,25 @@ final class Box {
         engineView = new EngineView(INSIDE, VIEW_HEIGHT, session, fxPad, this::mixChanged,
                 () -> showView(View.SCOPE));
         panels.put(View.ENGINE, engineView.node());
-        HBox transport = new HBox(16, play, tempo.node(), mixer.inspector(), engineView.controls());
+        for (SynthPage page : SynthPage.values()) {
+            // lower case, as shift is: they are the same kind of thing, another set of knobs
+            ToggleButton button = new ToggleButton(page.name().toLowerCase(Locale.ROOT));
+            button.setId("synth-page-" + page.name().toLowerCase(Locale.ROOT));
+            button.setOnAction(event -> {
+                synthPage = page;
+                showKnobs();
+            });
+            synthPages.put(page, button);
+        }
+        pageTabs.getChildren().setAll(synthPages.values());
+        nova.setId("synth-a");
+        wah.setId("synth-b");
+        nova.setOnAction(event -> audition(false));
+        wah.setOnAction(event -> audition(true));
+        wah.setTooltip(new Tooltip("Fixed reference. Synth knobs edit A. Both share the track effects."));
+        synthControls.getChildren().setAll(nova, wah);
+        synthControls.setAlignment(Pos.CENTER_LEFT);
+        HBox transport = new HBox(16, play, tempo.node(), synthControls, mixer.inspector(), engineView.controls());
         if (tour != null) transport.getChildren().add(tour);
         transport.setId("transport"); play.setId("play-stop");
         transport.setAlignment(Pos.CENTER_LEFT);
@@ -1715,7 +1938,8 @@ final class Box {
             tab.setSelected(key == next);
             styleViewTab(tab);
         });
-        shift.setVisible(instrument); shift.setManaged(instrument);
+        showSynthControls();
+        showShiftButton();
         scope.observe(next == View.SCOPE ? playback.live() : null);
         engineView.observe(next == View.ENGINE ? playback.live() : null);
         if (mixing) mixer.refresh(playback.live() == null ? MixLevels.SILENT : playback.live().levels());

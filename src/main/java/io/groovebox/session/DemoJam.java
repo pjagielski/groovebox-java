@@ -130,7 +130,8 @@ public final class DemoJam {
         session.setChords("Am7 Fmaj7 Dm7 E7");
     }
 
-    private static void tune(Instrument instrument, DelaySync sync, UnaryOperator<SynthParams> sound,
+    /** Turns the knobs of {@code instrument} away from its patch; the other demos set their sounds the same way. */
+    static void tune(Instrument instrument, DelaySync sync, UnaryOperator<SynthParams> sound,
                              UnaryOperator<EffectParams> effects) {
         SynthSetting setting = instrument.setting();
         instrument.set(new SynthSetting(setting.preset(), sound.apply(setting.params()),

@@ -114,10 +114,11 @@ class StepsTest {
 
         assertEquals(-1, Screen.loopSliceAt(5, 0, 8, 800, starts), "left of the waveform");
         assertEquals(0, Screen.loopSliceAt(16, 0, 8, 800, starts));
-        // the screen's waveform runs from 16 to 504: 488 pixels for the 800 frames of one page
-        assertEquals(2, Screen.loopSliceAt(16 + 488 * 320 / 800.0, 0, 8, 800, starts));
-        assertEquals(3, Screen.loopSliceAt(16 + 488 * 340 / 800.0, 0, 8, 800, starts));
-        assertEquals(7, Screen.loopSliceAt(503, 0, 8, 800, starts));
+        // the screen's waveform runs from 16 to 16 short of its right edge, for the 800 frames of one page
+        double span = Screen.WIDTH - 32;
+        assertEquals(2, Screen.loopSliceAt(16 + span * 320 / 800.0, 0, 8, 800, starts));
+        assertEquals(3, Screen.loopSliceAt(16 + span * 340 / 800.0, 0, 8, 800, starts));
+        assertEquals(7, Screen.loopSliceAt(16 + span - 1, 0, 8, 800, starts));
     }
 
     @Test

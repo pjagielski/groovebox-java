@@ -112,7 +112,7 @@ public final class NoteEdits {
             double start = snap(note.beat() + from);
             double held = Math.max(SHORTEST, Math.min(note.durationBeats(), lengthBeats - start));
             Note shifted = new Note(start, new Voice.Pitch(pitch.midiNote() + steps), held, note.velocity(),
-                    note.envelope());
+                    note.envelope(), note.slide());
             next.set(index, shifted);
             moved.add(shifted);
         }
@@ -128,7 +128,7 @@ public final class NoteEdits {
         double end = Math.min(snap(endBeat), lengthBeats);
         double held = Math.max(SHORTEST, end - note.beat());
         List<Note> next = new ArrayList<>(notes);
-        next.set(index, new Note(note.beat(), note.voice(), held, note.velocity(), note.envelope()));
+        next.set(index, new Note(note.beat(), note.voice(), held, note.velocity(), note.envelope(), note.slide()));
         return next;
     }
 
@@ -166,7 +166,7 @@ public final class NoteEdits {
                 continue;
             }
             Note louder = new Note(note.beat(), note.voice(), note.durationBeats(), clamp(note.velocity() + step),
-                    note.envelope());
+                    note.envelope(), note.slide());
             next.set(index, louder);
             changed.add(louder);
         }
@@ -213,7 +213,7 @@ public final class NoteEdits {
                 .filter(note -> note.beat() < lengthBeats)
                 .map(note -> note.beat() + note.durationBeats() <= lengthBeats ? note
                         : new Note(note.beat(), note.voice(), lengthBeats - note.beat(), note.velocity(),
-                                note.envelope()))
+                                note.envelope(), note.slide()))
                 .toList();
     }
 

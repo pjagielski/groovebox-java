@@ -1,6 +1,7 @@
 package io.groovebox.synth;
 
 import io.groovebox.audio.Sample;
+import io.groovebox.model.Glide;
 
 import java.util.Arrays;
 
@@ -27,6 +28,11 @@ import static io.groovebox.synth.NovasawDsp.smoothStep;
 public abstract class NovasawSynth implements PitchSynth {
 
     private final SynthParams params;
+
+    /** A patch specified directly in panel units, without preset macros. */
+    protected NovasawSynth(SynthParams params) {
+        this.params = params;
+    }
 
     /**
      * The first block of parameters is the patch's recipe (fixed per patch, ported from
@@ -106,12 +112,22 @@ public abstract class NovasawSynth implements PitchSynth {
      */
     @Override
     public final Sample render(int midiNote, int frameCount, int sampleRate) {
-        return render(midiNote, frameCount, sampleRate, params);
+        return render(midiNote, frameCount, sampleRate, params, Glide.NONE);
+    }
+
+    @Override
+    public final Sample render(int midiNote, int frameCount, int sampleRate, Glide glide) {
+        return render(midiNote, frameCount, sampleRate, params, glide);
     }
 
     /** One note rendered in one go, as {@link NovasawVoice} plays it with these parameters. */
     static Sample render(int midiNote, int frameCount, int sampleRate, SynthParams params) {
-        NovasawVoice voice = new NovasawVoice(midiNote, frameCount, sampleRate, () -> params);
+        return render(midiNote, frameCount, sampleRate, params, Glide.NONE);
+    }
+
+    /** As above, gliding as {@code glide} says, its steps in frames. */
+    static Sample render(int midiNote, int frameCount, int sampleRate, SynthParams params, Glide glide) {
+        NovasawVoice voice = new NovasawVoice(midiNote, frameCount, sampleRate, () -> params, glide);
         float[] data = new float[frameCount + NovasawVoice.releaseFrames(params, sampleRate)];
         int frames = 0;
         while (!voice.finished() && frames < data.length) {

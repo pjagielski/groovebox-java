@@ -24,7 +24,7 @@ public final class SampleBank {
         SampleBank kit = load(directory, sampleRate);
         if (kit.files.isEmpty()) {
             throw new IllegalArgumentException("No recognized drum WAV files. Use kick.wav (bd.wav), snare.wav (sd.wav), "
-                    + "closed-hat.wav (hh.wav), open-hat.wav (oh.wav), or clap.wav (cp.wav).");
+                    + "fat-kick.wav (fbd.wav), closed-hat.wav (hh.wav), open-hat.wav (oh.wav), or clap.wav (cp.wav).");
         }
         return kit;
     }
@@ -79,6 +79,7 @@ public final class SampleBank {
     private static List<String> aliases(Drum drum) {
         return switch (drum) {
             case KICK -> List.of("kick.wav");
+            case FAT_KICK -> List.of("fat-kick.wav");
             case SNARE -> List.of("snare.wav");
             case CLOSED_HAT -> List.of("closed-hat.wav", "closed_hat.wav", "hihat.wav");
             case OPEN_HAT -> List.of("open-hat.wav", "open_hat.wav");
@@ -90,6 +91,7 @@ public final class SampleBank {
     public static String fileName(Drum drum) {
         return switch (drum) {
             case KICK -> "bd.wav";
+            case FAT_KICK -> "fbd.wav";
             case SNARE -> "sd.wav";
             case CLOSED_HAT -> "hh.wav";
             case OPEN_HAT -> "oh.wav";

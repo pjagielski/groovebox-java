@@ -126,6 +126,7 @@ final class SessionFile {
                 put(k + "synth.present", instrument != null);
                 if (instrument != null) {
                     put(k + "synth.patch", instrument.patch());
+                    if (instrument.auditioningWah()) put(k + "synth.reference", true);
                     put(k + "midi.channel", instrument.channel());
                     put(k + "midi.controller", instrument.controller());
                     put(k + "midi.filter", instrument.filter());
@@ -147,6 +148,8 @@ final class SessionFile {
                         put(n + "velocity", note.velocity());
                         put(n + "voice", note.voice() instanceof Voice.Pitch pitch ? "pitch:" + pitch.midiNote() : "drum:" + note.voice());
                         writeRecord(n + "envelope.", note.envelope());
+                        // only where it is set, so a file without slides reads as it always has
+                        if (note.slide()) put(n + "slide", true);
                     }
                 }
             }
@@ -177,6 +180,7 @@ final class SessionFile {
                         instrument.set(new SynthSetting(preset.isEmpty() ? null : preset, params,
                                 readRecord(k + "synth.effects.", EffectParams.class), text(k + "synth.delaySync")));
                     }
+                    if (properties.containsKey(k + "synth.reference")) instrument.auditionWah(bool(k + "synth.reference"));
                     int channel = count(k + "midi.channel", 15), controller = count(k + "midi.controller", 127);
                     instrument.setMidi(channel, controller, count(k + "midi.filter", 127));
                     instrument.setExternal(bool(k + "midi.external"));
@@ -197,7 +201,8 @@ final class SessionFile {
                             else if (voice.startsWith("drum:")) value = Drum.valueOf(voice.substring(5));
                             else throw new IllegalArgumentException("Invalid note voice");
                             notes.add(new Note(number(n + "beat"), value, number(n + "duration"), unit(n + "velocity"),
-                                    readRecord(n + "envelope.", Envelope.class)));
+                                    readRecord(n + "envelope.", Envelope.class),
+                                    properties.containsKey(n + "slide") && bool(n + "slide")));
                         }
                         source = new MelodySource.OwnNotes(notes, window);
                     }
@@ -232,9 +237,14 @@ final class SessionFile {
         return new MidiWindow(path(k + "file"), integer(k + "track"), number(k + "startBeat"), number(k + "endBeat"), bool(k + "looping"));
     }
 
-    // Parameter records contain only scalar values. Their component names are the properties' names.
+    // Component names become keys in both YAML and properties sessions.
     private void writeRecord(String prefix, Record record) throws Exception {
-        for (RecordComponent field : record.getClass().getRecordComponents()) put(prefix + field.getName(), field.getAccessor().invoke(record));
+        for (RecordComponent field : record.getClass().getRecordComponents()) {
+            Object value = field.getAccessor().invoke(record);
+            String key = prefix + field.getName();
+            if (value instanceof Record nested) writeRecord(key + ".", nested);
+            else put(key, value);
+        }
     }
 
     private <T extends Record> T readRecord(String prefix, Class<T> type) throws Exception {
@@ -242,7 +252,14 @@ final class SessionFile {
         Class<?>[] types = new Class<?>[fields.length]; Object[] values = new Object[fields.length];
         for (int i = 0; i < fields.length; i++) {
             types[i] = fields[i].getType(); String key = prefix + fields[i].getName();
-            if (types[i] == float.class) values[i] = decimal(key);
+            if (type == SynthRouting.class && !properties.containsKey(key)) {
+                // a setting the routing gained after the session was saved: as it was before there was one
+                values[i] = fields[i].getAccessor().invoke(SynthRouting.DEFAULT);
+            } else if (types[i] == SynthRouting.class) {
+                // Older sessions predate the second oscillator and use the original signal path.
+                values[i] = properties.stringPropertyNames().stream().anyMatch(name -> name.startsWith(key + "."))
+                        ? readRecord(key + ".", SynthRouting.class) : SynthRouting.DEFAULT;
+            } else if (types[i] == float.class) values[i] = decimal(key);
             else if (types[i] == double.class) values[i] = number(key);
             else if (types[i] == int.class) values[i] = integer(key);
             else if (types[i].isEnum()) values[i] = Arrays.stream(types[i].getEnumConstants())

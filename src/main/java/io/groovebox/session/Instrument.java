@@ -1,6 +1,8 @@
 package io.groovebox.session;
 
 import io.groovebox.synth.SynthSetting;
+import io.groovebox.synth.FunkWahSynth;
+import io.groovebox.synth.WahSynth;
 import io.groovebox.synth.LiveNovasawSynth;
 import io.groovebox.synth.NovasawSynth;
 import io.groovebox.synth.PitchSynth;
@@ -41,6 +43,7 @@ public final class Instrument {
         PitchSynth named = Sounds.resolveSynth(name);
         if (named instanceof NovasawSynth ported) {
             LiveNovasawSynth live = new LiveNovasawSynth(ported);
+            if (ported instanceof FunkWahSynth) live.compareWith(new WahSynth());
             return new Instrument(name, live, live, SynthSetting.initial(name, live.params()));
         }
         return new Instrument(name, named, null, null);
@@ -56,6 +59,7 @@ public final class Instrument {
         Instrument next = of(patch);
         if (setting != null) {
             next.set(setting);
+            next.auditionWah(auditioningWah());
         }
         next.setMidi(channel, controller, filter);
         next.setExternal(external);
@@ -116,6 +120,7 @@ public final class Instrument {
             return false;
         }
         patch = name;
+        live.compareWith(ported instanceof FunkWahSynth ? new WahSynth() : null);
         SynthSetting now = setting;
         set(new SynthSetting(name, new LiveNovasawSynth(ported).params(), now.effects(), now.delaySync()));
         return true;
@@ -124,6 +129,14 @@ public final class Instrument {
     /** The patch this instrument started from, or was last loaded with. */
     public String patch() {
         return patch;
+    }
+
+    public boolean auditioningWah() {
+        return live != null && live.auditionReference();
+    }
+
+    public void auditionWah(boolean enabled) {
+        if (live != null) live.auditionReference(enabled);
     }
 
     /** The panel turned for this instrument: the synth hears it now, and the panel will show it again. */

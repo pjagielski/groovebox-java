@@ -96,7 +96,7 @@ public final class PatternCompiler {
     private static List<Note> compileMelodyTrack(MelodyTrack track, float gain) {
         return track.notes().stream()
                 .map(note -> new Note(note.beat(), note.voice(), note.durationBeats(),
-                        Math.min(1.0f, note.velocity() * gain), note.envelope()))
+                        Math.min(1.0f, note.velocity() * gain), note.envelope(), note.slide()))
                 .toList();
     }
 

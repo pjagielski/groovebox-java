@@ -26,7 +26,7 @@ import java.util.stream.Collectors;
  * }</pre>
  *
  * <p>{@code s("...")} (or {@code sound}) is a {@link MiniNotation} pattern of drum names - bd, sd,
- * hh, oh and cp. {@code stack(...)} plays patterns together, and so do several {@code $:} blocks.
+ * hh, oh, cp and fbd. {@code stack(...)} plays patterns together, and so do several {@code $:} blocks.
  * {@code .gain} takes a number or a pattern of numbers; {@code .dec}/{@code .decay} and
  * {@code .rel}/{@code .release} take seconds. {@code //} comments out the rest of a line. One cycle
  * is one bar.
@@ -39,6 +39,7 @@ public final class LiveCode {
     public static String soundName(Drum drum) {
         return switch (drum) {
             case KICK -> "bd";
+            case FAT_KICK -> "fbd";
             case SNARE -> "sd";
             case CLOSED_HAT -> "hh";
             case OPEN_HAT -> "oh";

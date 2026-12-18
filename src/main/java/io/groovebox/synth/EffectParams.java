@@ -171,6 +171,33 @@ public record EffectParams(
                 filterReleaseSeconds);
     }
 
+    /** The same effects with the echoes darker towards 0 and brighter towards 1. */
+    public EffectParams withDelayTone(float tone) {
+        return new EffectParams(delayMode, delayMillis, delayFeedback, tone, delayMix,
+                reverbSize, reverbDamping, reverbMix, duckDepth, duckMillis, crush,
+                shape, drive, outputTrim, filter, filterCutoffHz, filterResonance,
+                filterEnvAmountHz, filterAttackSeconds, filterDecaySeconds, filterSustainLevel,
+                filterReleaseSeconds);
+    }
+
+    /** The same effects in a room whose walls take the highs out of it towards 1. */
+    public EffectParams withReverbDamping(float damping) {
+        return new EffectParams(delayMode, delayMillis, delayFeedback, delayTone, delayMix,
+                reverbSize, Math.max(0.0f, Math.min(1.0f, damping)), reverbMix, duckDepth, duckMillis, crush,
+                shape, drive, outputTrim, filter, filterCutoffHz, filterResonance,
+                filterEnvAmountHz, filterAttackSeconds, filterDecaySeconds, filterSustainLevel,
+                filterReleaseSeconds);
+    }
+
+    /** The same effects with the echoes travelling as {@code mode} says. */
+    public EffectParams withDelayMode(DelayMode mode) {
+        return new EffectParams(mode, delayMillis, delayFeedback, delayTone, delayMix,
+                reverbSize, reverbDamping, reverbMix, duckDepth, duckMillis, crush,
+                shape, drive, outputTrim, filter, filterCutoffHz, filterResonance,
+                filterEnvAmountHz, filterAttackSeconds, filterDecaySeconds, filterSustainLevel,
+                filterReleaseSeconds);
+    }
+
     public EffectParams withCrush(float crush) {
         return new EffectParams(delayMode, delayMillis, delayFeedback, delayTone, delayMix,
                 reverbSize, reverbDamping, reverbMix, duckDepth, duckMillis, crush,

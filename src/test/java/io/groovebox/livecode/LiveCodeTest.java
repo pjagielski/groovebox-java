@@ -76,7 +76,7 @@ class LiveCodeTest {
     void anUnknownSoundListsTheOnesThatExist() {
         var error = assertThrows(LiveCodeException.class, () -> LiveCode.parse("s(\"bd kick\")"));
 
-        assertEquals("unknown sound 'kick', expected one of [bd, cp, hh, oh, sd]", error.getMessage());
+        assertEquals("unknown sound 'kick', expected one of [bd, cp, fbd, hh, oh, sd]", error.getMessage());
     }
 
     private static List<Double> beats(List<Note> notes, Drum drum) {

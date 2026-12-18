@@ -32,7 +32,7 @@ import java.util.function.IntConsumer;
  * drum, with the selected one framed; for a melody, a piano roll of the bar in the jam's key.
  */
 final class Screen {
-    static final double WIDTH = 520;
+    static final double WIDTH = 440;
     static final double HEIGHT = 200;
     private static final double LEFT = 70;
     // a loop has no row names to make room for, so its audio takes the screen from edge to edge

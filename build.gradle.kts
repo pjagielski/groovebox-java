@@ -61,6 +61,30 @@ tasks.register<JavaExec>("uiGestureTest") {
     mainClass.set("io.groovebox.app.StripGestureLauncher")
 }
 
+// The film of the box in the README. It takes over the screen and, unless -Psilent is given,
+// plays out loud, so nothing depends on it.
+val reel = sourceSets.create("reel") {
+    compileClasspath += sourceSets.main.get().output + configurations.runtimeClasspath.get()
+    runtimeClasspath += output + compileClasspath
+}
+
+tasks.register<JavaExec>("demoReel") {
+    group = "documentation"
+    description = "Films the box playing its demos into build/reel/demo.mp4 (requires a display, audio and ffmpeg)."
+    dependsOn(reel.classesTaskName)
+    classpath = reel.runtimeClasspath
+    mainClass.set("io.groovebox.app.DemoReel")
+    if (project.hasProperty("silent")) {
+        args("--silent")
+    }
+    // a saved session in place of the demo of the same name: -PhipHop=<file> -Pdancehall=<file>
+    listOf("hipHop" to "--hip-hop", "dancehall" to "--dancehall").forEach { (property, option) ->
+        if (project.hasProperty(property)) {
+            args(option, project.property(property).toString())
+        }
+    }
+}
+
 // JavaFX loads its native libraries (windows, graphics) through System.load. Since JDK 24 that
 // warns on every start unless native access is granted, and a later release will refuse it
 // outright, so every task that may bring JavaFX up grants it.

@@ -14,6 +14,9 @@ synthesized in code. No samples and no MIDI files are shipped.
   `build/install/groovebox-java/bin/groovebox-java` under a timeout. It stays silent until Play
   or Space is pressed. A click on the screen or on a pad auditions a sound.
 
+- `./gradlew demoReel` films the box for the README into `build/reel/demo.mp4`. It takes over the
+  screen and plays out loud; `-Psilent` never presses Play. The code is in `src/reel`.
+
 ## Layout
 
 Packages under `io.groovebox`, from the bottom up:
@@ -23,8 +26,8 @@ Packages under `io.groovebox`, from the bottom up:
 - `synth` holds the novasaw synth, the effects and their params.
 - `livecode` turns mini-notation code into a drum grid.
 - `midi` reads MIDI files and drives an external MIDI output.
-- `session` is the jam with no UI: `Session`, `Playback`, the tracks, `DemoJam`, `JamConfig`
-  and `Sounds`.
+- `session` is the jam with no UI: `Session`, `Playback`, the tracks, the demos `DemoJam`,
+  `HipHopJam` and `DancehallJam`, `JamConfig` and `Sounds`.
 - `controls` holds the JavaFX knobs and the theme.
 - `app` is the box itself.
 

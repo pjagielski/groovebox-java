@@ -5,11 +5,13 @@ public enum Drum implements Voice {
     SNARE,
     CLOSED_HAT,
     OPEN_HAT,
-    CLAP;
+    CLAP,
+    FAT_KICK;
 
     public int gmPercussionNote() {
         return switch (this) {
             case KICK -> 36;
+            case FAT_KICK -> 35;
             case SNARE -> 38;
             case CLAP -> 39;
             case CLOSED_HAT -> 42;

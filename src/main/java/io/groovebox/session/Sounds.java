@@ -8,10 +8,12 @@ import io.groovebox.model.Note;
 import io.groovebox.synth.AcidBassSynth;
 import io.groovebox.synth.AnthemLeadSynth;
 import io.groovebox.synth.ChordsSynth;
+import io.groovebox.synth.FunkWahSynth;
 import io.groovebox.synth.PitchSynth;
 import io.groovebox.synth.SubBassSynth;
 import io.groovebox.synth.TrancePluckSynth;
 import io.groovebox.synth.WidePadSynth;
+import io.groovebox.synth.WahSynth;
 
 import javax.sound.midi.Sequence;
 import java.util.List;
@@ -34,6 +36,7 @@ public final class Sounds {
             "chords", new ChordsSynth(),
             "pluck", new TrancePluckSynth(),
             "sub", new SubBassSynth(),
+            "funk", new FunkWahSynth(),
             "acid", new AcidBassSynth()
     );
 
@@ -90,6 +93,7 @@ public final class Sounds {
     }
 
     public static PitchSynth resolveSynth(String name) {
+        if ("wah".equalsIgnoreCase(name)) return new WahSynth();
         PitchSynth synth = SYNTHS.get(name.toLowerCase(Locale.ROOT));
         if (synth == null) {
             throw new IllegalArgumentException("Unknown synth \"" + name + "\", expected one of " + synthNames());

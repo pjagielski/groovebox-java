@@ -18,7 +18,7 @@ public record SynthParams(
         float filterAttackSeconds, float filterDecaySeconds, float filterSustainLevel,
         float filterReleaseSeconds,
         float drive, float outputTrim, float unisonGain, float resonanceCompensation,
-        Saturation shape, FilterKind filter, int unisonVoices, Waveform waveform) {
+        Saturation shape, FilterKind filter, int unisonVoices, Waveform waveform, SynthRouting routing) {
 
     /**
      * How many oscillators sound: as many as the unison asks for, but one for a sine, whose only
@@ -65,7 +65,7 @@ public record SynthParams(
                 clamp(cutoffHz, NovasawVoice.CUTOFF_FLOOR, 18000.0f), resonance, filterEnvAmountHz, keyTrackHzPerSemitone,
                 filterAttackSeconds, filterDecaySeconds, filterSustainLevel, filterReleaseSeconds,
                 drive, outputTrim, unisonGain, 1.0f / (1.0f + resonance * 0.38f),
-                Saturation.DIODE, FilterKind.TWO_POLE, NovasawVoice.UNISON_VOICES, Waveform.SAW);
+                Saturation.DIODE, FilterKind.TWO_POLE, NovasawVoice.UNISON_VOICES, Waveform.SAW, SynthRouting.DEFAULT);
     }
 
     /**
@@ -75,7 +75,7 @@ public record SynthParams(
      * next thing added to a patch has one place to be added to.
      */
     private SynthParams keeping(SynthParams rebuilt) {
-        return rebuilt.withShape(shape).withFilter(filter).withVoices(unisonVoices).withWaveform(waveform);
+        return rebuilt.withShape(shape).withFilter(filter).withVoices(unisonVoices).withWaveform(waveform).withRouting(routing);
     }
 
     /**
@@ -108,7 +108,7 @@ public record SynthParams(
                 cutoffHz, resonance, filterEnvAmountHz, keyTrackHzPerSemitone,
                 filterAttackSeconds, filterDecaySeconds, filterSustainLevel, filterReleaseSeconds,
                 drive, outputTrim, unisonGainFor(detuneCents, voices), resonanceCompensation,
-                shape, filter, voices, waveform);
+                shape, filter, voices, waveform, routing);
     }
 
     /**
@@ -121,7 +121,7 @@ public record SynthParams(
                 cutoffHz, resonance, filterEnvAmountHz, keyTrackHzPerSemitone,
                 filterAttackSeconds, filterDecaySeconds, filterSustainLevel, filterReleaseSeconds,
                 drive, outputTrim, unisonGainFor(cents, unisonVoices), resonanceCompensation,
-                shape, filter, unisonVoices, waveform);
+                shape, filter, unisonVoices, waveform, routing);
     }
 
     /** The same patch holding a note at {@code level} of its peak once the decay is done. */
@@ -131,7 +131,7 @@ public record SynthParams(
                 cutoffHz, resonance, filterEnvAmountHz, keyTrackHzPerSemitone,
                 filterAttackSeconds, filterDecaySeconds, filterSustainLevel, filterReleaseSeconds,
                 drive, outputTrim, unisonGain, resonanceCompensation,
-                shape, filter, unisonVoices, waveform);
+                shape, filter, unisonVoices, waveform, routing);
     }
 
     /** The same patch dying away over {@code seconds} once a note is let go of. */
@@ -141,7 +141,7 @@ public record SynthParams(
                 cutoffHz, resonance, filterEnvAmountHz, keyTrackHzPerSemitone,
                 filterAttackSeconds, filterDecaySeconds, filterSustainLevel, filterReleaseSeconds,
                 drive, outputTrim, unisonGain, resonanceCompensation,
-                shape, filter, unisonVoices, waveform);
+                shape, filter, unisonVoices, waveform, routing);
     }
 
     /** The same patch on another waveform: a saw, a square or a single-oscillator sine. */
@@ -150,16 +150,30 @@ public record SynthParams(
                 detuneCents, subLevel, vibratoCents, motionRateHz, motion,
                 cutoffHz, resonance, filterEnvAmountHz, keyTrackHzPerSemitone,
                 filterAttackSeconds, filterDecaySeconds, filterSustainLevel, filterReleaseSeconds,
-                drive, outputTrim, unisonGain, resonanceCompensation, shape, filter, unisonVoices, next);
+                drive, outputTrim, unisonGain, resonanceCompensation, shape, filter, unisonVoices, next, routing);
     }
 
-    /** The same patch through the other filter: two poles or four. */
+    public SynthParams withAmplitudeEnvelope(float attack, float decay, float sustain, float release) {
+        return keeping(of(attack, decay, sustain, release, detuneCents, subLevel,
+                vibratoCents, motionRateHz, motion, cutoffHz, resonance, filterEnvAmountHz,
+                keyTrackHzPerSemitone, filterAttackSeconds, filterDecaySeconds, filterSustainLevel,
+                filterReleaseSeconds, drive, outputTrim));
+    }
+
+    public SynthParams withRouting(SynthRouting next) {
+        return new SynthParams(attackSeconds, decaySeconds, sustainLevel, releaseSeconds,
+                detuneCents, subLevel, vibratoCents, motionRateHz, motion,
+                cutoffHz, resonance, filterEnvAmountHz, keyTrackHzPerSemitone,
+                filterAttackSeconds, filterDecaySeconds, filterSustainLevel, filterReleaseSeconds,
+                drive, outputTrim, unisonGain, resonanceCompensation, shape, filter, unisonVoices, waveform, next);
+    }
+
     public SynthParams withFilter(FilterKind next) {
         return new SynthParams(attackSeconds, decaySeconds, sustainLevel, releaseSeconds,
                 detuneCents, subLevel, vibratoCents, motionRateHz, motion,
                 cutoffHz, resonance, filterEnvAmountHz, keyTrackHzPerSemitone,
                 filterAttackSeconds, filterDecaySeconds, filterSustainLevel, filterReleaseSeconds,
-                drive, outputTrim, unisonGain, resonanceCompensation, shape, next, unisonVoices, waveform);
+                drive, outputTrim, unisonGain, resonanceCompensation, shape, next, unisonVoices, waveform, routing);
     }
 
     /** The same patch driven into another shape: the drive says how hard, this says what kind. */
@@ -168,7 +182,7 @@ public record SynthParams(
                 detuneCents, subLevel, vibratoCents, motionRateHz, motion,
                 cutoffHz, resonance, filterEnvAmountHz, keyTrackHzPerSemitone,
                 filterAttackSeconds, filterDecaySeconds, filterSustainLevel, filterReleaseSeconds,
-                drive, outputTrim, unisonGain, resonanceCompensation, next, filter, unisonVoices, waveform);
+                drive, outputTrim, unisonGain, resonanceCompensation, next, filter, unisonVoices, waveform, routing);
     }
 
     public SynthParams withCutoff(float hz) {
@@ -195,6 +209,38 @@ public record SynthParams(
     public SynthParams withSub(float level) {
         return keeping(of(attackSeconds, decaySeconds, sustainLevel, releaseSeconds, detuneCents, level,
                 vibratoCents, motionRateHz, motion, cutoffHz, resonance, filterEnvAmountHz,
+                keyTrackHzPerSemitone, filterAttackSeconds, filterDecaySeconds, filterSustainLevel,
+                filterReleaseSeconds, drive, outputTrim));
+    }
+
+    /** The same patch with its filter opening {@code hz} further for every semitone above middle C. */
+    public SynthParams withKeyTrack(float hz) {
+        return keeping(of(attackSeconds, decaySeconds, sustainLevel, releaseSeconds, detuneCents, subLevel,
+                vibratoCents, motionRateHz, motion, cutoffHz, resonance, filterEnvAmountHz,
+                hz, filterAttackSeconds, filterDecaySeconds, filterSustainLevel,
+                filterReleaseSeconds, drive, outputTrim));
+    }
+
+    /** The same patch with its pitch wavering {@code cents} either way, at the motion's rate. */
+    public SynthParams withVibrato(float cents) {
+        return keeping(of(attackSeconds, decaySeconds, sustainLevel, releaseSeconds, detuneCents, subLevel,
+                Math.max(0, cents), motionRateHz, motion, cutoffHz, resonance, filterEnvAmountHz,
+                keyTrackHzPerSemitone, filterAttackSeconds, filterDecaySeconds, filterSustainLevel,
+                filterReleaseSeconds, drive, outputTrim));
+    }
+
+    /** The same patch with its vibrato going round {@code hz} times a second. */
+    public SynthParams withVibratoRate(float hz) {
+        return keeping(of(attackSeconds, decaySeconds, sustainLevel, releaseSeconds, detuneCents, subLevel,
+                vibratoCents, Math.max(0, hz), motion, cutoffHz, resonance, filterEnvAmountHz,
+                keyTrackHzPerSemitone, filterAttackSeconds, filterDecaySeconds, filterSustainLevel,
+                filterReleaseSeconds, drive, outputTrim));
+    }
+
+    /** The same patch with its saws drifting against each other by {@code amount}, 0 to 1. */
+    public SynthParams withMotion(float amount) {
+        return keeping(of(attackSeconds, decaySeconds, sustainLevel, releaseSeconds, detuneCents, subLevel,
+                vibratoCents, motionRateHz, Math.max(0, Math.min(1, amount)), cutoffHz, resonance, filterEnvAmountHz,
                 keyTrackHzPerSemitone, filterAttackSeconds, filterDecaySeconds, filterSustainLevel,
                 filterReleaseSeconds, drive, outputTrim));
     }

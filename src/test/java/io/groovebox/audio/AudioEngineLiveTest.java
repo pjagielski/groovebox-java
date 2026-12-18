@@ -3,6 +3,7 @@ package io.groovebox.audio;
 import io.groovebox.model.Drum;
 import io.groovebox.model.DrumTrack;
 import io.groovebox.model.Envelope;
+import io.groovebox.model.Glide;
 import io.groovebox.model.LoopTrack;
 import io.groovebox.model.MelodyTrack;
 import io.groovebox.model.Note;
@@ -1288,6 +1289,107 @@ class AudioEngineLiveTest {
                 };
             }
         };
+    }
+
+    @Test
+    void aSlideIsPlayedAsOneVoiceGlidingIntoTheNextNote() {
+        var asked = new ArrayList<String>();
+        LivePitchSynth synth = new LivePitchSynth() {
+            @Override
+            public Sample render(int midiNote, int frameCount, int sampleRate) {
+                throw new AssertionError("a live synth's melody should not be rendered in advance");
+            }
+
+            @Override
+            public VoiceSource voice(int midiNote, int heldFrames, int sampleRate) {
+                return voice(midiNote, heldFrames, sampleRate, Glide.NONE);
+            }
+
+            @Override
+            public VoiceSource voice(int midiNote, int heldFrames, int sampleRate, Glide glide) {
+                asked.add(midiNote + " for " + heldFrames + " " + glide.steps());
+                return new VoiceSource() {
+                    @Override
+                    public float next() {
+                        return 0;
+                    }
+
+                    @Override
+                    public boolean finished() {
+                        return true;
+                    }
+                };
+            }
+        };
+        var melody = new MelodyTrack(List.of(
+                new Note(0, new Voice.Pitch(60), .25, 1, Envelope.NONE, true),
+                new Note(.25, new Voice.Pitch(64), .25, 1),
+                new Note(1, new Voice.Pitch(67), .25, 1)), 4.0, 1.0f);
+        var renderer = engine().liveRenderer(() -> new AudioEngine.Jam(new Song(120, 4, List.of(melody)), synth), false);
+
+        render(renderer, 6);
+
+        // half a beat at 120 is 250 frames, and the glide sets off at the second note's start
+        assertEquals(List.of("60 for 250 [Step[at=125.0, midiNote=64]]", "67 for 125 []"), asked);
+    }
+
+    @Test
+    void aLiveSynthHearsEachNotesVelocity() {
+        var heard = new ArrayList<Float>();
+        LivePitchSynth synth = new LivePitchSynth() {
+            @Override
+            public Sample render(int midiNote, int frameCount, int sampleRate) {
+                throw new AssertionError("a live synth's melody should not be rendered in advance");
+            }
+
+            @Override
+            public VoiceSource voice(int midiNote, int heldFrames, int sampleRate) {
+                throw new AssertionError("the velocity should be handed on");
+            }
+
+            @Override
+            public VoiceSource voice(int midiNote, int heldFrames, int sampleRate, Glide glide, float velocity) {
+                heard.add(velocity);
+                return new VoiceSource() {
+                    @Override
+                    public float next() {
+                        return 0;
+                    }
+
+                    @Override
+                    public boolean finished() {
+                        return true;
+                    }
+                };
+            }
+        };
+        var melody = new MelodyTrack(List.of(new Note(0, new Voice.Pitch(60), .25, 1),
+                new Note(.5, new Voice.Pitch(60), .25, .7f)), 4.0, .5f);
+        var renderer = engine().liveRenderer(() -> new AudioEngine.Jam(new Song(120, 4, List.of(melody)), synth), false);
+
+        render(renderer, 4);
+
+        // the notes' own velocities: the track's fader is the mix's business, not the sound's
+        assertEquals(List.of(1f, .7f), heard);
+    }
+
+    @Test
+    void aSlideGoesOutAsNotesThatOverlap() {
+        var melody = new MelodyTrack(List.of(
+                new Note(1.0, new Voice.Pitch(60), .25, 100 / 127f, Envelope.NONE, true),
+                new Note(1.25, new Voice.Pitch(60), .25, 100 / 127f, Envelope.NONE, true),
+                new Note(1.5, new Voice.Pitch(64), .25, 100 / 127f)), 4.0, 1.0f);
+        var renderer = engine().liveRenderer(() -> outward(new Song(120, 4, List.of(melody))), true);
+
+        render(renderer, 1);
+
+        // the tie onto the same pitch only holds the key; the slide presses the next before letting go
+        assertEquals(List.of(
+                new AudioEngine.ExternalNote(1.0, true, 60, 100, 1.0, 0, 0),
+                new AudioEngine.ExternalNote(1.5, true, 64, 100, 1.0, 0, 0),
+                new AudioEngine.ExternalNote(1.5625, false, 60, 0, 1.0, 0, 0),
+                new AudioEngine.ExternalNote(1.75, false, 64, 0, 1.0, 0, 0)
+        ), drain(renderer));
     }
 
     private static AudioEngine engine() {

@@ -213,6 +213,10 @@ public final class NovasawDsp {
         }
 
         float process(float input, float cutoffHz, float resonance, int sampleRate) {
+            return process(input, cutoffHz, resonance, sampleRate, 0);
+        }
+
+        float process(float input, float cutoffHz, float resonance, int sampleRate, float bandMix) {
             float limitedCutoff = clamp(cutoffHz, 40.0f, sampleRate * 0.45f);
             float g = (float) Math.tan(Math.PI * limitedCutoff / sampleRate);
             float k = clamp(1.82f - resonance * 1.25f, 0.45f, 2.0f);
@@ -223,7 +227,7 @@ public final class NovasawDsp {
             float newLow = low + g * newBand;
             band = clamp(newBand + g * high, -3.0f, 3.0f);
             low = clamp(newLow + g * newBand, -3.0f, 3.0f);
-            return newLow;
+            return newLow + bandMix * (newBand - newLow);
         }
     }
 }

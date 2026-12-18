@@ -19,6 +19,21 @@ import static org.junit.jupiter.api.Assertions.*;
 
 class DrumKitTest {
     @Test
+    void daFunkRestoresTheSecondKickFromItsOwnFile(@TempDir Path directory) throws Exception {
+        try (var wav = WavFileOutput.open(directory.resolve("fat-kick.wav"), 44100, 1)) {
+            wav.write(new byte[] {0, 64, 0, 64}, 4);
+        }
+        var session = new io.groovebox.session.Session();
+        io.groovebox.session.DaFunkJam.startIn(session);
+        session.setDrumSamplesFolder(directory);
+        var file = directory.resolve("funk.yml");
+        session.save(file);
+        var kit = session.open(file);
+        assertEquals(.5f, kit.sample(Drum.FAT_KICK).copyMono()[0]);
+        assertNotSame(kit.sample(Drum.KICK), kit.sample(Drum.FAT_KICK));
+    }
+
+    @Test
     void aKitUnderstandsCommonNamesAndSynthesizesMissingDrums(@TempDir Path directory) throws Exception {
         try (var wav = WavFileOutput.open(directory.resolve("Kick.WAV"), 1000, 1)) {
             wav.write(new byte[] {0, 64, 0, 64}, 4);

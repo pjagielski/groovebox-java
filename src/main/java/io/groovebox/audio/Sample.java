@@ -114,7 +114,7 @@ public final class Sample {
      * A copy {@code semitones} higher or lower, the way a sampler tunes a drum: read faster or
      * slower, so higher is shorter, with the line between two frames for what falls between them.
      */
-    private Sample tuned(double semitones) {
+    Sample tuned(double semitones) {
         double rate = Math.pow(2.0, semitones / 12.0);
         int length = Math.max(1, (int) Math.ceil(left.length / rate));
         float[] tunedLeft = new float[length];

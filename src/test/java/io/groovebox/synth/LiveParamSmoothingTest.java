@@ -59,6 +59,6 @@ class LiveParamSmoothingTest {
                 p.cutoffHz(), p.resonance(), p.filterEnvAmountHz(), p.keyTrackHzPerSemitone(),
                 p.filterAttackSeconds(), p.filterDecaySeconds(), p.filterSustainLevel(), p.filterReleaseSeconds(),
                 p.drive(), trim, p.unisonGain(), p.resonanceCompensation(), p.shape(), p.filter(),
-                p.unisonVoices(), p.waveform());
+                p.unisonVoices(), p.waveform(), p.routing());
     }
 }
