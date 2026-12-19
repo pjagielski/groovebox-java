@@ -13,6 +13,11 @@ synthesized in code. No samples and no MIDI files are shipped.
 - To see the box start without sound, run `./gradlew installDist`, then start
   `build/install/groovebox-java/bin/groovebox-java` under a timeout. It stays silent until Play
   or Space is pressed. A click on the screen or on a pad auditions a sound.
+- `./gradlew packageApp` puts the box and a trimmed Java runtime into `build/package/Groovebox`
+  with jpackage, for the system it runs on; `-PpackageType=dmg` or `deb` makes an installer.
+  The runtime holds only the modules in `--add-modules`: a class from another module fails at
+  run time, not in the build. `.github/workflows/package.yml` packages for Windows, macOS and
+  Linux, and a tag `v*` drafts a release with the packages.
 
 - For the README film, start with [the production guide](docs/film.md). Preserve the source
   takes before running `clean`. Use a separate `-Ptakes` folder for a new edit.
