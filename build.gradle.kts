@@ -46,6 +46,41 @@ tasks.test {
     jvmArgs("--enable-native-access=ALL-UNNAMED")
 }
 
+// The box for people with no JDK: jpackage puts the jars of installDist and a Java runtime in
+// one application that starts with a double click. It builds only for the system it runs on,
+// so CI runs it once on each. -PpackageType picks the kind: app-image (a folder, the default),
+// or an installer such as dmg or deb.
+tasks.register<Exec>("packageApp") {
+    group = "distribution"
+    description = "Packages the box with a Java runtime into build/package (jpackage, for this system only)."
+    dependsOn(tasks.installDist)
+    val jdk = javaToolchains.launcherFor { languageVersion = JavaLanguageVersion.of(25) }
+        .get().metadata.installationPath
+    val windows = System.getProperty("os.name").lowercase().contains("win")
+    val jpackage = jdk.file("bin/jpackage" + if (windows) ".exe" else "").asFile.path
+    val lib = layout.buildDirectory.dir("install/groovebox-java/lib").get().asFile
+    val out = layout.buildDirectory.dir("package").get().asFile
+    // jpackage wants a plain number for a version, so a snapshot ships as the release it leads to.
+    // On macOS the bundle version may not start with zero and has at most three numbers, so until
+    // a 1.0 a version 0.x.y goes in there as 1.x.y; only the bundle's own metadata shows it.
+    val plain = version.toString().substringBefore("-")
+    val mac = System.getProperty("os.name").lowercase().contains("mac")
+    val release = if (mac && plain.startsWith("0.")) "1." + plain.removePrefix("0.") else plain
+    doFirst { delete(out) }
+    commandLine(jpackage,
+        "--type", providers.gradleProperty("packageType").getOrElse("app-image"),
+        "--name", "Groovebox", "--app-version", release,
+        "--description", "A groovebox in plain Java: JavaFX for the box, every sound synthesized in code.",
+        "--vendor", "groovebox", "--input", lib.path, "--main-jar", "groovebox-java-$version.jar",
+        "--main-class", application.mainClass.get(),
+        "--java-options", "--enable-native-access=ALL-UNNAMED",
+        // what jdeps finds in the jars, and what JavaFX reaches by reflection, where jdeps cannot
+        // see: the whole JDK would make the runtime four times the size
+        "--add-modules", "java.base,java.desktop,java.logging,jdk.jfr,jdk.unsupported",
+        "--jlink-options", "--strip-debug --no-man-pages --no-header-files --strip-native-commands --compress=zip-6",
+        "--dest", out.path)
+}
+
 // Real skin gestures need a display, but no audio device. Keep them explicitly runnable so
 // the offline suite remains usable on hosts without a window system.
 val uiTest = sourceSets.create("uiTest") {
