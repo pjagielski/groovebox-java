@@ -53,7 +53,8 @@ inspect the stereo output in **Scope**.
 - **Windows:** unzip `groovebox-windows-x64.zip` and start `Groovebox\Groovebox.exe`. Windows may
   warn about an unknown publisher: choose **More info → Run anyway**.
 - **macOS (Apple silicon):** open `groovebox-macos-arm64.dmg` and drag Groovebox to Applications.
-  The app is not signed, so the first time right-click it and choose **Open**.
+  The app is not signed: if macOS refuses to open it, go to **System Settings → Privacy &
+  Security** and choose **Open Anyway**.
 - **Linux:** install `groovebox-linux-x64.deb`, or unpack `groovebox-linux-x64.tar.gz` and run
   `Groovebox/bin/Groovebox`.
 
