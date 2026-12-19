@@ -33,7 +33,17 @@ inspect the stereo output in **Scope**.
 
 ## 🚀 Run
 
-Needs JDK 25 (Gradle fetches one if it is missing).
+📦 **Without Java:** download the package for your system from
+[Releases](../../releases). Each one carries its own Java runtime.
+
+- **Windows:** unzip `groovebox-windows-x64.zip` and start `Groovebox\Groovebox.exe`. Windows may
+  warn about an unknown publisher: choose **More info → Run anyway**.
+- **macOS (Apple silicon):** open `groovebox-macos-arm64.dmg` and drag Groovebox to Applications.
+  The app is not signed, so the first time right-click it and choose **Open**.
+- **Linux:** install `groovebox-linux-x64.deb`, or unpack `groovebox-linux-x64.tar.gz` and run
+  `Groovebox/bin/Groovebox`.
+
+🛠️ **From source:** needs JDK 25 (Gradle fetches one if it is missing).
 
 ```sh
 ./gradlew run
