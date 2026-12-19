@@ -37,7 +37,7 @@ view are still there, with playback stopped.
   envelope. Its knobs change the sound while it plays. A melody, whether from the demo or a
   MIDI file, shows up as a piano roll of the bar, and each pad holds a sixteenth of it.
 
-  ![The lead's bar as a piano roll, its notes named on the pads](melody.png)
+  ![The 303's bar as a piano roll beside its filter page, its notes named on the pads](melody.png)
 
 - **Loops, sliced.** `+ loop` brings in a WAV or AIFF recording, plays it in time with the jam
   and cuts it into quarters, eighths or sixteenths, one slice to a pad. Click a pad to give its

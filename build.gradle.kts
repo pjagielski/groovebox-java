@@ -139,6 +139,15 @@ tasks.register<JavaExec>("filmTake") {
     args(providers.gradleProperty("take").getOrElse("LeadJam"), takes.path)
 }
 
+tasks.register<JavaExec>("readmeShots") {
+    group = "documentation"
+    description = "Takes the drum, synth and loop pictures for the README into build/shots, without sound (requires a display)."
+    dependsOn(film.classesTaskName)
+    classpath = film.runtimeClasspath
+    mainClass.set("io.groovebox.app.ReadmeShots")
+    args(layout.buildDirectory.dir("shots").get().asFile.path)
+}
+
 val filmGif = tasks.register<Exec>("filmGif") {
     group = "documentation"
     description = "Makes demo.gif, the silent loop in the README, from the cut demo.mp4 (requires ffmpeg)."

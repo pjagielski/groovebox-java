@@ -30,6 +30,8 @@ synthesized in code. No samples and no MIDI files are shipped.
   `live.mkv` and their WAV files, whose code was not kept: they must already be in the folder,
   and `-Ptakes=<folder>` points both tasks elsewhere. `./gradlew filmShort` cuts thirty seconds
   from the drop out of `demo.mp4`. The code is in `src/film`.
+- `./gradlew readmeShots` takes `drums.png`, `melody.png` and `loop.png` for the README and the
+  user guide into `build/shots`, silently, from `src/film`; they are copied to `docs` by hand.
 - `./gradlew demoReel` is the older film, from `src/reel`, into `build/reel/demo.mp4`. It takes
   over the screen and plays out loud; `-Psilent` never presses Play.
 

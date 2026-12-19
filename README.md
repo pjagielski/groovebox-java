@@ -1,31 +1,45 @@
 # 🎛️ groovebox-java
 
-A groovebox in plain Java: sixteen pads, eight knobs and a screen, with every sound synthesized
-in code. JavaFX for the box, Java Sound for the output. No samples, MIDI files or native audio
-libraries are shipped.
+[![Tests](https://github.com/pjagielski/groovebox-java/actions/workflows/test.yml/badge.svg)](https://github.com/pjagielski/groovebox-java/actions/workflows/test.yml)
+[![Package](https://github.com/pjagielski/groovebox-java/actions/workflows/package.yml/badge.svg)](https://github.com/pjagielski/groovebox-java/actions/workflows/package.yml)
+![Java 25](https://img.shields.io/badge/Java-25-orange)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
 
-🔊 Synthesis, sequencer timing, sample playback and effects are implemented in plain Java,
-using only core Java APIs for audio: PCM buffers and Java Sound's `SourceDataLine`.
+**A groovebox in plain Java, with every sound synthesized in code.**
 
-🚧 Work in progress.
+Sixteen pads, a screen and a page of knobs: drums, a supersaw synth with 303-style slides, a loop
+slicer and live performance effects. No samples are shipped and no native audio library is used:
+Java computes every sample and hands the PCM to Java Sound's `SourceDataLine`.
 
 [![Groovebox playing Disco and Da Funk with live effects and the Java audio engine view](docs/demo.gif)](docs/demo.mp4)
 
-▶️ [Watch the film with sound (1:16)](docs/demo.mp4) · Hear the **Disco** pad filter open, then listen as the lead grows from one voice to five. In **Da Funk**, follow the 303 as the drums and wah return.
+**▶️ [Watch it with sound (1:16)](docs/demo.mp4)** · **📦 [Download](#-run)** for Windows, macOS
+and Linux · 📖 [User guide](docs/user-guide.md) · 🔬 [Audio guide](docs/audio-guide.html)
 
-![The box with a drum loop cut into sixteen slices, one to a pad](docs/loop.png)
+## 🎹 What's in the box
 
-Sequence drums, play synths, import MIDI and slice audio loops. Mix tracks with effects, mute and
-solo. Open **Effects** to perform with the master XY pad, Beat Repeat, Stutter, Scatter and Talkbox.
-Save your workspace as a YAML session.
+- 🥁 **Drums:** a sixteen-step sequencer on the pads, with a kit synthesized in code or your own
+  WAV files.
+- 🎛️ **Novasaw synth:** saw, square or sine with up to seven unison voices, 2-pole, ladder and
+  band-pass filters, a filter envelope, accent and 303-style slides.
+- 🎼 **MIDI:** import a MIDI file as a track, or send a track to an external MIDI synth.
+- ✂️ **Loops:** bring in a WAV or AIFF loop, cut it into slices and play them back in a new order
+  from the pads.
+- 🎚️ **Mixer:** a fader, mute and solo per track, with drive, delay, reverb, bitcrush and
+  sidechain ducking on each channel.
+- 🕹️ **Performance effects:** a master XY filter with dub, Beat Repeat, Stutter, Scatter and
+  Talkbox.
+- 🔬 **Scope and Engine:** watch the stereo output, and follow the mix from the tracks to Java
+  Sound, stalls included.
+- 🎬 **Showcase and demos:** a live guided tour, and Disco, Hip-hop, Dancehall and Da Funk jams to
+  start from.
+- 💾 **Sessions:** save the workspace as a YAML file.
 
-![The drum sequencer with the kick's steps on the pads](docs/drums.png)
-
-![The synth piano roll with notes named on the pads](docs/melody.png)
-
-![The mixer with track faders, mute and solo controls, and the master channel](docs/mixer.png)
-
-![The live master scope with left and right waveforms, peak meters and a stereo field](docs/scope.png)
+| | |
+|---|---|
+| ![The drum sequencer with the kick's steps on the pads](docs/drums.png) | ![The 303's bar as a piano roll beside its filter page, its notes named on the pads](docs/melody.png) |
+| ![The box with a drum loop cut into sixteen slices, one to a pad](docs/loop.png) | ![The mixer with track faders, mute and solo controls, and the master channel](docs/mixer.png) |
+| ![The live master scope with left and right waveforms, peak meters and a stereo field](docs/scope.png) | ![The audio engine view, from the tracks through the master effects and the limiter to Java Sound](docs/engine.png) |
 
 🔎 Open [Engine](docs/user-guide.md#inside-the-audio-engine) to follow the mix from tracks to
 Java Sound and see what happens when the renderer stalls for 50 ms. Click **PCM 16** to
