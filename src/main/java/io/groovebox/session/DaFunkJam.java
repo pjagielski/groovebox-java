@@ -19,6 +19,8 @@ import java.util.List;
  * <p>Under the wah lead runs the acid line, as it is programmed on a Behringer TD-3 in
  * <a href="https://www.youtube.com/shorts/Synq17YIdwk">How to create "Da Funk" pattern</a>: one bar
  * of sixteen steps, with its accents and slides, four times round.
+ *
+ * <p>It is not offered under Load demo. The README film and the tests still play it.
  */
 public final class DaFunkJam {
     static final int BARS = 4;

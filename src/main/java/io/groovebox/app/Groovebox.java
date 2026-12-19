@@ -51,7 +51,6 @@ import io.groovebox.model.Note;
 import io.groovebox.session.GridRow;
 import io.groovebox.session.Instrument;
 import io.groovebox.session.DancehallJam;
-import io.groovebox.session.DaFunkJam;
 import io.groovebox.session.DemoJam;
 import io.groovebox.session.HipHopJam;
 import io.groovebox.session.Playback;
@@ -1593,17 +1592,7 @@ final class Box {
         hipHop.setOnAction(event -> replaceJam(() -> HipHopJam.startIn(session)));
         MenuItem dancehall = new MenuItem("Dancehall in G minor");
         dancehall.setOnAction(event -> replaceJam(() -> DancehallJam.startIn(session)));
-        MenuItem funk = new MenuItem("Da Funk in G minor");
-        funk.setOnAction(event -> {
-            Path folder = Path.of("samples", "da-funk").toAbsolutePath();
-            try {
-                SampleBank kit = Files.isDirectory(folder) ? SampleBank.loadKit(folder, AudioEngine.DEFAULT_SAMPLE_RATE) : null;
-                replaceJam(() -> DaFunkJam.startIn(session), kit, folder);
-            } catch (Exception failure) {
-                showError(failure);
-            }
-        });
-        demo.getItems().addAll(disco, hipHop, dancehall, funk);
+        demo.getItems().addAll(disco, hipHop, dancehall);
         MenuItem exit = new MenuItem("Exit");
         exit.setOnAction(event -> Platform.exit());
         file.getItems().addAll(fresh, open, save, saveAs, new SeparatorMenuItem(), midi, audio, drums,
@@ -1640,15 +1629,11 @@ final class Box {
 
     /** A different jam starts stopped, with the first drum row visible and its tempo on the strip. */
     private void replaceJam(Runnable load) {
-        replaceJam(load, null, null);
-    }
-
-    private void replaceJam(Runnable load, SampleBank demoKit, Path demoFolder) {
         releaseEffects();
         playback.stop();
         load.run();
-        session.setDrumSamplesFolder(demoKit == null ? drumFolder : demoFolder);
-        playback.useDrumKit(demoKit == null ? chosenDrumKit : demoKit);
+        session.setDrumSamplesFolder(drumFolder);
+        playback.useDrumKit(chosenDrumKit);
         projectFile = null;
         ((Stage)trackScroll.getScene().getWindow()).setTitle("Groovebox");
         refreshJamView();

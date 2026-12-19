@@ -86,11 +86,11 @@ public final class ReadmeShots {
             load("Disco");
             chip("drums");
         }));
-        // the Da Funk 303 on its filter page: the ladder, the diode drive and the accent
+        // the Disco lead on its oscillator page: the unison voices and their detune
         shots.add(new Shot("melody", () -> {
-            load("Da Funk");
-            chip("303");
-            click("synth-page-filter");
+            load("Disco");
+            chip("lead");
+            click("synth-page-osc");
         }));
         // the Disco jam with a drum loop added, cut into eighths on the pads
         shots.add(new Shot("loop", () -> {

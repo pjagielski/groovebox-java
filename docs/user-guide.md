@@ -37,7 +37,7 @@ view are still there, with playback stopped.
   envelope. Its knobs change the sound while it plays. A melody, whether from the demo or a
   MIDI file, shows up as a piano roll of the bar, and each pad holds a sixteenth of it.
 
-  ![The 303's bar as a piano roll beside its filter page, its notes named on the pads](melody.png)
+  ![The lead's bar as a piano roll beside its oscillator page, its notes named on the pads](melody.png)
 
 - **Loops, sliced.** `+ loop` brings in a WAV or AIFF recording, plays it in time with the jam
   and cuts it into quarters, eighths or sixteenths, one slice to a pad. Click a pad to give its
@@ -148,7 +148,7 @@ The box starts with an empty drum grid and no melody tracks. Add MIDI or audio l
 write your own drum pattern. The title bar's **File** menu offers **New session** (Ctrl+N),
 **Import MIDI...** (Ctrl+I), **Import audio loop...** (Ctrl+Shift+I), and **Load demo**.
 **Playback → Play / Stop** also controls the transport. **File → Load demo** replaces the current jam with
-one of four demos written in code. **Hip-hop in C minor** is Cm Cm Fm G7 at 92 BPM: short
+one of three demos written in code. **Hip-hop in C minor** is Cm Cm Fm G7 at 92 BPM: short
 stabs on every eighth, a driven bass with the kick and a dark lead that says three notes and
 leaves the rest to its echo. **Dancehall in G minor** is Gm7 and C9, two bars
 each, at 100 BPM: off-beat stabs, a bass that walks with the three-three-two kick and a plucked
@@ -157,19 +157,6 @@ lead whose dotted-eighth echo falls on the same three.
 two-bar call and response over a quiet low pulse, with a dotted-eighth echo, a pad pumping under
 the kick, a sub bass and a disco
 beat. Press space to play.
-
-**Da Funk in G minor** is a four-bar reconstruction of the
-[Live-coding Recipes theme](https://livecoding-recipes.github.io/remake/2016/04/03/recreating-da-funk.html)
-at 110 BPM. Press **Space** and select the **wah** track. Switch between **A · Novasaw**
-and **B · WahSynth** beside the tempo, even halfway through a note. Both play the same notes
-through the same track effects. B is a fixed reference. Synth edits apply to A and stay
-intact while you listen to B. Saving the session keeps both the edits and your A/B choice.
-Under it the **303** track plays the acid line
-[as programmed on a TD-3](https://www.youtube.com/shorts/Synq17YIdwk): one bar of sixteen
-steps with accents and slides. A slide holds the note into the next step and glides there
-instead of striking it again. To an external MIDI synth, a slide goes out as overlapping notes.
-If you put a kit in `samples/da-funk/`, this demo loads it automatically. Use `kick.wav` and
-`fat-kick.wav` for the two kick layers. Without that folder the current kit plays.
 
 ### Editing Novasaw
 
@@ -189,7 +176,9 @@ shift. Right-click a melody chip and choose **Sound → funk** to try A/B on ano
   saw drop to an octave below the main note. **Motion** lets the saws drift against each other.
   **Vibrato** wavers the pitch and **Rate** sets how many times a second.
 - **Glide** sets how long a slide takes to reach its note, 60 ms as on a 303. Like a 303 it
-  closes in on the note quickly and then ever more slowly. It only acts on notes marked as a slide.
+  closes in on the note quickly and then ever more slowly. It only acts on notes marked as a slide:
+  such a note holds into the next step and glides there instead of being struck again. To an
+  external MIDI synth, a slide goes out as overlapping notes.
 - **filter** is the page to play a 303 from. **Accent** sets how far a note's velocity opens the
   filter. At 0 velocity only changes the volume. At 1 a note at full velocity sweeps the filter
   twice as far as one at half velocity.
@@ -201,8 +190,8 @@ shift. Right-click a melody chip and choose **Sound → funk** to try A/B on ano
 - **env** holds the volume's envelope over the filter's, so the two can be read against each
   other. **Curve** chooses a linear or exponential filter envelope.
 - **End** lets the note ring past its end (**TAIL**) or fades it out inside the note (**FADE**).
-  The fade is capped at a quarter of the note. The Da Funk demo sets release to 1442 ms,
-  so even the long notes fade over their last quarter and finish before the next attack.
+  The fade is capped at a quarter of the note. With a release as long as 1442 ms, even the long
+  notes fade over their last quarter and finish before the next attack.
 - **Tone** makes the echoes darker or brighter. **Damp** takes the highs out of the room.
   **Mode** chooses how the echoes travel: **Mono**, **Ping-pong** from side to side, **Stereo**
   with each side on its own time, or **Tape**, which wavers a little as it fades.
@@ -223,8 +212,8 @@ notes and tracks in place. Pick a folder containing WAV files with these names (
 
 The short name takes priority when both are present. Missing sounds are synthesized; a report
 shows which files were loaded. An empty, unrecognized or broken kit leaves the previous kit intact.
-The chosen kit stays active across new sessions and demos. The optional Da Funk kit only
-overrides it for that demo. Opening a saved session restores its drum folder.
+The chosen kit stays active across new sessions and demos. Opening a saved session restores its
+drum folder.
 
 ## Session files
 

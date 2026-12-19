@@ -6,6 +6,7 @@ import io.groovebox.audio.FilmTape;
 import io.groovebox.audio.SampleBank;
 import io.groovebox.audio.WavTape;
 import io.groovebox.controls.PanelKnob;
+import io.groovebox.session.DaFunkJam;
 import io.groovebox.session.Playback;
 import io.groovebox.session.Session;
 import java.lang.reflect.Field;
@@ -168,7 +169,7 @@ public final class FilmTake {
             click("view-mixer");
             click("mixer-solo-2");
         } else {
-            load("Da Funk");
+            daFunkJam();
             duration = 36;
             chip("wah");
             click("synth-page-osc");
@@ -363,6 +364,21 @@ public final class FilmTake {
         var file = ((MenuBar) stage.getScene().lookup(".menu-bar")).getMenus().getFirst();
         var demos = (Menu) file.getItems().stream().filter(m -> "Load demo".equals(m.getText())).findFirst().orElseThrow();
         demos.getItems().stream().filter(m -> m.getText().startsWith(title)).findFirst().orElseThrow().fire();
+    }
+
+    /**
+     * Da Funk is not under Load demo, so the take starts it as that menu starts a jam, then puts
+     * in the kit from {@code samples/da-funk} the film was recorded with, when it is there.
+     */
+    private void daFunkJam() throws Exception {
+        var replace = Box.class.getDeclaredMethod("replaceJam", Runnable.class);
+        replace.setAccessible(true);
+        replace.invoke(box, (Runnable) () -> DaFunkJam.startIn(session));
+        Path folder = Path.of("samples", "da-funk").toAbsolutePath();
+        if (Files.isDirectory(folder)) {
+            ((Playback) field(box, "playback")).useDrumKit(SampleBank.loadKit(folder, AudioEngine.DEFAULT_SAMPLE_RATE));
+            session.setDrumSamplesFolder(folder);
+        }
     }
 
     private void click(String id) {

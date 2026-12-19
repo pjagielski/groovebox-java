@@ -74,8 +74,9 @@ Only `LeadJam` and `Return` have recording scripts. Keep the archived `engine`
 and `live` pairs together. The caption “Bring your own MIDI” accompanies the
 built-in Da Funk notes. The take shows no import. For the same drums when
 re-recording, restore the local kit under `samples/da-funk/` (kick, fat-kick,
-snare, closed-hat and open-hat WAVs). Without the directory the demo uses
-the default sounds. Reusing the archived Return pair needs no kit.
+snare, closed-hat and open-hat WAVs). Without the directory the take uses
+the default sounds. Reusing the archived Return pair needs no kit. Da Funk is
+not under **Load demo**; the take starts `DaFunkJam` itself and loads that kit.
 
 `FilmTake` opens an invisible stage and drives the app through its controls.
 [SilentOutput](../src/film/java/io/groovebox/app/SilentOutput.java) supplies the

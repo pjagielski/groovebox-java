@@ -31,13 +31,13 @@ and Linux · 📖 [User guide](docs/user-guide.md) · 🔬 [Audio guide](docs/au
   Talkbox.
 - 🔬 **Scope and Engine:** watch the stereo output, and follow the mix from the tracks to Java
   Sound, stalls included.
-- 🎬 **Showcase and demos:** a live guided tour, and Disco, Hip-hop, Dancehall and Da Funk jams to
-  start from.
+- 🎬 **Showcase and demos:** a live guided tour, and Disco, Hip-hop and Dancehall jams to start
+  from.
 - 💾 **Sessions:** save the workspace as a YAML file.
 
 | | |
 |---|---|
-| ![The drum sequencer with the kick's steps on the pads](docs/drums.png) | ![The 303's bar as a piano roll beside its filter page, its notes named on the pads](docs/melody.png) |
+| ![The drum sequencer with the kick's steps on the pads](docs/drums.png) | ![The lead's bar as a piano roll beside its oscillator page, its notes named on the pads](docs/melody.png) |
 | ![The box with a drum loop cut into sixteen slices, one to a pad](docs/loop.png) | ![The mixer with track faders, mute and solo controls, and the master channel](docs/mixer.png) |
 | ![The live master scope with left and right waveforms, peak meters and a stereo field](docs/scope.png) | ![The audio engine view, from the tracks through the master effects and the limiter to Java Sound](docs/engine.png) |
 
