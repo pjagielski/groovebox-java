@@ -55,7 +55,8 @@ class DaFunkJamTest {
 
             var acid = (StudioTrack.Melody) jam.tracks().get(2);
             assertEquals("303", acid.name());
-            assertEquals(.8f, acid.gain());
+            assertEquals(1.6f, acid.gain());
+            assertEquals(.5f, jam.tracks().get(1).gain(), "the wah under the 303");
             assertEquals("acid", acid.instrument().patch());
             var acidSound = acid.instrument().setting().params();
             assertEquals(5, acidSound.unisonVoices());

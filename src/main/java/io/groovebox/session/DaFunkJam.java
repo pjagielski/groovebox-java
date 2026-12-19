@@ -45,7 +45,10 @@ public final class DaFunkJam {
                                 p.filterReleaseSeconds())
                         .withSustain(.55f).withRelease(.08f).withDrive(2),
                 e -> e.withCrush(.18f).withReverbMix(.1f));
-        tracks.add(new StudioTrack.Melody("303", .8f, false, new MelodySource.OwnNotes(acidLine(), null), acid));
+        // the 303 carries the riff, so it sits a little over the wah, which is half way down:
+        // measured alone, the 303 at full gain is some ten decibels under the wah at full gain
+        tracks.replace(1, tracks.get(1).withGain(.5f));
+        tracks.add(new StudioTrack.Melody("303", 1.6f, false, new MelodySource.OwnNotes(acidLine(), null), acid));
         tracks.select(1);
         var beat = List.of(
                 new DrumTrack(Drum.KICK, "X...X...X...X...", .66f),
