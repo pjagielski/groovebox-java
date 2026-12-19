@@ -14,8 +14,19 @@ synthesized in code. No samples and no MIDI files are shipped.
   `build/install/groovebox-java/bin/groovebox-java` under a timeout. It stays silent until Play
   or Space is pressed. A click on the screen or on a pad auditions a sound.
 
-- `./gradlew demoReel` films the box for the README into `build/reel/demo.mp4`. It takes over the
-  screen and plays out loud; `-Psilent` never presses Play. The code is in `src/reel`.
+- For the README film, start with [the production guide](docs/film.md). Preserve the source
+  takes before running `clean`. Use a separate `-Ptakes` folder for a new edit.
+- The film in the README, `docs/demo.mp4` and `docs/demo.gif`, is made in two steps, and neither
+  makes a sound. `./gradlew filmTake -Ptake=LeadJam` (or `Return`) records a take in an invisible
+  window through a silent audio line into `build/takes`: `LeadJam.mkv` and `LeadJam.wav`.
+  `./gradlew filmCut` then cuts and captions the takes by `src/film/cut/demo.ffscript` into
+  `build/takes/demo.mp4` and `demo.gif`, which are copied to `docs` by hand. Captions use the
+  final film clock and Windows fonts. The first ten seconds come from `engine.mkv` and
+  `live.mkv` and their WAV files, whose code was not kept: they must already be in the folder,
+  and `-Ptakes=<folder>` points both tasks elsewhere. `./gradlew filmShort` cuts thirty seconds
+  from the drop out of `demo.mp4`. The code is in `src/film`.
+- `./gradlew demoReel` is the older film, from `src/reel`, into `build/reel/demo.mp4`. It takes
+  over the screen and plays out loud; `-Psilent` never presses Play.
 
 ## Layout
 

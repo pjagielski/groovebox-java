@@ -85,6 +85,75 @@ tasks.register<JavaExec>("demoReel") {
     }
 }
 
+// The film in the README now: takes recorded in an invisible window through a silent audio line
+// (src/film), then cut and captioned by ffmpeg. The opening ten seconds, engine.mkv and live.mkv
+// with their WAV files, came from code that was not kept, so they have to be in the takes folder
+// already. The folder is build/takes unless -Ptakes=<folder> says otherwise.
+val film = sourceSets.create("film") {
+    compileClasspath += sourceSets.main.get().output + configurations.runtimeClasspath.get()
+    runtimeClasspath += output + compileClasspath
+}
+val takes = file(providers.gradleProperty("takes").getOrElse("build/takes"))
+
+tasks.register<JavaExec>("filmTake") {
+    group = "documentation"
+    description = "Records a take of the README film, -Ptake=LeadJam or Return, without sound (requires a display and ffmpeg)."
+    dependsOn(film.classesTaskName)
+    classpath = film.runtimeClasspath
+    mainClass.set("io.groovebox.app.FilmTake")
+    args(providers.gradleProperty("take").getOrElse("LeadJam"), takes.path)
+}
+
+val filmGif = tasks.register<Exec>("filmGif") {
+    group = "documentation"
+    description = "Makes demo.gif, the silent loop in the README, from the cut demo.mp4 (requires ffmpeg)."
+    workingDir = takes
+    // one two-second shot from each scene, in the order of the film
+    val shots = listOf(0, 121, 370, 547, 705, 790, 975, 1130, 1244, 1445, 1771, 1901, 2101, 2171)
+        .joinToString("+") { "between(n,$it,${it + 59})" }
+    commandLine("ffmpeg", "-v", "error", "-y", "-i", "demo.mp4", "-filter_complex_threads", "2", "-filter_complex",
+        "[0:v]select='$shots',setpts=N/(30*TB),fps=12,scale=896:-2:flags=lanczos,split[a][b];" +
+            "[a]palettegen=max_colors=224:stats_mode=diff[p];" +
+            "[b][p]paletteuse=dither=bayer:bayer_scale=4:diff_mode=rectangle[gif]",
+        "-map", "[gif]", "-loop", "0", "demo.gif")
+}
+
+tasks.register<Exec>("filmCut") {
+    group = "documentation"
+    description = "Cuts the takes into demo.mp4 by src/film/cut/demo.ffscript, then makes demo.gif (requires ffmpeg)."
+    workingDir = takes
+    // the order of the inputs is the order the script numbers them in: [0:v] to [7:a]
+    commandLine("ffmpeg", "-v", "error", "-y",
+        "-ss", "18", "-t", "4", "-i", "engine.mkv", "-ss", "18", "-t", "4", "-i", "engine.wav",
+        "-t", "6", "-i", "live.mkv", "-t", "6", "-i", "live.wav",
+        "-i", "LeadJam.mkv", "-i", "LeadJam.wav", "-i", "Return.mkv", "-i", "Return.wav",
+        "-filter_complex_threads", "3", "-filter_complex_script", file("src/film/cut/demo.ffscript").path,
+        "-map", "[film]", "-map", "[sound]", "-c:v", "libx264", "-preset", "veryfast", "-crf", "15",
+        "-threads", "5", "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "224k", "-movflags", "+faststart",
+        "demo.mp4")
+    finalizedBy(filmGif)
+}
+
+tasks.register<Exec>("filmShort") {
+    group = "documentation"
+    description = "Cuts demo-short.mp4, thirty seconds from the drop for posts, out of the cut demo.mp4 (requires ffmpeg)."
+    workingDir = takes
+    // film frames, each cut on a bar line so the music runs on: the Disco drop, its high-pass
+    // and two bars of its low-pass, two bars of the 303, then the talkbox to the end
+    val shots = listOf(780 to 1080, 1440 to 1506, 1768 to 2291)
+    val parts = shots.mapIndexed { i, (from, to) ->
+        val seconds = (to - from) / 30.0
+        "[0:v]trim=start_frame=$from:end_frame=$to,setpts=PTS-STARTPTS[v$i];" +
+            "[0:a]atrim=start=${from / 30.0}:end=${to / 30.0},asetpts=PTS-STARTPTS," +
+            "afade=t=in:d=0.005,afade=t=out:st=${seconds - 0.01}:d=0.01[a$i]"
+    }
+    val joined = shots.indices.joinToString("") { "[v$it][a$it]" } + "concat=n=${shots.size}:v=1:a=1[v][a]"
+    commandLine("ffmpeg", "-v", "error", "-y", "-i", "demo.mp4",
+        "-filter_complex", (parts + joined).joinToString(";"),
+        "-map", "[v]", "-map", "[a]", "-c:v", "libx264", "-preset", "slow", "-crf", "18",
+        "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "192k", "-movflags", "+faststart", "demo-short.mp4")
+}
+
 // JavaFX loads its native libraries (windows, graphics) through System.load. Since JDK 24 that
 // warns on every start unless native access is granted, and a later release will refuse it
 // outright, so every task that may bring JavaFX up grants it.

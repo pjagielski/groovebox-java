@@ -9,9 +9,9 @@ using only core Java APIs for audio: PCM buffers and Java Sound's `SourceDataLin
 
 🚧 Work in progress.
 
-[![The box playing its demos: a filter sweep, the mixer, the master effects and the echo knobs](docs/demo.gif)](docs/demo.mp4)
+[![Groovebox playing Disco and Da Funk with live effects and the Java audio engine view](docs/demo.gif)](docs/demo.mp4)
 
-▶️ The clip above is silent. [The same clip with sound](docs/demo.mp4) is 45 seconds long.
+▶️ [Watch the film with sound (1:16)](docs/demo.mp4) · Hear the **Disco** pad filter open, then listen as the lead grows from one voice to five. In **Da Funk**, follow the 303 as the drums and wah return.
 
 ![The box with a drum loop cut into sixteen slices, one to a pad](docs/loop.png)
 
