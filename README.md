@@ -11,9 +11,9 @@ Sixteen pads, a screen and a page of knobs: drums, a supersaw synth with 303-sty
 slicer and live performance effects. No samples are shipped and no native audio library is used:
 Java computes every sample and hands the PCM to Java Sound's `SourceDataLine`.
 
-[![Groovebox playing Disco and Da Funk with live effects and the Java audio engine view](docs/demo.gif)](docs/demo.mp4)
+[![Groovebox playing Disco and Da Funk with live effects and the Java audio engine view](docs/demo.gif)](https://www.youtube.com/watch?v=71gfYQYVhEg)
 
-**▶️ [Watch it with sound (1:16)](docs/demo.mp4)** · **📦 [Download](#-run)** for Windows, macOS
+**▶️ [Watch it with sound on YouTube (1:16)](https://www.youtube.com/watch?v=71gfYQYVhEg)** · **📦 [Download](#-run)** for Windows, macOS
 and Linux · 📖 [User guide](docs/user-guide.md) · 🔬 [Audio guide](https://pjagielski.github.io/groovebox-java/audio-guide.html)
 
 ## 🎹 What's in the box
