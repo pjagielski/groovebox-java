@@ -14,7 +14,7 @@ Java computes every sample and hands the PCM to Java Sound's `SourceDataLine`.
 [![Groovebox playing Disco and Da Funk with live effects and the Java audio engine view](docs/demo.gif)](docs/demo.mp4)
 
 **▶️ [Watch it with sound (1:16)](docs/demo.mp4)** · **📦 [Download](#-run)** for Windows, macOS
-and Linux · 📖 [User guide](docs/user-guide.md) · 🔬 [Audio guide](docs/audio-guide.html)
+and Linux · 📖 [User guide](docs/user-guide.md) · 🔬 [Audio guide](https://pjagielski.github.io/groovebox-java/audio-guide.html)
 
 ## 🎹 What's in the box
 
@@ -73,9 +73,9 @@ Press **Space** again to stop.
 📖 See the [user guide](docs/user-guide.md) for controls, MIDI and audio imports, session files,
 custom drum kits and configuration examples.
 
-🔬 The [interactive audio guide](docs/audio-guide.html) zooms in 7,000× on one bar of a
+🔬 The [interactive audio guide](https://pjagielski.github.io/groovebox-java/audio-guide.html) zooms in 7,000× on one bar of a
 pattern and follows a note from Java code to the speakers, with the real code beside each scene.
-Open the HTML file locally in a browser; **P** starts presenter mode.
+**P** starts presenter mode.
 
 ## 🛠️ Built with
 

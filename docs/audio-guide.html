@@ -126,7 +126,7 @@ private final AtomicReference&lt;AudioEngine.Jam&gt; jam
 Jam current = jams.get();</pre>
         <figcaption>Session.java · AudioEngine.java</figcaption>
       </figure>
-      <p class="src"><a href="../src/main/java/io/groovebox/session/Session.java">Session.java</a></p>
+      <p class="src"><a href="https://github.com/pjagielski/groovebox-java/blob/main/src/main/java/io/groovebox/session/Session.java">Session.java</a></p>
     </li>
     <li class="beat" data-say="A quarter of a beat is 125 ms. At 44,100 frames per second that is frame 5,513.">
       <span class="n">2 · TIMING</span>
@@ -142,7 +142,7 @@ Jam current = jams.get();</pre>
 }</pre>
         <figcaption>TempoMap.java, abridged</figcaption>
       </figure>
-      <p class="src"><a href="../src/main/java/io/groovebox/audio/TempoMap.java">TempoMap.java</a></p>
+      <p class="src"><a href="https://github.com/pjagielski/groovebox-java/blob/main/src/main/java/io/groovebox/audio/TempoMap.java">TempoMap.java</a></p>
     </li>
     <li class="beat" data-say="The engine renders 512 frames per call. The note falls 393 frames into block 10.">
       <span class="n">3 · BLOCKS</span>
@@ -180,7 +180,7 @@ renderVoices(voices, mix, gains, position,
         segmentStart, blockEnd, meters);</pre>
         <figcaption>Mix up to the hit, start it, carry on. LiveRenderer.renderNext</figcaption>
       </figure>
-      <p class="src"><a href="../src/main/java/io/groovebox/audio/AudioEngine.java">AudioEngine.java</a> (<code>LiveRenderer</code>) · <a href="../src/main/java/io/groovebox/synth/SynthEffects.java">SynthEffects.java</a></p>
+      <p class="src"><a href="https://github.com/pjagielski/groovebox-java/blob/main/src/main/java/io/groovebox/audio/AudioEngine.java">AudioEngine.java</a> (<code>LiveRenderer</code>) · <a href="https://github.com/pjagielski/groovebox-java/blob/main/src/main/java/io/groovebox/synth/SynthEffects.java">SynthEffects.java</a></p>
     </li>
     <li class="beat" data-say="One frame is a left and a right value, each packed into two bytes.">
       <span class="n">5 · OUTPUT FORMAT</span>
@@ -197,7 +197,7 @@ renderVoices(voices, mix, gains, position,
 }</pre>
         <figcaption>AudioEngine.java, encodePcm16</figcaption>
       </figure>
-      <p class="src"><a href="../src/main/java/io/groovebox/audio/Limiter.java">Limiter.java</a></p>
+      <p class="src"><a href="https://github.com/pjagielski/groovebox-java/blob/main/src/main/java/io/groovebox/audio/Limiter.java">Limiter.java</a></p>
     </li>
     <li class="beat" data-say="The queue buys time to render. On one Windows setup, the median pad response at the digital output was 71 ms with two blocks, 89 ms with four and 130 ms with eight.">
       <span class="n">6 · OUTPUT QUEUE</span>
@@ -276,7 +276,7 @@ for (Audition asked = auditions.poll();
     <div>
       <h3>Is the note in the right place?</h3>
       <p>Render a known note offline and check the frame where its signal begins. No audio device, no clock, and the answer is exact.</p>
-      <p class="src"><a href="../src/test/java/io/groovebox/audio/AudioEngineLiveTest.java">AudioEngineLiveTest.java</a></p>
+      <p class="src"><a href="https://github.com/pjagielski/groovebox-java/blob/main/src/test/java/io/groovebox/audio/AudioEngineLiveTest.java">AudioEngineLiveTest.java</a></p>
     </div>
     <div>
       <h3>How soon do I hear my hands?</h3>
