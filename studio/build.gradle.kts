@@ -2,10 +2,47 @@
 // the box's scope and engine diagram beside the code.
 plugins {
     kotlin("jvm")
+    application
 }
 
 dependencies {
     implementation(project(":ui"))
     implementation(project(":live-engine"))
     implementation(project(":live-host"))
+    // the editor: a text area that styles ranges of text and draws a gutter per line
+    implementation("org.fxmisc.richtext:richtextfx:0.11.8")
+}
+
+application {
+    mainClass = "io.groovebox.studio.StudioLauncher"
+    // The compiler runs in the same JVM as the audio thread. G1's pauses outlast a small output
+    // buffer and ZGC's do not (docs/plans/kotlin-live.md), and JavaFX loads its native libraries
+    // through System.load, which wants native access granted.
+    applicationDefaultJvmArgs = listOf("-XX:+UseZGC", "--enable-native-access=ALL-UNNAMED")
+}
+
+// Gradle runs a task named on its own in every project that has one, so with the application
+// plugin here `./gradlew run` at the root would start the studio beside the box. The root's run
+// stays the box's; the studio starts when its run is named by path, `./gradlew :studio:run`.
+val studioNamed = gradle.startParameter.taskNames.any { it.trimStart(':').startsWith("studio:") }
+tasks.named<JavaExec>("run") {
+    onlyIf("the studio starts only from :studio:run") { studioNamed }
+}
+
+// A picture of the studio playing, taken from its scene rather than the screen, into
+// build/shots/studio.png at the root: -Pscript=<file> opens that script in place of the sample.
+val shot = sourceSets.create("shot") {
+    compileClasspath += sourceSets.main.get().output + configurations.runtimeClasspath.get()
+    runtimeClasspath += output + compileClasspath
+}
+
+tasks.register<JavaExec>("studioShot") {
+    group = "documentation"
+    description = "Takes a picture of the studio on its fake engine into build/shots/studio.png (requires a display)."
+    dependsOn(shot.classesTaskName)
+    classpath = shot.runtimeClasspath
+    mainClass = "io.groovebox.studio.StudioShot"
+    jvmArgs("-XX:+UseZGC", "--enable-native-access=ALL-UNNAMED")
+    args(rootProject.layout.buildDirectory.file("shots/studio.png").get().asFile.path)
+    providers.gradleProperty("script").orNull?.let { args(file(it).path) }
 }
