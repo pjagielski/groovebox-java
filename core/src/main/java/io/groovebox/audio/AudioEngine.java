@@ -596,10 +596,13 @@ public final class AudioEngine {
     /**
      * Renders an endless song block by block. A loop is compiled from whatever the supplier returns
      * when the block about to be rendered reaches that loop's first beat; within the loop every hit
-     * is placed at its exact frame, as in {@link RenderSession}. Two things are taken up sooner, at
-     * the next block: the tempo, which re-times every hit not yet played, and the loop's length,
-     * which cuts the loop short or runs it on (see {@link #followLoopLength}). The render position
-     * never resets.
+     * is placed at its exact frame, as in {@link RenderSession}. The one exception is a jam that
+     * comes in during the loop's last moments with notes a synth renders whole that no jam before it
+     * had: there is no time left to render them off the audio thread, so that loop plays the jam as
+     * it stood a moment before, and the new one comes in at the loop after (see {@link #commit}).
+     * Two things are taken up sooner, at the next block: the tempo, which re-times every hit not
+     * yet played, and the loop's length, which cuts the loop short or runs it on (see
+     * {@link #followLoopLength}). The render position never resets.
      */
     final class LiveRenderer {
         // how far back a beat repeat can reach for its slice: more than the longest slice
@@ -609,6 +612,13 @@ public final class AudioEngine {
          * long enough that no synth reads the two as apart, short enough not to be heard as a chord.
          */
         private static final double LEGATO_BEATS = 1.0 / 16;
+        /**
+         * How long before a loop starts the jam it will play is settled, should a jam come in later
+         * that needs notes rendered. Longer than the preparing thread's settle and a new synth's
+         * render together (50 ms and up to 140 ms in a jam of DemoJam's size), short enough that
+         * a jam a little late is rarely late at all.
+         */
+        private static final double LOOKAHEAD_SECONDS = 0.3;
 
         private final Supplier<Jam> jams;
         private final PriorityBlockingQueue<ExternalNote> externalMelody;
@@ -619,6 +629,26 @@ public final class AudioEngine {
         // the newest jam waiting to be prepared for, and whether a preparation is under way to take it up
         private final AtomicReference<Jam> toPrepare = new AtomicReference<>();
         private final AtomicBoolean preparing = new AtomicBoolean();
+        // the jam settled on for the next loop, taken by the preparing thread before any other
+        private final AtomicReference<Jam> urgent = new AtomicReference<>();
+        // the jam the next loop plays, settled on LOOKAHEAD_SECONDS before it, unless one that needs
+        // nothing more rendered comes in after it; null until then
+        private Jam committed;
+        // whether the committed jam brought notes to render that no jam before it had
+        private boolean committedRenders;
+        // the jam a loop plays in place of the newer one it came in too late for: what the blocks
+        // read, gains and tempo and length, until that one's loop, so the loop is the old jam whole
+        // rather than its notes under the new one's gains
+        private Jam held;
+        // every note rendered whole that a loop has asked for, or will: kept by the audio thread
+        // alone, so which jam a loop plays turns on what came in when, never on how fast the
+        // preparing thread happened to be, and a render played faster than time is the same
+        private final Set<LiveSynthKey> known = new HashSet<>();
+        // the notes rendered whole of the jam last asked about, so a jam waiting on its loop is not
+        // compiled again at every block
+        private Jam keyed;
+        private List<LiveSynthKey> keyedNotes = List.of();
+        private final long lookaheadFrames = Math.round(LOOKAHEAD_SECONDS * sampleRate);
         private final Map<ShapeKey, Sample> shapeCache = new HashMap<>();
         private final VoiceSlot[] voices = new VoiceSlot[maxVoices];
         private final ArrayDeque<LiveHit> hits = new ArrayDeque<>();
@@ -777,21 +807,43 @@ public final class AudioEngine {
                 sound(asked);
             }
             if (scheduling) {
-                Jam jam = current;
-                if (jam != seen) {
-                    seen = jam;
-                    prepareAhead(jam);
+                if (current != seen) {
+                    seen = current;
+                    prepareAhead(current);
                 }
+                // the tempo of the block before: whether the loop is near enough to settle on needs no more
+                if (committed == null && tempo.frameAt(nextLoopBeat) < blockEnd + lookaheadFrames) {
+                    commit(current);
+                    // the jam held off is the next loop's now, and is read from here on as any new jam is
+                    held = null;
+                }
+                boolean taking = takeNow;
+                if (taking) {
+                    // asked for now, and so heard now, notes rendered here and all, as it always was
+                    takeNow = false;
+                    held = null;
+                } else if (held == null && committed != null && committed != current && !isKnown(current)) {
+                    // too late for the loop settled on, so held off from now rather than from that
+                    // loop: the blocks between, the one that starts it among them, read the jam it plays
+                    held = committed;
+                }
+                Jam jam = held != null ? held : current;
                 playing = channelsOf(jam);
                 gains.next(jam.song());
                 tempo = tempo.at(position, jam.song().bpm());
                 followLoopLength(jam);
-                if (takeNow) {
-                    takeNow = false;
+                if (taking) {
                     take(jam);
+                    if (committed != null) {
+                        // the loop after this one was settled on before the jam taken came in
+                        commit(jam);
+                    }
                 }
                 while (tempo.frameAt(nextLoopBeat) < blockEnd) {
-                    compileNextLoop(jam);
+                    Jam loop = committed != null && committed != current && !isKnown(current) ? committed : current;
+                    compileNextLoop(loop);
+                    committed = null;
+                    held = loop != current ? loop : null;
                 }
             } else {
                 gains.hold();
@@ -1130,6 +1182,11 @@ public final class AudioEngine {
             }
             double into = tempo.beatAt(position) - loop.startBeat();
             if (wanted > length) {
+                if (!isKnown(jam) || jam == committed && committedRenders) {
+                    // its notes would be rendered here, in this block, so it starts where this loop
+                    // ends instead, with that time to render them, as a new jam comes in
+                    return;
+                }
                 queue(jam, loop.startBeat(), length, wanted);
                 setLength(loop, jam.song(), wanted);
                 return;
@@ -1412,6 +1469,7 @@ public final class AudioEngine {
                 case Drum drum -> drumSample(drum, note, transport, shapeCache);
                 case Voice.Pitch pitch -> {
                     LiveSynthKey key = keyFor(synth, pitch, note, glide, transport);
+                    known.add(key);
                     Sample ready = synthCache.get(key);
                     if (ready != null) {
                         yield ready;
@@ -1448,17 +1506,56 @@ public final class AudioEngine {
             }
         }
 
+        /**
+         * Settles on the jam the next loop will play, a little before it starts: its notes rendered
+         * whole are asked for now, ahead of any other jam's, and are known from here on. A jam that
+         * comes in later is played in this one's place only if it needs nothing more rendered - a
+         * drum, a gain, a live synth changed - as rendering it now would fall to the block that
+         * starts the loop. Otherwise it comes in at the loop after, with that loop's time to render.
+         */
+        private void commit(Jam jam) {
+            committedRenders = !isKnown(jam);
+            committed = jam;
+            known.addAll(keyedNotes);
+            urgent.set(jam);
+            if (preparing.compareAndSet(false, true)) {
+                PREPARING.execute(this::prepareWaiting);
+            }
+        }
+
+        /** Whether every note {@code jam} renders whole has been asked for already. Audio thread only. */
+        private boolean isKnown(Jam jam) {
+            if (jam != keyed) {
+                keyed = jam;
+                keyedNotes = wholeNotes(jam);
+            }
+            return known.containsAll(keyedNotes);
+        }
+
         private void prepareWaiting() {
             try {
-                Jam jam;
-                while (settled() && (jam = toPrepare.getAndSet(null)) != null) {
+                while (true) {
+                    // a committed jam is wanted by a set time: no settle, and before the newest
+                    Jam jam = urgent.getAndSet(null);
+                    if (jam == null) {
+                        if (!settled()) {
+                            break;
+                        }
+                        jam = urgent.getAndSet(null);
+                        if (jam == null) {
+                            jam = toPrepare.getAndSet(null);
+                        }
+                        if (jam == null) {
+                            break;
+                        }
+                    }
                     prepare(jam);
                 }
             } finally {
                 preparing.set(false);
             }
             // one that came in between the last look and the flag going down; none once told to stop
-            if (!Thread.currentThread().isInterrupted() && toPrepare.get() != null
+            if (!Thread.currentThread().isInterrupted() && (toPrepare.get() != null || urgent.get() != null)
                     && preparing.compareAndSet(false, true)) {
                 PREPARING.execute(this::prepareWaiting);
             }
@@ -1481,9 +1578,23 @@ public final class AudioEngine {
 
         /** The notes {@link #queue} would render for {@code jam}, rendered now, those it has already left alone. */
         private void prepare(Jam jam) {
+            for (LiveSynthKey key : wholeNotes(jam)) {
+                if (!synthCache.containsKey(key)) {
+                    try {
+                        synthCache.putIfAbsent(key, renderWhole(key));
+                    } catch (RuntimeException failed) {
+                        // left to the block that queues the note, which fails where it is seen
+                    }
+                }
+            }
+        }
+
+        /** The notes of {@code jam} that a synth renders whole, as {@link #queue} would ask for them. Any thread. */
+        private List<LiveSynthKey> wholeNotes(Jam jam) {
             Song song = jam.song();
             Transport transport = new Transport(song.bpm(), sampleRate);
             List<List<Note>> byTrack = PatternCompiler.compileByTrack(song);
+            List<LiveSynthKey> found = new ArrayList<>();
             for (int track = 0; track < byTrack.size(); track++) {
                 PitchSynth synth = jam.synthFor(track);
                 // a live synth plays its voices as they sound, and an external one is sent its notes
@@ -1492,19 +1603,12 @@ public final class AudioEngine {
                 }
                 for (Slides.Played played : Slides.of(byTrack.get(track))) {
                     Note note = played.note();
-                    if (note.velocity() <= 0.0f || !(note.voice() instanceof Voice.Pitch pitch)) {
-                        continue;
-                    }
-                    LiveSynthKey key = keyFor(synth, pitch, note, played.glide(), transport);
-                    if (!synthCache.containsKey(key)) {
-                        try {
-                            synthCache.putIfAbsent(key, renderWhole(key));
-                        } catch (RuntimeException failed) {
-                            // left to the block that queues the note, which fails where it is seen
-                        }
+                    if (note.velocity() > 0.0f && note.voice() instanceof Voice.Pitch pitch) {
+                        found.add(keyFor(synth, pitch, note, played.glide(), transport));
                     }
                 }
             }
+            return found;
         }
     }
 
