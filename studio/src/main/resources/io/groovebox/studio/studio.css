@@ -1,0 +1,159 @@
+/*
+ * The studio in the box's colours: a light body with dark screens, as the box has. The -look-*
+ * colours are set on the root from io.groovebox.ui.Look, so a change there reaches both.
+ */
+.studio {
+    -fx-background-color: -look-room;
+    -fx-font-family: "Segoe UI", "Helvetica Neue", sans-serif;
+}
+
+.transport {
+    -fx-background-color: -look-body;
+    -fx-border-color: transparent transparent -look-body-edge transparent;
+}
+
+.transport .button {
+    -fx-background-color: -look-body-edge, #f7f5ef;
+    -fx-background-insets: 0, 1;
+    -fx-background-radius: 6, 5;
+    -fx-text-fill: -look-ink;
+    -fx-padding: 5 12 5 12;
+}
+
+.transport .button:hover {
+    -fx-background-color: -look-body-edge, -look-pad-hit;
+}
+
+#studio-play {
+    -fx-background-color: -look-play;
+    -fx-text-fill: white;
+    -fx-font-weight: bold;
+}
+
+.transport .readout {
+    -fx-background-color: -look-screen;
+    -fx-background-radius: 5;
+    -fx-text-fill: -look-screen-text;
+    -fx-font-family: "Consolas", monospace;
+    -fx-font-size: 14px;
+    -fx-padding: 5 10 5 10;
+}
+
+.split-pane {
+    -fx-background-color: -look-room;
+    -fx-padding: 0;
+}
+
+.split-pane > .split-pane-divider {
+    -fx-background-color: -look-body-edge;
+    -fx-padding: 0 1 0 1;
+}
+
+.views {
+    -fx-background-color: -look-room;
+}
+
+/* the code, on a screen of its own */
+.code-area {
+    -fx-background-color: -look-screen;
+    -fx-font-family: "Consolas", "JetBrains Mono", monospace;
+    -fx-font-size: 14px;
+}
+
+.code-area .text {
+    -fx-fill: #d8e6df;
+}
+
+.code-area .caret {
+    -fx-stroke: -look-playhead;
+}
+
+.code-area .selection {
+    -fx-fill: #33493f;
+}
+
+.code-area .keyword {
+    -fx-fill: #f0997b;
+    -fx-font-weight: bold;
+}
+
+.code-area .dsl {
+    -fx-fill: -look-cell-on;
+}
+
+.code-area .string {
+    -fx-fill: #fac775;
+}
+
+.code-area .number {
+    -fx-fill: #b5a8f0;
+}
+
+.code-area .comment {
+    -fx-fill: -look-screen-dim;
+    -fx-font-style: italic;
+}
+
+.code-area .error {
+    -rtfx-underline-color: #ff5f56;
+    -rtfx-underline-width: 1.6;
+    -rtfx-underline-dash-array: 3 2;
+    -rtfx-underline-cap: butt;
+}
+
+.code-area .warning {
+    -rtfx-underline-color: #ef9f27;
+    -rtfx-underline-width: 1.2;
+    -rtfx-underline-dash-array: 3 2;
+    -rtfx-underline-cap: butt;
+}
+
+.code-area .gutter {
+    -fx-background-color: -look-screen-row;
+    -fx-padding: 0 4 0 0;
+}
+
+.code-area .lineno {
+    -fx-background-color: transparent;
+    -fx-text-fill: -look-screen-dim;
+    -fx-font-family: "Consolas", monospace;
+    -fx-font-size: 14px;
+}
+
+.code-area .gutter-mark {
+    -fx-min-width: 8;
+    -fx-min-height: 8;
+    -fx-max-width: 8;
+    -fx-max-height: 8;
+    -fx-background-radius: 4;
+    -fx-background-color: transparent;
+}
+
+.code-area .gutter-mark.error {
+    -fx-background-color: #ff5f56;
+}
+
+.code-area .gutter-mark.warning {
+    -fx-background-color: #ef9f27;
+}
+
+.diagnostic-popup {
+    -fx-background-color: -look-ink;
+    -fx-text-fill: #f1efe8;
+    -fx-padding: 4 8 4 8;
+    -fx-background-radius: 4;
+    -fx-font-family: "Consolas", monospace;
+}
+
+.status-line {
+    -fx-background-color: -look-body;
+    -fx-border-color: -look-body-edge transparent transparent transparent;
+}
+
+.status {
+    -fx-text-fill: -look-ink;
+}
+
+.status.failed {
+    -fx-text-fill: #b3261e;
+}
