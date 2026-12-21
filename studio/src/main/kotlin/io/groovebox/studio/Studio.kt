@@ -1,10 +1,14 @@
 package io.groovebox.studio
 
 import io.groovebox.audio.AudioEngine
+import io.groovebox.live.LiveJam
 import io.groovebox.live.engine.FakeLiveEngine
+import io.groovebox.live.engine.GrooveboxLiveEngine
 import io.groovebox.live.engine.LiveEngine
+import io.groovebox.live.host.Diagnostic
 import io.groovebox.live.host.Evaluation
 import io.groovebox.live.host.FakeScriptHost
+import io.groovebox.live.host.KotlinScriptHost
 import io.groovebox.live.host.ScriptHost
 import io.groovebox.ui.EngineView
 import io.groovebox.ui.Look
@@ -41,19 +45,19 @@ import java.nio.file.Path
  * right, a transport bar above and a status line below. Ctrl+Enter evaluates the script and the
  * engine plays the jam it makes from the next loop; Ctrl+Shift+Enter plays it at once.
  *
- * Until the script host and the engine bridge of phase 1 are in, it runs on their fakes: the host
+ * Scripts are compiled by the Kotlin compiler in this JVM and played by the groovebox's engine.
+ * With `--fake` it runs on their fakes instead, as the pictures for the docs are taken: the host
  * reports an error wherever the word `error` is, and the engine plays nothing but keeps time.
  */
 class Studio : Application() {
-    // the fakes stand in for live-host and live-engine until phase 2 wires the real ones
-    private val fakeEngine = FakeLiveEngine()
-    private val clock = FakeEngineClock(fakeEngine)
-    private val engine: LiveEngine = fakeEngine
-    private val host: ScriptHost = FakeScriptHost()
+    private lateinit var engine: LiveEngine
+    private lateinit var host: ScriptHost
+    // only the fake engine needs the frames to keep its time; the real one keeps its own
+    private var clock: FakeEngineClock? = null
 
     private val editor = ScriptEditor()
     private val scope = ScopeView(VIEW_WIDTH, VIEW_HEIGHT)
-    private val engineView = EngineView(VIEW_WIDTH, VIEW_HEIGHT, engine.engineSource, NoMasterFilter, {}, {})
+    private lateinit var engineView: EngineView
     private val play = Button("Play")
     private val stop = Button("Stop")
     private val bpm = Label(Readouts.bpm(120.0))
@@ -69,6 +73,18 @@ class Studio : Application() {
 
     override fun start(stage: Stage) {
         this.stage = stage
+        val fake = FAKE in parameters.unnamed
+        if (fake) {
+            val fakeEngine = FakeLiveEngine()
+            engine = fakeEngine
+            clock = FakeEngineClock(fakeEngine)
+            host = FakeScriptHost()
+        } else {
+            engine = GrooveboxLiveEngine()
+            // warms the compiler up at once, while the window opens, so the first Ctrl+Enter is quick
+            host = KotlinScriptHost()
+        }
+        engineView = EngineView(VIEW_WIDTH, VIEW_HEIGHT, engine.engineSource, NoMasterFilter, {}, {})
         val root = BorderPane(SplitPane(editor.node, views()), transportBar(), null, statusLine(), null)
         root.styleClass += "studio"
         root.style = palette()
@@ -79,7 +95,7 @@ class Studio : Application() {
         stage.minWidth = 900.0
         stage.minHeight = 600.0
 
-        val path = parameters.raw.firstOrNull()?.let { Path.of(it) }
+        val path = parameters.unnamed.firstOrNull { it != FAKE }?.let { Path.of(it) }
         if (path != null) open(path) else show(ScriptFiles.sample(), null)
         editor.area.textProperty().addListener { _, _, _ -> title() }
         stage.setOnCloseRequest { close() }
@@ -178,12 +194,12 @@ class Studio : Application() {
         }
     }
 
-    private fun evaluated(result: Evaluation, takeNow: Boolean, evaluation: Int) {
+    private fun evaluated(evaluated: Evaluation, takeNow: Boolean, evaluation: Int) {
         // the host supersedes old requests itself; this only keeps a late answer off the screen
-        if (evaluation != evaluations || result is Evaluation.Superseded) return
+        if (evaluation != evaluations || evaluated is Evaluation.Superseded) return
+        val result = published(evaluated, engine::publish)
         when (result) {
             is Evaluation.Success -> {
-                engine.publish(result.jam)
                 if (takeNow) engine.takeNow()
                 jamBpm = result.jam.bpm
                 editor.showDiagnostics(result.warnings)
@@ -200,7 +216,7 @@ class Studio : Application() {
 
     private val timer = object : AnimationTimer() {
         override fun handle(now: Long) {
-            clock.tick(now)
+            clock?.tick(now)
             val live = engine.live()
             if (live !== observed) {
                 observed = live
@@ -285,7 +301,26 @@ class Studio : Application() {
         override fun toggle() {}
     }
 
-    private companion object {
+    internal companion object {
+        /** The argument that runs the studio on the fake host and engine, silently. */
+        const val FAKE = "--fake"
+
+        /**
+         * [evaluation] as it came out once its jam was given to [publish]: a script can compile and
+         * run and still make a jam the engine cannot play, a synth it does not have or an effect
+         * with nothing to play it, and that is an error in the script like any other.
+         */
+        fun published(evaluation: Evaluation, publish: (LiveJam) -> Unit): Evaluation {
+            if (evaluation !is Evaluation.Success) return evaluation
+            return try {
+                publish(evaluation.jam)
+                evaluation
+            } catch (refused: IllegalArgumentException) {
+                val error = Diagnostic(Diagnostic.Severity.ERROR, refused.message ?: "the engine cannot play this jam")
+                Evaluation.Failure(evaluation.warnings + error, evaluation.timings)
+            }
+        }
+
         // the box's own size for its scope and engine page, which draw to fixed coordinates
         const val VIEW_WIDTH = 830.0
         const val VIEW_HEIGHT = 354.0

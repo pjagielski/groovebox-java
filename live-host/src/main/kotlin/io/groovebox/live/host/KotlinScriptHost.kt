@@ -1,5 +1,7 @@
 package io.groovebox.live.host
 
+import io.groovebox.live.JamBuilder
+
 import java.util.concurrent.CompletableFuture
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
@@ -74,9 +76,13 @@ class KotlinScriptHost(warmUp: Boolean = true) : ScriptHost {
     }
 
     override fun close() {
-        thread.shutdownNow()
+        // Not shutdownNow: an interrupt that lands while the compiler reads a jar closes the
+        // channel the compiler shares across the JVM, and every host after that fails to find even
+        // the standard library. The compile in hand finishes on its daemon thread, and nothing
+        // queued behind it runs, as the request waiting is superseded here.
+        thread.shutdown()
         waiting.getAndSet(null)?.result?.complete(Evaluation.Superseded)
-        // a warm-up cut short never says it is done otherwise
+        // a host closed before its warm-up is done does not wait for it to say so
         warmedUp.complete(null)
     }
 
@@ -99,7 +105,7 @@ class KotlinScriptHost(warmUp: Boolean = true) : ScriptHost {
         }
 
         // a new scope each run, so nothing of one script's tracks leaks into the next
-        val scope = JamScope()
+        val scope = JamBuilder()
         val runStart = System.nanoTime()
         val ran = host.runInCoroutineContext {
             host.evaluator(compiled.value, ScriptEvaluationConfiguration(evaluation) {
@@ -111,7 +117,7 @@ class KotlinScriptHost(warmUp: Boolean = true) : ScriptHost {
                 is ResultValue.Error -> return failure(value.error, source, compiled.value, warnings, compileTime, runStart)
                 is ResultValue.NotEvaluated -> null
                 else -> try {
-                    scope.build()
+                    scope.toJam()
                 } catch (e: Exception) {
                     return failure(e, source, compiled.value, warnings, compileTime, runStart)
                 }

@@ -30,6 +30,35 @@ class KotlinScriptHostTest {
     private fun evaluate(source: String) = host.evaluate(source.trimIndent()).get(60, TimeUnit.SECONDS)
 
     @Test
+    fun aScriptIsTheBodyOfAJamItsLooseNotesFindingTracksAndItsLengthSetLast() {
+        val result = evaluate("""
+            + repeat(1).sample(kick)
+            + repeat(2).phrase().synth("tb303")
+            track("pad") {
+                + repeat(4).phrase().synth("lead")
+                reverb(level = 0.5, drywet = 0.5, damp = 0.5)
+            }
+            beats = 8
+        """)
+
+        val jam = assertInstanceOf(Evaluation.Success::class.java, result).jam
+        assertEquals(listOf("pad", "drums", "tb303"), jam.tracks.map { it.name })
+        // every track is cut to the length the script set at its end, not the one it began with
+        assertEquals(listOf(2, 8, 4), jam.tracks.map { it.notes.size })
+    }
+
+    @Test
+    fun aTrackBlockCannotReachTheJamAroundIt() {
+        val result = evaluate("""
+            track("a") {
+                track("b") { }
+            }
+        """)
+
+        assertInstanceOf(Evaluation.Failure::class.java, result)
+    }
+
+    @Test
     fun aScriptMakesTheJamItDeclares() {
         val result = evaluate("""
             bpm = 124
@@ -150,6 +179,22 @@ class KotlinScriptHostTest {
         host.close()
 
         assertEquals(Evaluation.Superseded, waiting.get(10, TimeUnit.SECONDS))
+    }
+
+    @Test
+    fun closingAHostLetsTheScriptInHandFinishUninterrupted() {
+        // An interrupt that lands while the compiler reads a jar closes the channel the compiler
+        // shares across the JVM, and from then on no host finds even the standard library
+        // ("Unresolved reference 'listOf'"). So closing waits the one in hand out, as superseding does.
+        val other = KotlinScriptHost(warmUp = false)
+        Gate.reset()
+        val running = other.evaluate("io.groovebox.live.host.Gate.hold()\nbpm = 101")
+        assertTrue(Gate.started.await(60, TimeUnit.SECONDS))
+        other.close()
+        Gate.release.countDown()
+
+        val result = running.get(60, TimeUnit.SECONDS)
+        assertEquals(101.0, (result as? Evaluation.Success)?.jam?.bpm, result.toString())
     }
 }
 

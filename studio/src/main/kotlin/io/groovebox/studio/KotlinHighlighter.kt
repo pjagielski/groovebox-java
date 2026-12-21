@@ -38,6 +38,8 @@ object KotlinHighlighter {
         "amp", "params", "fx", "mute", "sample", "synth", "low", "high", "sharp", "flat",
         "Scale", "Chord", "Intervals", "LFO", "major", "minor", "pentatonic",
         "kick", "snare", "closedHat", "openHat", "clap", "fatKick",
+        "bpm", "beats", "beatsPerBar", "gain", "jam",
+        "lpf", "dist", "krush", "djf", "waveDist", "reverb", "delay",
     )
 
     /** The spans of [text] worth a colour, in order and never overlapping. */

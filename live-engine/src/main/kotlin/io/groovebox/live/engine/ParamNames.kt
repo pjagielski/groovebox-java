@@ -2,6 +2,7 @@ package io.groovebox.live.engine
 
 import io.groovebox.synth.ChannelFilter
 import io.groovebox.synth.EffectParams
+import io.groovebox.synth.Saturation
 import io.groovebox.synth.SynthParams
 import io.groovebox.synth.Waveform
 
@@ -84,23 +85,49 @@ object EffectNames {
                 .withDelayMillis(v.millis(v.get("echotime", "beats", default = 0.75f)))
                 .withDelayTone(v.get("tone", default = e.delayTone()))
         },
-        "reverb" to Effect(setOf("mix", "room", "size", "damp", "damping")) { e, v ->
-            e.withReverbMix(v.get("mix", default = 0.3f))
+        // punkt's track reverb is a level of a wet signal mixed drywet: here one mix, both at once
+        "reverb" to Effect(setOf("mix", "level", "drywet", "room", "size", "damp", "damping")) { e, v ->
+            e.withReverbMix((v.get("mix", "drywet", default = 0.3f) * v.get("level", default = 1f)).coerceIn(0f, 1f))
                 .withReverbSize(v.get("room", "size", default = e.reverbSize()))
                 .withReverbDamping(v.get("damp", "damping", default = e.reverbDamping()))
         },
-        "krush" to Effect(setOf("crush")) { e, v -> e.withCrush(v.get("crush", default = 0.5f)) },
+        // punkt's krush divides the sample rate by crush and cuts the bits; the box's crush is one
+        // amount from clean to wrecked, so it takes whichever of the two wrecks more. punkt's amp
+        // and sus faded each note out, which the box's envelopes already do.
+        "krush" to Effect(setOf("bits", "crush", "amp", "sus")) { e, v ->
+            val byRate = 1f - 1f / v.get("crush", default = 1f).coerceAtLeast(1f)
+            val byBits = (16f - v.get("bits", default = 16f)) / 16f
+            e.withCrush(maxOf(byRate, byBits).coerceIn(0f, 1f))
+        },
+        // punkt's DJ filter: 0 to 0.5 sweeps a low-pass from 20 Hz up to 10 kHz, 0.5 to 1 a high-pass.
+        // The box has no high-pass, so the upper half leaves the channel open; res is
+        // SuperCollider's reciprocal Q, 1 being no peak at all.
+        "djf" to Effect(setOf("cutoff", "res")) { e, v ->
+            val cutoff = v.get("cutoff", default = 0.5f)
+            if (cutoff >= 0.5f) e.filtered(ChannelFilter.OFF, e.filterCutoffHz(), e.filterResonance())
+            else e.filtered(ChannelFilter.TWO_POLE, (20.0 * Math.pow(500.0, cutoff / 0.5)).toFloat(),
+                (1f - v.get("res", default = 0.9f)).coerceIn(0f, 1f))
+        },
+        // folded rather than clipped, as punkt's fold2 did
+        "waveDist" to Effect(setOf("shape")) { e, v ->
+            e.driven(Saturation.FOLD, v.get("shape", default = 0.2f), e.outputTrim())
+        },
         "crush" to Effect(setOf("crush")) { e, v -> e.withCrush(v.get("crush", default = 0.5f)) },
         "duck" to Effect(setOf("depth", "millis")) { e, v ->
             e.withDuck(v.get("depth", default = 0.6f), v.get("millis", default = 250f))
         },
     )
 
+    // punkt's effects that the box has nothing to play with: a script that names one is told so,
+    // rather than that it misspelt a name it got right
+    private val unplayed = setOf("hpf", "squiz", "chop", "comp", "chorus")
+
     /** Every effect a script may use, in order. */
     fun known(): List<String> = effects.keys.sorted()
 
     /** Fails, listing the names there are, unless [name] is an effect with params [params]. */
     fun check(name: String, params: Collection<String>) {
+        require(name !in unplayed) { "The effect \"$name\" is punkt's and has no counterpart in the engine yet; it plays ${known()}" }
         val effect = effects[name] ?: throw IllegalArgumentException("Unknown effect \"$name\", expected one of ${known()}")
         val unknown = params.filter { it !in effect.params }
         require(unknown.isEmpty()) { "Unknown param ${unknown.joinToString()} of effect \"$name\", expected one of ${effect.params.sorted()}" }

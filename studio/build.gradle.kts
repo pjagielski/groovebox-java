@@ -27,6 +27,8 @@ application {
 val studioNamed = gradle.startParameter.taskNames.any { it.trimStart(':').startsWith("studio:") }
 tasks.named<JavaExec>("run") {
     onlyIf("the studio starts only from :studio:run") { studioNamed }
+    // the engine looks for the box's samples/ in the folder it starts in, as the box does
+    workingDir = rootDir
 }
 
 // A picture of the studio playing, taken from its scene rather than the screen, into
@@ -38,7 +40,7 @@ val shot = sourceSets.create("shot") {
 
 tasks.register<JavaExec>("studioShot") {
     group = "documentation"
-    description = "Takes a picture of the studio on its fake engine into build/shots/studio.png (requires a display)."
+    description = "Takes a picture of the studio on its fakes, silently, into build/shots/studio.png (requires a display)."
     dependsOn(shot.classesTaskName)
     classpath = shot.runtimeClasspath
     mainClass = "io.groovebox.studio.StudioShot"

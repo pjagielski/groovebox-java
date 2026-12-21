@@ -14,7 +14,8 @@ import kotlin.system.exitProcess
 
 /**
  * Takes a picture of the studio playing a script, from the scene itself rather than the screen,
- * so it works on a locked or a busy desktop. The fake engine makes no sound, so neither does this.
+ * so it works on a locked or a busy desktop. It runs the studio on its fakes, which make no
+ * sound, so neither does this.
  */
 object StudioShot {
     /** Writes the picture to the PNG named first in [args], of the script named second, if any. */
@@ -35,7 +36,7 @@ object StudioShot {
                 exitProcess(0)
             }
         }
-        Application.launch(Studio::class.java, *args.drop(1).toTypedArray())
+        Application.launch(Studio::class.java, Studio.FAKE, *args.drop(1).toTypedArray())
     }
 
     private fun write(image: javafx.scene.image.Image, out: Path) {

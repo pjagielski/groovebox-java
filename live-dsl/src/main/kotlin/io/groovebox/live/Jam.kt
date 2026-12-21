@@ -27,7 +27,7 @@ import io.groovebox.live.pattern.Synth
  * ```
  */
 fun jam(bpm: Number = 120, beats: Number = 8, beatsPerBar: Int = 4, body: JamBuilder.() -> Unit): LiveJam {
-    val builder = JamBuilder(bpm.toDouble(), beats.toDouble(), beatsPerBar)
+    val builder = JamBuilder(bpm, beats, beatsPerBar)
     body.invoke(builder)
     return builder.toJam()
 }
@@ -38,8 +38,12 @@ fun jam(bpm: Number = 120, beats: Number = 8, beatsPerBar: Int = 4, body: JamBui
  * sample (a drum voice or a sample file) to `drums` and a loop to the track named after it. That
  * way punkt's scripts, which had numbered tracks and no names, play as they are, and each synth
  * keeps a track, and so a voice, of its own from one jam to the next.
+ *
+ * It is also what a `*.live.kts` script runs on, so a script is the body of a `jam { }`: it sets
+ * `bpm = 124` and `beats = 8` as it pleases, before or after its patterns. Numbers are [Number]
+ * so that they read as they are written, without a `.0`.
  */
-class JamBuilder(var bpm: Double, beats: Double, var beatsPerBar: Int = 4) : PatternBuilder(beats) {
+class JamBuilder(var bpm: Number = 120, beats: Number = 8, var beatsPerBar: Int = 4) : PatternBuilder(beats) {
 
     private val tracks = LinkedHashMap<String, TrackBuilder>()
 
@@ -47,11 +51,16 @@ class JamBuilder(var bpm: Double, beats: Double, var beatsPerBar: Int = 4) : Pat
     fun track(name: String, body: TrackBuilder.() -> Unit = {}): TrackBuilder =
         tracks.getOrPut(name) { TrackBuilder(name, beats) }.apply(body)
 
+    /** The track called [name], playing [notes] and nothing else set. */
+    fun track(name: String, notes: Iterable<Note>): TrackBuilder = track(name) { +notes }
+
     /** Track [index], where the notes put on it with `.track(index)` go: punkt's `tracks[1]`. */
     fun track(index: Int, body: TrackBuilder.() -> Unit = {}): TrackBuilder = track(index.toString(), body)
 
     /** The jam: the tracks declared, in order, then the ones the top's patterns made. */
     fun toJam(): LiveJam {
+        // a track is as long as the jam, whatever the jam's length was when it was declared
+        tracks.values.forEach { it.beats = beats }
         val loose = build().groupBy(::trackOf)
         val names = (tracks.keys + loose.keys).distinct()
         val liveTracks = names.map { name ->
@@ -60,7 +69,7 @@ class JamBuilder(var bpm: Double, beats: Double, var beatsPerBar: Int = 4) : Pat
                 .sortedWith(compareBy(Note::beat, { it.midinote?.first() ?: 0 }))
             declared?.toTrack(notes) ?: LiveTrack(name, notes)
         }
-        return LiveJam(bpm, beats.toDouble(), liveTracks, beatsPerBar)
+        return LiveJam(bpm.toDouble(), beats.toDouble(), liveTracks, beatsPerBar)
     }
 
     private fun trackOf(note: Note): String = note.track?.toString() ?: when (note) {

@@ -262,6 +262,30 @@ Left for phase 2 by the workstreams:
   `delay`, `djf`, `comp`, `chorus` on a track; `lpf`, `hpf`, `djf`, `squiz`, `waveDist`, `dist`,
   `krush`, `chop` on a note. A drum's engine voice is `Drum.valueOf(sample.drum!!.name)`.
 
+Done in phase 2 so far (the studio plays scripts):
+
+- One receiver: a script is the body of a `jam { }`, run on A's `JamBuilder`; C's `JamScope`
+  is gone. `bpm` and `beats` take any number and may be set anywhere in the script, since
+  patterns are cut to the length only when the jam is built. `PatternBuilder` is a
+  `@DslMarker` scope, so a `track { }` block cannot declare a track, and `+` takes a note or a
+  list of notes as well as a pattern.
+- Effects: `reverb` takes punkt's `level` and `drywet` (one mix, their product), `krush` its
+  `bits` and rate `crush` (the box's one crush amount, the worse of the two), `djf` its 0–1
+  position (the low half a low-pass from 20 Hz to 10 kHz, the high half open: the box has no
+  high-pass), `waveDist` its `shape` (the FOLD saturation). `hpf`, `squiz`, `chop`, `comp`
+  and `chorus` fail with a message that names them punkt's and lists what plays.
+- The studio runs on `KotlinScriptHost` and `GrooveboxLiveEngine`; `--fake` gives the fakes,
+  which `studioShot` uses. A jam the engine refuses is an error in the status line and the old
+  jam plays on. `:studio:run` starts in the root, where `samples/` is. The sample script is a
+  jam body, tested through the real compiler and bridge; the highlighter knows the new names.
+- `KotlinScriptHost.close()` no longer interrupts its thread: an interrupt that landed while the
+  compiler read a jar closed a channel shared across the JVM, after which no host found the
+  standard library. It was a flaky host test (one run in four or six).
+
+Still open: the master filter (a stand-in), the bench `live` preset and a heavy script,
+`packageApp` for the studio, the guard against a script that never ends, and the dropout
+check below.
+
 Merge A, B, C, D (in that order), then wire them: the studio evaluates through `live-host`,
 publishes through `live-engine`, and draws the real scope and engine. Done when, end to end:
 
@@ -303,11 +327,12 @@ publishes through `live-engine`, and draws the real scope and engine. Done when,
 | Measurement in one JVM | done, results above |
 | Engine renders a new synth's notes ahead | done, eb6b8a0 |
 | Phase 0 | done on `live/0-split`, see "Phase 0 as built" |
-| C. Script host | merged (03135ba): `KotlinScriptHost`, receiver `JamScope`; cold compile 2.7 s, warm 250 ms |
+| C. Script host | merged (03135ba): `KotlinScriptHost`, receiver `JamScope` (now `JamBuilder`); cold compile 2.7 s, warm 250 ms |
 | A. DSL | merged (19e6e5c): punkt's builders, `melody`, `DrumVoice`, `jam { }`; scripts import `melody` |
 | D. Studio shell | merged (14acba3): RichTextFX editor, transport, status, scope and engine page on the fakes; `:studio:run`, `:studio:studioShot` |
 | B. Engine bridge | merged (cf17656): `GrooveboxLiveEngine`, `JamBridge`, `JamFollower`; knobs switch at the loop boundary with the notes, LFOs every sixteenth |
 | F. Loop lookahead | merged (50649e1): the next loop's jam is settled 300 ms before its boundary; a late jam with notes to render plays a loop later, one without plays on time |
 | E. Bench | merged (48db271): `:bench:bench`, `:bench:benchAll`, `-Ppunkt`; 93 ms buffer with ZGC, no heap cap |
 | Phase 1 | done; all six merged into `kotlin-live` |
-| Phase 2, 3 | not started |
+| Phase 2 | in progress: the studio plays scripts on the real host and engine; packaging, bench preset and master filter left |
+| Phase 3 | not started |

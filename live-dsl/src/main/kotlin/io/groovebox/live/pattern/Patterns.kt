@@ -143,10 +143,21 @@ fun <T> Sequence<T>.all(func: (T) -> T?, range: IntRange): Sequence<T> =
     }.filterNotNull()
 
 /**
+ * Keeps a script's builders to the scope they belong to: inside a `track { }` block, `track` and
+ * `bpm` of the jam around it are not reachable by accident.
+ */
+@DslMarker
+annotation class LiveDsl
+
+/**
  * Collects patterns with unary plus and cuts each to [beats]. The notes come out in the order they
  * play, and at the same beat from the lowest pitch up, so a pattern reads the same each time.
+ *
+ * [beats] may change until the notes are built: patterns are endless sequences and are cut only
+ * then, so a script may say `beats = 8` anywhere before it ends.
  */
-open class PatternBuilder(val beats: Number) {
+@LiveDsl
+open class PatternBuilder(var beats: Number) {
 
     private val sequences = mutableListOf<Sequence<Note>>()
 
@@ -156,6 +167,16 @@ open class PatternBuilder(val beats: Number) {
 
     operator fun List<Sequence<Note>>.unaryPlus() {
         this.forEach { sequences.add(it) }
+    }
+
+    /** One note, written out by hand. */
+    operator fun Note.unaryPlus() {
+        sequences.add(sequenceOf(this))
+    }
+
+    /** Notes written out by hand, or built elsewhere with [patterns]. */
+    operator fun Iterable<Note>.unaryPlus() {
+        sequences.add(this.asSequence())
     }
 
     fun build() = sequences
