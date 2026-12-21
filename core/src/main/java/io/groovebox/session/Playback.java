@@ -13,11 +13,12 @@ import java.io.IOException;
 import javax.sound.sampled.UnsupportedAudioFileException;
 
 /**
- * Play and stop for a jam, and the audio device behind them. Playing takes the device; stopping
- * lets the last notes, repeats and reverb die away on their own rather than cutting them. While
- * the jam is stopped, a sound asked for — a key of the roll, a slice — goes through a session that
- * plays no loop, opened at the first such sound, so nothing holds the device until someone wants
- * to hear something.
+ * Play and stop for a jam, and the audio device behind them. Stopping lets the last notes,
+ * repeats and reverb die away on their own rather than cutting them, and keeps the device: the
+ * session goes on playing silence, and a sound asked for while the jam is stopped — a key of the
+ * roll, a slice — goes through it. Play starts the jam on that same session. On Windows a line
+ * plays nothing for a third of a second after it starts, so a jam that opened its own was heard
+ * that late; {@link #warm} opens the device before the first Play for the same reason.
  *
  * <p>Also where the tracks that go out to an external synth are sent: whatever device is connected
  * when a note is due, or nowhere. Connecting and disconnecting happen while the jam plays.
@@ -27,9 +28,10 @@ public final class Playback {
     private final Supplier<AudioEngine.Jam> jam;
     // the jam playing; null while it is stopped
     private AudioEngine.LiveSession live;
-    // the jam last stopped, its tails left to die away until the next one starts
+    // a jam stopped on a session with another buffer than the one asked for now, its tails left to
+    // die away until the next one starts; the next starts on a session with the new buffer
     private AudioEngine.LiveSession ringing;
-    // a session that plays no loop, for sounds asked for while the jam is stopped
+    // the session the jam starts on, playing no loop: for sounds asked for while the jam is stopped
     private AudioEngine.LiveSession idle;
     private AudioEngine.OutputBuffer outputBuffer = AudioEngine.DEFAULT_OUTPUT_BUFFER;
     // read by the thread that sends notes out as well as set here, so always the output as it is now
@@ -68,7 +70,10 @@ public final class Playback {
         return outputBuffer;
     }
 
-    /** An idle audition line is reopened on demand so it can also use the new buffer. */
+    /**
+     * The buffer the jam plays with from the next Play on: an idle session is opened again with it
+     * at once, so that Play is not the one to wait for the device.
+     */
     public void setOutputBuffer(AudioEngine.OutputBuffer buffer) {
         if (outputBuffer == buffer) {
             return;
@@ -77,6 +82,21 @@ public final class Playback {
         if (idle != null) {
             idle.close();
             idle = null;
+            try {
+                warm();
+            } catch (LineUnavailableException busy) {
+                // then the next Play or audition opens it, and says so if it still cannot
+            }
+        }
+    }
+
+    /**
+     * Opens the audio device now, playing silence, so that the first Play is heard at once. Nothing
+     * if it is open already.
+     */
+    public void warm() throws LineUnavailableException {
+        if (live == null) {
+            idleSession();
         }
     }
 
@@ -90,13 +110,10 @@ public final class Playback {
             ringing.close();
             ringing = null;
         }
-        if (idle != null) {
-            // the jam is about to take the audio device; sounds go through its own session from now on
-            idle.close();
-            idle = null;
-        }
-        live = engine.playLive(jam, toMidi(), outputBuffer);
+        live = idleSession();
+        idle = null;
         live.setExternalLatencyMillis(externalLatencyMillis);
+        live.start();
     }
 
     /** The jam stops, but its last notes, repeats and reverb are left to die away on their own. */
@@ -104,23 +121,35 @@ public final class Playback {
         if (live == null) {
             return;
         }
-        live.release();
-        ringing = live;
+        if (live.outputBuffer() == outputBuffer) {
+            live.stop();
+            idle = live;
+        } else {
+            // a new buffer was asked for while it played: this one rings out and the next Play opens one
+            live.release();
+            ringing = live;
+        }
         live = null;
     }
 
-    /**
-     * What a sound asked for is heard through: the jam's own session while it plays, or one that
-     * plays no loop, opened now and kept until the jam starts.
-     */
-    public AudioEngine.LiveSession listening() throws LineUnavailableException {
-        if (live != null) {
-            return live;
+    /** The session the jam starts on, opened now if there is none that can start it. */
+    private AudioEngine.LiveSession idleSession() throws LineUnavailableException {
+        if (idle != null && !idle.canStart()) {
+            idle.close();
+            idle = null;
         }
         if (idle == null) {
-            idle = engine.openIdle(jam, outputBuffer);
+            idle = engine.openIdle(jam, toMidi(), outputBuffer);
         }
         return idle;
+    }
+
+    /**
+     * What a sound asked for is heard through: the jam's own session while it plays, or the one it
+     * starts on, opened now if it is not open yet.
+     */
+    public AudioEngine.LiveSession listening() throws LineUnavailableException {
+        return live != null ? live : idleSession();
     }
 
     /**

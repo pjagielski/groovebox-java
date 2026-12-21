@@ -80,7 +80,8 @@ class Studio : Application() {
             clock = FakeEngineClock(fakeEngine)
             host = FakeScriptHost()
         } else {
-            engine = GrooveboxLiveEngine()
+            // the device opened while the window does, so Play is heard at once; Play says so if it cannot be
+            engine = GrooveboxLiveEngine().also { runCatching { it.warm() } }
             // warms the compiler up at once, while the window opens, so the first Ctrl+Enter is quick
             host = KotlinScriptHost()
         }

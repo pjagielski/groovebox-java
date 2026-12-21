@@ -25,7 +25,12 @@ final class TempoMap {
     }
 
     static TempoMap starting(double bpm, int sampleRate) {
-        return new TempoMap(List.of(new Change(0, 0.0, checked(bpm))), sampleRate);
+        return startingAt(0, bpm, sampleRate);
+    }
+
+    /** The first beat at {@code frame}, at {@code bpm}: a jam started on a device already playing. */
+    static TempoMap startingAt(long frame, double bpm, int sampleRate) {
+        return new TempoMap(List.of(new Change(frame, 0.0, checked(bpm))), sampleRate);
     }
 
     /** This map with {@code bpm} from {@code frame} on; a change already at that frame is replaced. */

@@ -42,6 +42,12 @@ class GrooveboxLiveEngine(
 
     override val playing: Boolean get() = playback.playing()
 
+    /**
+     * Opens the audio device now, playing silence, so the first [play] is heard at once rather
+     * than after the device wakes. Throws if the device cannot be had; [play] tries again.
+     */
+    fun warm() = playback.warm()
+
     override fun play() {
         if (playing) return
         follower.started()
