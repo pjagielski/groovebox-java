@@ -11,7 +11,7 @@ in parallel, and phase 2 puts them together.
 ## What is already known
 
 Measured on 2026-12-21 (Windows 11, JDK 25 from IntelliJ's JBR) with the harness in
-[`kotlin-live-bench/`](kotlin-live-bench/): DemoJam playing on the engine, silent but fully
+[`bench/`](../../bench/): DemoJam playing on the engine, silent but fully
 rendered, while punkt's own `executeScript` recompiled a `live.kts` written in punkt's DSL thirty
 times, every two seconds, in the same JVM.
 
@@ -71,7 +71,7 @@ the new DSL module.
 | `live-engine` | Kotlin | DSL notes and params to `Song`/`Jam`, transport | new |
 | `live-host` | Kotlin | compiling and evaluating `*.live.kts` | new, from punkt's `live` |
 | `studio` | Kotlin | the editor app | new |
-| `bench` | Kotlin | the measurement harness, not in `test` | `kotlin-live-bench/` |
+| `bench` | Kotlin | the measurement harness, not in `test` | `docs/plans/kotlin-live-bench/`, done |
 
 Dependencies run one way: `studio` → `live-host`, `live-engine`, `ui`; `live-host` → `live-dsl`;
 `live-engine` → `live-dsl`, `core`; `box` → `ui` → `core`.
@@ -200,7 +200,7 @@ and draws the scope and diagram from a fake engine.
 
 ### E. Bench (`bench/**`)
 
-Move [`kotlin-live-bench/`](kotlin-live-bench/) into the build as the `bench` module (its own
+Move the harness that was in `docs/plans/kotlin-live-bench/` (now [`bench/`](../../bench/)) into the build as the `bench` module (its own
 task, never part of `test`), playing through `live-engine` and `live-host` once they exist and
 through punkt's `executeScript` until then. Keep the report: compile times, the lowest device
 queue, the longest block, and the pauses from `-Xlog:safepoint`. It is how phase 2 shows it did
@@ -253,6 +253,10 @@ Left for phase 2 by the workstreams:
   tempo, gains and length; a late `takeNow` still renders in the audio thread, on purpose.
   "`waiting`" in F's brief is `Session.waiting(Song)`: it still holds, since a jam deferred
   that way differs in its notes.
+- E: the bench measures through the `ScriptHost` and `LiveEngine` contracts (`--host`,
+  `--engine` take a class name); add a `live` preset for `KotlinScriptHost` and
+  `GrooveboxLiveEngine` and a `.live.kts` that carries a whole jam's load, since the real engine
+  plays the script alone, not DemoJam under it.
 - A: `chop` carries only `"chop" to n`; the engine works out the beat length. `.track(n)` can
   put several synths on one track, so B needs a rule for that. Effect names to map: `reverb`,
   `delay`, `djf`, `comp`, `chorus` on a track; `lpf`, `hpf`, `djf`, `squiz`, `waveDist`, `dist`,
@@ -304,5 +308,6 @@ publishes through `live-engine`, and draws the real scope and engine. Done when,
 | D. Studio shell | merged (14acba3): RichTextFX editor, transport, status, scope and engine page on the fakes; `:studio:run`, `:studio:studioShot` |
 | B. Engine bridge | merged (cf17656): `GrooveboxLiveEngine`, `JamBridge`, `JamFollower`; knobs switch at the loop boundary with the notes, LFOs every sixteenth |
 | F. Loop lookahead | merged (50649e1): the next loop's jam is settled 300 ms before its boundary; a late jam with notes to render plays a loop later, one without plays on time |
-| E | in progress |
+| E. Bench | merged (48db271): `:bench:bench`, `:bench:benchAll`, `-Ppunkt`; 93 ms buffer with ZGC, no heap cap |
+| Phase 1 | done; all six merged into `kotlin-live` |
 | Phase 2, 3 | not started |
