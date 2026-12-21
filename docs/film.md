@@ -54,7 +54,7 @@ Scatter and engine views to the last card. The shots are film frames in
 ## Change the performance
 
 Skip recording for edits to titles, timing, framing or export levels. To change
-what happens in the app, edit [FilmTake.java](../src/film/java/io/groovebox/app/FilmTake.java)
+what happens in the app, edit [FilmTake.java](../box/src/film/java/io/groovebox/app/FilmTake.java)
 and record only the affected take in the restored folder. Then repeat `filmCut`.
 
 ```powershell
@@ -79,15 +79,15 @@ the default sounds. Reusing the archived Return pair needs no kit. Da Funk is
 not under **Load demo**; the take starts `DaFunkJam` itself and loads that kit.
 
 `FilmTake` opens an invisible stage and drives the app through its controls.
-[SilentOutput](../src/film/java/io/groovebox/app/SilentOutput.java) supplies the
-audio clock without speaker playback. [FilmTape](../src/film/java/io/groovebox/audio/FilmTape.java)
+[SilentOutput](../box/src/film/java/io/groovebox/app/SilentOutput.java) supplies the
+audio clock without speaker playback. [FilmTape](../box/src/film/java/io/groovebox/audio/FilmTape.java)
 records stereo PCM at 44.1 kHz from Play. Each JavaFX snapshot is timed from
 `live.playedSeconds()`. A late pulse repeats a frame to keep the video at 30 fps.
 Check control IDs and knob indices after UI changes.
 
 ## Edit and verify
 
-- [demo.ffscript](../src/film/cut/demo.ffscript) numbers inputs in the order
+- [demo.ffscript](../box/src/film/cut/demo.ffscript) numbers inputs in the order
   passed by Gradle. Each video has its own WAV. Before concatenation, volume
   curves use seconds within the take. After concatenation, captions and
   progress marks use film seconds, and the split and GIF shots use zero-based

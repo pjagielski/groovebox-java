@@ -65,7 +65,7 @@ the new DSL module.
 | Module | Language | What | From |
 |---|---|---|---|
 | `core` | Java | `model`, `audio`, `synth`, `livecode`, `midi`, `session` | today's `src/main`, no JavaFX |
-| `ui` | Java | `controls`, `MonitorCanvas`, `ScopeView`, `EngineDiagram` | moved out of `app`, made public |
+| `ui` | Java | `controls`, `ScopeView`, `EngineView` and their canvas, `Look` | moved out of `app`, made public |
 | `box` | Java | the groovebox app, packaging, film, shots, reel | the rest of today's build |
 | `live-dsl` | Kotlin | patterns, melody, scales, chords, params, LFOs | ported from punkt |
 | `live-engine` | Kotlin | DSL notes and params to `Song`/`Jam`, transport | new |
@@ -73,7 +73,8 @@ the new DSL module.
 | `studio` | Kotlin | the editor app | new |
 | `bench` | Kotlin | the measurement harness, not in `test` | `kotlin-live-bench/` |
 
-Dependencies run one way: `studio` → `live-host`, `live-engine`, `ui` → `live-dsl`, `core`.
+Dependencies run one way: `studio` → `live-host`, `live-engine`, `ui`; `live-host` → `live-dsl`;
+`live-engine` → `live-dsl`, `core`; `box` → `ui` → `core`.
 
 ## Phase 0: the split and the contracts (one agent, first)
 
@@ -100,6 +101,38 @@ alongside it.
      message), with a fake.
 4. Done when the box builds, runs and packages exactly as before, all tests pass (442 at the
    time of writing), and the empty modules compile.
+
+## Phase 0 as built
+
+Where the contracts came out differently from the sketch above, the code is what counts:
+
+- `EngineSource` is in `core` (`io.groovebox.session`), not `ui`: `Session` implements it and
+  `live-engine` hands one out, and neither may depend on `ui`. Lanes are read by index
+  (`lanes`, `laneName`, `laneChannels`, `muted`, `heard`, `setMuted`, `masterMuted`), and
+  `revision()` changes whenever they may have, so the page reads them again only then.
+- `ui` has `EngineView` as well as the diagram, so the studio gets the whole engine page with
+  its mute buttons. Its master filter switch is the interface `MasterFilter`; the box's XY pad
+  gives one with `masterFilter()`. `Playhead` is the bar and sixteenth clock the views share.
+- `LiveJam` and `LiveTrack` are in `live-dsl` (package `io.groovebox.live`): a script makes one,
+  so the host needs the DSL and not the engine. A jam is a loop of `lengthBeats` at `bpm`, its
+  tracks known by name from one jam to the next.
+- `LiveEngine` gives `live(): AudioEngine.LiveSession?` in place of `scope()` and `monitor()`,
+  since `ScopeView` and `EngineView` observe a session; also `playing` and `close()`.
+- `ScriptHost.evaluate` returns a `CompletableFuture<Evaluation>`, which never fails.
+  `Evaluation` is `Success` (jam, timings, warnings), `Failure` (diagnostics, timings) or
+  `Superseded`. A `Diagnostic` has a severity, a message and a 1-based range.
+- `Computable.compute(beat)` takes only the beat: punkt's `State` was SuperCollider's.
+  `MidiOut` is not copied; `LFO` and the builders are A's.
+- Packages: `io.groovebox.live.pattern`, `.param`, `.fx` (A adds `.melody`),
+  `io.groovebox.live.engine`, `io.groovebox.live.host`, and `io.groovebox.studio`.
+- The fakes: `FakeLiveEngine` keeps what is published and moves its playhead on `advance`;
+  `FakeScriptHost` reports an error wherever the word `error` is, and otherwise makes a silent
+  track for each line starting `track`.
+- `studio` has a build file and no code; D adds the application plugin and RichTextFX. `bench`
+  is not a module yet; E makes it.
+- The box's jars are `groovebox-core`, `groovebox-ui` and `groovebox-java`; its install folder is
+  `box/build/install/groovebox-java`. The package, the takes, the shots and the reel stay in the
+  root's `build`.
 
 ## Phase 1: five workstreams in parallel
 
@@ -129,7 +162,8 @@ Implement `LiveEngine` on `AudioEngine.playLive` and `Playback`:
   thread reads params through a volatile record the moment they change;
 - punkt's synth names map onto the box's (`tb303` to `acid`, `lead` to `anthem`, `tr808` to
   `sub`, …), unknown names fail with the list of known ones;
-- position, scope and engine monitor are passed through.
+- position and the live session are passed through; the scope and the engine page attach
+  their own taps to the session, as in the box.
 
 Done when a test renders a jam offline (as `AudioEngineLiveTest` does, no device) and hears the
 notes, the synth and a changed param.
@@ -237,6 +271,6 @@ publishes through `live-engine`, and draws the real scope and engine. Done when,
 |---|---|
 | Measurement in one JVM | done, results above |
 | Engine renders a new synth's notes ahead | done, eb6b8a0 |
-| Phase 0 | not started |
+| Phase 0 | done on `live/0-split`, see "Phase 0 as built" |
 | A–F | not started |
 | Phase 2, 3 | not started |

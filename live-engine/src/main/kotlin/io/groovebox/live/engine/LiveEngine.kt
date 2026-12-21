@@ -1,0 +1,41 @@
+package io.groovebox.live.engine
+
+import io.groovebox.audio.AudioEngine
+import io.groovebox.live.LiveJam
+import io.groovebox.session.EngineSource
+
+/**
+ * The groovebox engine as the studio plays it: a [LiveJam] published at any time is heard from
+ * the next loop boundary on, as in the box, or at once after [takeNow].
+ *
+ * The scope and the engine page attach their own taps to [live], as they do in the box, so the
+ * engine hands out the session rather than a scope and a monitor of its own.
+ */
+interface LiveEngine : AutoCloseable {
+    /** Starts playing the newest jam from its first beat; does nothing while playing. */
+    fun play()
+
+    /** Stops playing; the newest jam stays, to play again. */
+    fun stop()
+
+    /** Whether the engine is playing. */
+    val playing: Boolean
+
+    /** Makes [jam] the newest, heard from the next loop boundary on. */
+    fun publish(jam: LiveJam)
+
+    /** Plays the newest jam now rather than at the next boundary. */
+    fun takeNow()
+
+    /** Where the playhead is in the loop that sounds, or null while stopped. */
+    fun position(): AudioEngine.Position?
+
+    /** The session playing, for the scope and the engine page to watch, or null while stopped. */
+    fun live(): AudioEngine.LiveSession?
+
+    /** The jam's tracks as the engine page shows and mutes them. */
+    val engineSource: EngineSource
+
+    /** Stops and lets go of the audio device. */
+    override fun close() = stop()
+}
