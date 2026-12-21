@@ -1,0 +1,242 @@
+# Kotlin live coding on the groovebox engine
+
+A plan for a live-coding studio: Kotlin code in an editor of its own, played by the groovebox
+engine in the same JVM, with the engine diagram and the scope of the box beside the code. It is
+punkt's idea (patterns as Kotlin data, reloaded while they play) without SuperCollider.
+
+The plan is written so that several agents can work on it at once, each on its own branch and
+its own files. Phase 0 comes first and is one agent's; after it the workstreams of phase 1 run
+in parallel, and phase 2 puts them together.
+
+## What is already known
+
+Measured on 2026-12-21 (Windows 11, JDK 25 from IntelliJ's JBR) with the harness in
+[`kotlin-live-bench/`](kotlin-live-bench/): DemoJam playing on the engine, silent but fully
+rendered, while punkt's own `executeScript` recompiled a `live.kts` written in punkt's DSL thirty
+times, every two seconds, in the same JVM.
+
+- **Compiling in the same process is fine.** With the default 93 ms output buffer, thirty
+  recompiles left the device queue at 52–55 ms at its lowest, exactly as low as with no
+  compiles at all, under both G1 and ZGC. No dropout.
+- **A small buffer needs ZGC.** At 23 ms, G1's pauses (up to 28 ms) are longer than the
+  buffer and it drops out even with nothing compiling. ZGC's pauses stay under 2 ms (under 5 ms
+  with a 512 MB heap). Launch the studio with `-XX:+UseZGC`.
+- **Compile times.** The first compile is 2.5–2.9 s, cold; after that 150–500 ms, about 200 ms
+  in the middle. The JVM with the Kotlin compiler in it held about 2.1 GB.
+- **Synths must be the live ones.** A synth taken straight from `Sounds.resolveSynth` renders
+  each note whole; the engine used to do that in the audio thread, in the block that starts the
+  loop, which took 115–140 ms for a new track (fixed in eb6b8a0: those notes are now rendered
+  ahead on a thread of their own). `Instrument.of(name).synth()` gives the `LiveNovasawSynth`
+  that renders voices as they play, never showed a spike, and has knobs and effects besides.
+  The bridge uses it.
+- **What is left in the engine.** A jam that arrives within a few hundred ms of a loop
+  boundary can still have notes rendered in the audio thread (26 ms for a block in the harness).
+  Only raw, non-live synths do that; workstream F takes it on.
+
+punkt's protocol to SuperCollider (`/s_new` per note, timetagged bundles, ~30 SynthDefs, buses
+and groups) is not reimplemented. The engine already reads a whole `Jam` every block and
+compiles the next loop at its boundary, which is what punkt's reload-per-bar does anyway.
+
+## Decisions
+
+Taken, unless the owner says otherwise before phase 0 starts:
+
+1. **One repository.** groovebox-java becomes a multi-module Gradle build, and the studio is
+   new modules in it. The studio reuses the box's JavaFX views and controls, and one checkout
+   lets agents work in worktrees of the same repository. punkt stays as it is, on
+   SuperCollider; its DSL is copied in (it is the owner's own code, Apache 2.0).
+2. **In-process.** The script host, the engine and the UI share one JVM, launched with ZGC.
+   No OSC. A remote protocol can come later on top of the same bridge.
+3. **JavaFX for the studio**, with [RichTextFX](https://github.com/FXMisc/RichTextFX)'s
+   `CodeArea` as the editor, because the scope and the engine diagram are JavaFX already.
+4. **Scripts are Kotlin scripts** with a script definition of their own (`*.live.kts`): default
+   imports for the whole DSL, so a script needs no imports, and the receiver is the jam.
+5. **A change is heard at the next loop boundary**, as in the box and in punkt; Ctrl+Enter
+   evaluates, and Ctrl+Shift+Enter evaluates and takes it now (`LiveSession.takeNow`).
+6. **Code completion comes after the first working studio** (phase 3), from a spike between
+   `kotlin-scripting-ide-services` (the REPL completion the Kotlin Jupyter kernel uses) and
+   JetBrains' Kotlin LSP. Errors with their positions come in phase 1, from the compiler.
+
+Open, for the owner: the studio's name (`studio` below), and whether punkt should later move onto
+the new DSL module.
+
+## Modules after phase 0
+
+| Module | Language | What | From |
+|---|---|---|---|
+| `core` | Java | `model`, `audio`, `synth`, `livecode`, `midi`, `session` | today's `src/main`, no JavaFX |
+| `ui` | Java | `controls`, `MonitorCanvas`, `ScopeView`, `EngineDiagram` | moved out of `app`, made public |
+| `box` | Java | the groovebox app, packaging, film, shots, reel | the rest of today's build |
+| `live-dsl` | Kotlin | patterns, melody, scales, chords, params, LFOs | ported from punkt |
+| `live-engine` | Kotlin | DSL notes and params to `Song`/`Jam`, transport | new |
+| `live-host` | Kotlin | compiling and evaluating `*.live.kts` | new, from punkt's `live` |
+| `studio` | Kotlin | the editor app | new |
+| `bench` | Kotlin | the measurement harness, not in `test` | `kotlin-live-bench/` |
+
+Dependencies run one way: `studio` → `live-host`, `live-engine`, `ui` → `live-dsl`, `core`.
+
+## Phase 0: the split and the contracts (one agent, first)
+
+Everything else builds on this, and it touches every file of the build, so nothing runs
+alongside it.
+
+1. Split the build into `core`, `ui` and `box` as above. Everything from `session` down goes to
+   `core`, as AGENTS.md already promises it is plain Java. `EngineDiagram` and `EngineView` read
+   `Session` for track names, mutes and the master mute: put those behind a small interface in
+   `ui` (`EngineSource`: lane names, heard, master muted, mute) that `Session` implements.
+2. Keep every Gradle task working: `test`, `run`, `installDist`, `packageApp` (the jpackage
+   module list), `filmTake`, `filmCut`, `filmShort`, `readmeShots`, `demoReel`, and the
+   workflow in `.github/workflows/package.yml`. Update AGENTS.md and the README's build lines.
+3. Add the Kotlin modules empty, with the contracts that let phase 1 run in parallel:
+   - `live-dsl`: punkt's data classes as they are (`Note`, `Synth`, `Sample`, `Loop`,
+     `ParamMap`, `Value`, `Computable`, `FX`), copied from `punkt/src/main/kotlin/.../pattern`,
+     `param` and `fx`, without the builders.
+   - `live-engine`: the interface `LiveEngine` (`play`, `stop`, `publish(LiveJam)`, `takeNow`,
+     `position`, `scope(): AudioScope`, `monitor(): EngineMonitor`, `engineSource`) and
+     `LiveJam` (bpm, beats per bar, tracks of DSL notes, track settings), with a fake that
+     plays nothing.
+   - `live-host`: the interface `ScriptHost` (`evaluate(source): Evaluation`, where
+     `Evaluation` is either a `LiveJam` with timings or diagnostics with line, column and
+     message), with a fake.
+4. Done when the box builds, runs and packages exactly as before, all tests pass (442 at the
+   time of writing), and the empty modules compile.
+
+## Phase 1: five workstreams in parallel
+
+Each workstream is one agent on its own branch (`live/<letter>-<name>`), in a worktree. It
+touches only the files listed, codes against the phase 0 contracts and their fakes, and keeps
+the repository's conventions: a fix with a test seen red, Javadoc (KDoc) on every public type,
+comments that say why.
+
+### A. DSL (`live-dsl/**`)
+
+Port punkt's builders and helpers on top of the data classes: `patterns`, `repeat`, `cycle`,
+`phrase`, `Scale`, `Chord`, `Intervals`, `degrees`, `arp`, `every`, `LFO`, `amp`, `track`,
+`params`, `fx`, `mute`, and their tests from `punkt/src/test`. Drop what only SuperCollider
+means (`MidiOut` goes too, until phase 3). Add what the engine has and punkt had not: the
+drum voices by name (`kick`, `snare`, `closedHat`, `openHat`, `clap`, `fatKick`) next to sample
+names. Done when punkt's README examples compile and their tests pass.
+
+### B. Engine bridge (`live-engine/**`)
+
+Implement `LiveEngine` on `AudioEngine.playLive` and `Playback`:
+
+- a `LiveJam` becomes a `Jam`: samples on drum voices (by drum name, or punkt's sample names
+  mapped: `bd_*` to kick and so on), each synth track on an `Instrument.of(name).synth()` kept
+  from jam to jam so its voices, channel and effect tails carry on;
+- synth params map onto `SynthParams` through its `with…` methods, track effects onto
+  `EffectParams`; a computed param (an LFO) is set every beat from a scheduler, since the audio
+  thread reads params through a volatile record the moment they change;
+- punkt's synth names map onto the box's (`tb303` to `acid`, `lead` to `anthem`, `tr808` to
+  `sub`, …), unknown names fail with the list of known ones;
+- position, scope and engine monitor are passed through.
+
+Done when a test renders a jam offline (as `AudioEngineLiveTest` does, no device) and hears the
+notes, the synth and a changed param.
+
+### C. Script host (`live-host/**`)
+
+Implement `ScriptHost` with Kotlin scripting:
+
+- a script definition for `*.live.kts`: default imports of `live-dsl`, a receiver to declare
+  tracks on, and the classpath of the studio;
+- one host and one compilation configuration for the session, as punkt's
+  `LiveReloadingStateProvider` does, and a warm-up compile at start so the first real one is not
+  the 2.5 s cold one;
+- compiling on a thread of its own; a newer request cancels or supersedes an older one;
+- diagnostics with line and column; a script that throws keeps the old jam playing;
+- timings in the result, for the studio's status line.
+
+Done when tests compile good and broken scripts and check the jam and the diagnostics.
+
+### D. Studio shell (`studio/**`)
+
+The JavaFX app against the fakes:
+
+- a `CodeArea` with Kotlin highlighting (keywords, strings, numbers, comments, the DSL's names),
+  line numbers, error underlines and a gutter mark from `Evaluation` diagnostics;
+- open and save a file, Ctrl+Enter and Ctrl+Shift+Enter, a transport bar (play, stop, bpm,
+  bar and beat), a status line (compile time, errors);
+- the box's `ScopeView` and `EngineDiagram` from `ui` beside the code, fed by the engine's
+  `AudioScope` and `EngineMonitor`;
+- the launcher sets `-XX:+UseZGC` and `--enable-native-access=ALL-UNNAMED`.
+
+Done when the app opens on a sample script, highlights it, shows fake errors where they belong,
+and draws the scope and diagram from a fake engine.
+
+### E. Bench (`bench/**`)
+
+Move [`kotlin-live-bench/`](kotlin-live-bench/) into the build as the `bench` module (its own
+task, never part of `test`), playing through `live-engine` and `live-host` once they exist and
+through punkt's `executeScript` until then. Keep the report: compile times, the lowest device
+queue, the longest block, and the pauses from `-Xlog:safepoint`. It is how phase 2 shows it did
+not bring dropouts back.
+
+### F. Loop lookahead (`core/.../audio/AudioEngine.java` and its tests)
+
+The rest of the dropout eb6b8a0 fixed: queue the next loop a little before its boundary rather
+than in the block that starts it, so a jam published late still has its notes rendered off the
+audio thread. Mind `takeNow`, `waiting` and the tempo map, which all assume the loop is compiled
+at its boundary. A test that publishes a jam a block before the boundary and sees no rendering
+in the audio thread, seen red first.
+
+### Who owns which files
+
+| Workstream | Files | Depends on |
+|---|---|---|
+| 0 | the whole build | – |
+| A | `live-dsl/**` | 0 |
+| B | `live-engine/**` | 0 (contracts), A only for real notes in tests |
+| C | `live-host/**` | 0 (contracts), A for the default imports |
+| D | `studio/**` | 0 (contracts and `ui`) |
+| E | `bench/**` | 0; B and C to measure the real thing |
+| F | `core/src/**/audio/AudioEngine*.java` | 0 |
+
+B and C can start on the data classes from phase 0 and pick up A's builders when A merges. A
+change one workstream needs in another's files goes to its owner, not into its branch.
+
+## Phase 2: putting it together (one agent)
+
+Merge A, B, C, D (in that order), then wire them: the studio evaluates through `live-host`,
+publishes through `live-engine`, and draws the real scope and engine. Done when, end to end:
+
+- a script plays, an edit and Ctrl+Enter is heard at the next bar, a broken edit shows its
+  error inline and the old jam plays on;
+- the bench (E) shows no dropout across thirty evaluations with the default buffer, under ZGC;
+- `packageApp` builds the studio too, with every module its runtime needs (the Kotlin compiler
+  and scripting host need modules the box does not; a missing one fails at run time, not in the
+  build).
+
+## Phase 3: in parallel again
+
+- **Completion**: the spike from decision 6, then the winner in the editor.
+- **Knobs from code**: a `knob("cutoff", 200..4000)` in a script shows a knob in the studio;
+  turning it publishes a new param without recompiling.
+- **Pattern view**: the notes of the jam on a timeline under the code, with the playhead (punkt
+  had this over a websocket).
+- **MIDI**: external MIDI out through `ExternalMidiOutput`, MIDI in to audition and to drive
+  `knob`s.
+- **Docs**: a user guide for the studio next to `docs/user-guide.md`.
+
+## Working on another computer
+
+- Push `main` first: eb6b8a0 (the engine fix) and this plan are only on the computer they were
+  made on until then.
+- Clone groovebox-java and punkt side by side (`Sandbox/groovebox-java`, `Sandbox/punkt`): A
+  ports from punkt's sources, and the bench reaches punkt through `includeBuild("../punkt")`.
+- JDK 25: Gradle's toolchain finds or downloads it. On the first computer the JBR bundled with
+  IntelliJ (`C:\Program Files\JetBrains\IntelliJ IDEA 2026.3.2\jbr`) served as `JAVA_HOME`.
+- One worktree per workstream, one agent per worktree. Hand an agent its workstream's section
+  of this file as the brief, with the decisions and the ownership table.
+- Keep the status here up to date when a workstream merges, and nowhere else, so two branches
+  never edit it at once.
+
+## Status
+
+| Step | State |
+|---|---|
+| Measurement in one JVM | done, results above |
+| Engine renders a new synth's notes ahead | done, eb6b8a0 |
+| Phase 0 | not started |
+| A–F | not started |
+| Phase 2, 3 | not started |
