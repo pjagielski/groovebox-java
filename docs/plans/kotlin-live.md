@@ -231,6 +231,14 @@ change one workstream needs in another's files goes to its owner, not into its b
 
 ## Phase 2: putting it together (one agent)
 
+Left for phase 2 by the workstreams:
+
+- C: add `io.groovebox.live.melody` to `LIVE_IMPORTS` in `live-host` once A has merged (a star
+  import of a missing package breaks every script). Move `JamScope` to `live-dsl` if A's
+  builders want to extend the receiver. Nothing guards against a script that never ends: it
+  holds the compile thread. The packaged runtime needs the modules the embedded compiler reads
+  through `jrt:/` (at least `java.xml`, `java.management`, `jdk.zipfs` beside the box's).
+
 Merge A, B, C, D (in that order), then wire them: the studio evaluates through `live-host`,
 publishes through `live-engine`, and draws the real scope and engine. Done when, end to end:
 
@@ -272,5 +280,6 @@ publishes through `live-engine`, and draws the real scope and engine. Done when,
 | Measurement in one JVM | done, results above |
 | Engine renders a new synth's notes ahead | done, eb6b8a0 |
 | Phase 0 | done on `live/0-split`, see "Phase 0 as built" |
-| A–F | not started |
+| C. Script host | merged (03135ba): `KotlinScriptHost`, receiver `JamScope`; cold compile 2.7 s, warm 250 ms |
+| A, B, D, E, F | in progress |
 | Phase 2, 3 | not started |
