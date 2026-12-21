@@ -238,6 +238,10 @@ Left for phase 2 by the workstreams:
   `JamScope` to `live-dsl` or make `JamBuilder` the script's receiver. Nothing guards against a script that never ends: it
   holds the compile thread. The packaged runtime needs the modules the embedded compiler reads
   through `jrt:/` (at least `java.xml`, `java.management`, `jdk.zipfs` beside the box's).
+- D: the studio holds `FakeLiveEngine` and `FakeScriptHost` in `Studio`; swap them there. Its
+  master filter is a stand-in that is always off: B gives a real one or the studio has none.
+  Check the sample script and `KotlinHighlighter.dslNames` against A's DSL. The root
+  `./gradlew run` skips `:studio:run` unless it is named by path.
 - A: `chop` carries only `"chop" to n`; the engine works out the beat length. `.track(n)` can
   put several synths on one track, so B needs a rule for that. Effect names to map: `reverb`,
   `delay`, `djf`, `comp`, `chorus` on a track; `lpf`, `hpf`, `djf`, `squiz`, `waveDist`, `dist`,
@@ -286,5 +290,6 @@ publishes through `live-engine`, and draws the real scope and engine. Done when,
 | Phase 0 | done on `live/0-split`, see "Phase 0 as built" |
 | C. Script host | merged (03135ba): `KotlinScriptHost`, receiver `JamScope`; cold compile 2.7 s, warm 250 ms |
 | A. DSL | merged (19e6e5c): punkt's builders, `melody`, `DrumVoice`, `jam { }`; scripts import `melody` |
-| B, D, E, F | in progress |
+| D. Studio shell | merged (14acba3): RichTextFX editor, transport, status, scope and engine page on the fakes; `:studio:run`, `:studio:studioShot` |
+| B, E, F | in progress |
 | Phase 2, 3 | not started |
