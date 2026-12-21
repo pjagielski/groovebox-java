@@ -20,6 +20,8 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Supplier;
@@ -121,6 +123,37 @@ class AudioEngineLiveTest {
 
         assertEquals(0.0f, rest[600 - BLOCK], "the note it no longer has is not played");
         assertEquals(0.25f, rest[1_100 - BLOCK], 1e-6f, "and the one it has now is, in this loop");
+    }
+
+    @Test
+    void aSynthComingInIsRenderedBeforeItsLoopRatherThanInTheBlockThatStartsIt() throws InterruptedException {
+        Thread audio = Thread.currentThread();
+        var renderedInTheBlock = new AtomicInteger();
+        var renderedAhead = new CountDownLatch(2);
+        PitchSynth counted = (midiNote, frameCount, sampleRate) -> {
+            if (Thread.currentThread() == audio) {
+                renderedInTheBlock.incrementAndGet();
+            } else {
+                renderedAhead.countDown();
+            }
+            float[] level = new float[frameCount];
+            Arrays.fill(level, 0.5f);
+            return Sample.mono(level);
+        };
+        Song melody = new Song(120, 4, List.of(new MelodyTrack(List.of(
+                new Note(0.0, new Voice.Pitch(60), 0.5, 1.0f),
+                new Note(1.0, new Voice.Pitch(62), 0.5, 1.0f)), 4.0, 1.0f)));
+        var jam = new AtomicReference<>(jam(new Song(120, 4, List.of(new DrumTrack(Drum.KICK, "X...", 0.5f)))));
+        var renderer = engine().liveRenderer(jam::get, false);
+
+        render(renderer, 1);
+        jam.set(new AudioEngine.Jam(melody, counted));
+        render(renderer, 1);
+        assertTrue(renderedAhead.await(5, TimeUnit.SECONDS), "both notes rendered while the old loop plays on");
+        float[] rest = render(renderer, 20);
+
+        assertEquals(0, renderedInTheBlock.get(), "nothing left to render where the loop starts");
+        assertEquals(0.5f, rest[2_100 - 2 * BLOCK], 1e-6f, "and the notes rendered ahead are the ones heard");
     }
 
     @Test

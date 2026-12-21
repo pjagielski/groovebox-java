@@ -39,7 +39,10 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.Queue;
 import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ConcurrentLinkedQueue;
+import java.util.concurrent.Executor;
+import java.util.concurrent.Executors;
 import java.util.concurrent.PriorityBlockingQueue;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
@@ -54,6 +57,10 @@ public final class AudioEngine {
 
     private static final int CHANNELS = 2;
     private static final PitchSynth DEFAULT_SYNTH = new AnthemLeadSynth()::render;
+    // renders the notes of a jam's loop before the loop is due, for every live session: one thread,
+    // below the audio thread, as what it does can wait and the audio cannot
+    private static final Executor PREPARING = Executors.newSingleThreadExecutor(
+            Thread.ofPlatform().name("synth-prepare").daemon().priority(Thread.MIN_PRIORITY).factory());
 
     private volatile SampleBank samples;
     private final int sampleRate;
@@ -605,7 +612,13 @@ public final class AudioEngine {
 
         private final Supplier<Jam> jams;
         private final PriorityBlockingQueue<ExternalNote> externalMelody;
-        private final Map<LiveSynthKey, Sample> synthCache = new HashMap<>();
+        // filled ahead by the preparing thread as well as here, when a loop is queued
+        private final Map<LiveSynthKey, Sample> synthCache = new ConcurrentHashMap<>();
+        // the jam last read, so that a new one is prepared for once rather than at every block
+        private Jam seen;
+        // the newest jam waiting to be prepared for, and whether a preparation is under way to take it up
+        private final AtomicReference<Jam> toPrepare = new AtomicReference<>();
+        private final AtomicBoolean preparing = new AtomicBoolean();
         private final Map<ShapeKey, Sample> shapeCache = new HashMap<>();
         private final VoiceSlot[] voices = new VoiceSlot[maxVoices];
         private final ArrayDeque<LiveHit> hits = new ArrayDeque<>();
@@ -765,6 +778,10 @@ public final class AudioEngine {
             }
             if (scheduling) {
                 Jam jam = current;
+                if (jam != seen) {
+                    seen = jam;
+                    prepareAhead(jam);
+                }
                 playing = channelsOf(jam);
                 gains.next(jam.song());
                 tempo = tempo.at(position, jam.song().bpm());
@@ -1394,12 +1411,100 @@ public final class AudioEngine {
             return switch (note.voice()) {
                 case Drum drum -> drumSample(drum, note, transport, shapeCache);
                 case Voice.Pitch pitch -> {
-                    int frameCount = (int) transport.frameAtBeat(note.durationBeats());
-                    Glide frames = glide.measured(transport::frameAtBeat);
-                    yield synthCache.computeIfAbsent(new LiveSynthKey(synth, pitch.midiNote(), frameCount, frames),
-                            key -> synth.render(key.midiNote(), key.frameCount(), sampleRate, key.glide()));
+                    LiveSynthKey key = keyFor(synth, pitch, note, glide, transport);
+                    Sample ready = synthCache.get(key);
+                    if (ready != null) {
+                        yield ready;
+                    }
+                    // not prepared in time: rendered here, as it always was before there was preparing.
+                    // Outside the map's lock, so the preparing thread never waits on this one or this on it
+                    Sample rendered = renderWhole(key);
+                    Sample raced = synthCache.putIfAbsent(key, rendered);
+                    yield raced != null ? raced : rendered;
                 }
             };
+        }
+
+        private LiveSynthKey keyFor(PitchSynth synth, Voice.Pitch pitch, Note note, Glide glide, Transport transport) {
+            int frameCount = (int) transport.frameAtBeat(note.durationBeats());
+            return new LiveSynthKey(synth, pitch.midiNote(), frameCount, glide.measured(transport::frameAtBeat));
+        }
+
+        private Sample renderWhole(LiveSynthKey key) {
+            return key.synth().render(key.midiNote(), key.frameCount(), sampleRate, key.glide());
+        }
+
+        /**
+         * Has the notes of {@code jam} that a synth renders whole rendered on another thread, so they
+         * are ready by the time its loop is queued. Queued without them, they are all rendered in the
+         * block that starts the loop, and a new synth, a new tempo or a jam loaded while playing can
+         * take longer than the output buffer holds: a dropout. Only the newest jam is prepared for; a
+         * loop due before its notes are ready renders the rest itself, as it always did.
+         */
+        private void prepareAhead(Jam jam) {
+            toPrepare.set(jam);
+            if (preparing.compareAndSet(false, true)) {
+                PREPARING.execute(this::prepareWaiting);
+            }
+        }
+
+        private void prepareWaiting() {
+            try {
+                Jam jam;
+                while (settled() && (jam = toPrepare.getAndSet(null)) != null) {
+                    prepare(jam);
+                }
+            } finally {
+                preparing.set(false);
+            }
+            // one that came in between the last look and the flag going down; none once told to stop
+            if (!Thread.currentThread().isInterrupted() && toPrepare.get() != null
+                    && preparing.compareAndSet(false, true)) {
+                PREPARING.execute(this::prepareWaiting);
+            }
+        }
+
+        /**
+         * A moment's wait before the newest jam is taken: a knob turned through its range publishes a
+         * jam at every step, and a tempo dragged would otherwise have its notes rendered at every
+         * tempo it passed through, for a cache that keeps them all.
+         */
+        private static boolean settled() {
+            try {
+                Thread.sleep(50);
+                return true;
+            } catch (InterruptedException interrupted) {
+                Thread.currentThread().interrupt();
+                return false;
+            }
+        }
+
+        /** The notes {@link #queue} would render for {@code jam}, rendered now, those it has already left alone. */
+        private void prepare(Jam jam) {
+            Song song = jam.song();
+            Transport transport = new Transport(song.bpm(), sampleRate);
+            List<List<Note>> byTrack = PatternCompiler.compileByTrack(song);
+            for (int track = 0; track < byTrack.size(); track++) {
+                PitchSynth synth = jam.synthFor(track);
+                // a live synth plays its voices as they sound, and an external one is sent its notes
+                if (synth instanceof LivePitchSynth || externalMelody != null && jam.channelFor(track) != Jam.HERE) {
+                    continue;
+                }
+                for (Slides.Played played : Slides.of(byTrack.get(track))) {
+                    Note note = played.note();
+                    if (note.velocity() <= 0.0f || !(note.voice() instanceof Voice.Pitch pitch)) {
+                        continue;
+                    }
+                    LiveSynthKey key = keyFor(synth, pitch, note, played.glide(), transport);
+                    if (!synthCache.containsKey(key)) {
+                        try {
+                            synthCache.putIfAbsent(key, renderWhole(key));
+                        } catch (RuntimeException failed) {
+                            // left to the block that queues the note, which fails where it is seen
+                        }
+                    }
+                }
+            }
         }
     }
 
