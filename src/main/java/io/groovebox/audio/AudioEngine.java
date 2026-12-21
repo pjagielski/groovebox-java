@@ -42,6 +42,7 @@ import java.util.Set;
 import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.concurrent.PriorityBlockingQueue;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.DoubleSupplier;
 import java.util.function.Supplier;
@@ -374,6 +375,11 @@ public final class AudioEngine {
         return new LiveRenderer(jams, externalMelody, true);
     }
 
+    // what a LiveRenderer's scheduling can be
+    private static final int STOPPED = 0;
+    private static final int STARTING = 1;
+    private static final int PLAYING = 2;
+
     LiveRenderer idleRenderer(Supplier<Jam> jams) {
         return new LiveRenderer(jams, false, false);
     }
@@ -390,6 +396,17 @@ public final class AudioEngine {
     /** Opens an audition session with the requested output buffer capacity. */
     public LiveSession openIdle(Supplier<Jam> jam, OutputBuffer outputBuffer) throws LineUnavailableException {
         return new LiveSession(jam, null, false, outputBuffer);
+    }
+
+    /**
+     * An idle session that can later {@link LiveSession#start start} the jam itself, its external
+     * synth's notes going to {@code externalMelody}: the device is opened now, so that Play is
+     * heard at once. On Windows a line takes a third of a second after it starts before it plays
+     * anything, however small its buffer.
+     */
+    public LiveSession openIdle(Supplier<Jam> jam, NoteListener externalMelody, OutputBuffer outputBuffer)
+            throws LineUnavailableException {
+        return new LiveSession(jam, externalMelody, false, outputBuffer);
     }
 
     /**
@@ -655,7 +672,12 @@ public final class AudioEngine {
         private double nextRepeat;
         private volatile Loops loops = new Loops(null, null);
         private volatile TempoMap tempo = TempoMap.starting(120, sampleRate);
-        private volatile boolean scheduling;
+        // STOPPED, STARTING or PLAYING: started from another thread, taken up by the render thread at
+        // its next block, and stopped from either; a stop that comes while a start is being taken up
+        // wins, as the render thread moves on to PLAYING only from STARTING
+        private final AtomicInteger scheduling = new AtomicInteger();
+        // the frame the jam started at: its first beat, and where the time it has played counts from
+        private volatile long startFrame;
         // notes to sound at the next block, from a key pressed on the roll rather than from a loop
         private final Queue<Audition> auditions = new ConcurrentLinkedQueue<>();
         private long position;
@@ -667,7 +689,7 @@ public final class AudioEngine {
          * voices and effects do, but the jam itself stays silent.
          */
         private LiveRenderer(Supplier<Jam> jams, boolean externalMelody, boolean scheduling) {
-            this.scheduling = scheduling;
+            this.scheduling.set(scheduling ? PLAYING : STOPPED);
             this.jams = jams;
             this.externalMelody = externalMelody
                     ? new PriorityBlockingQueue<>(64, Comparator.comparingDouble(ExternalNote::beat)
@@ -736,13 +758,46 @@ public final class AudioEngine {
         }
 
         /**
+         * Starts the jam from its first beat at the next block, on a renderer that has been running
+         * without it: the device is already open and playing, so the jam is heard as soon as the
+         * block reaches it rather than after the device has woken. Nothing if the jam is playing.
+         * Safe from any thread.
+         */
+        void startScheduling() {
+            if (scheduling.get() == STOPPED) {
+                // nothing played yet, and no loop under way, until the render thread takes the start up
+                startFrame = Long.MAX_VALUE;
+                loops = new Loops(null, null);
+                scheduling.compareAndSet(STOPPED, STARTING);
+            }
+        }
+
+        /** The frame the jam last started at. Safe from any thread. */
+        long startFrame() {
+            return startFrame;
+        }
+
+        /**
+         * The jam from its first beat at this block, as a renderer made to play it starts at its
+         * first: beat 0 is now, the loop before is forgotten, and anything a jam last played left
+         * waiting is let go. Render thread only.
+         */
+        private void begin(Jam jam) {
+            startFrame = position;
+            tempo = TempoMap.startingAt(position, jam.song().bpm(), sampleRate);
+            nextLoopBeat = 0.0;
+            loops = new Loops(null, null);
+            takeNow = false;
+        }
+
+        /**
          * No more loops and no more notes: what is already sounding plays out, and the effects keep
          * ringing. Stop releases Beat Repeat, Stutter and the other performance effects so the
          * tail can finish. A loop track ends with the jam, which the render
          * thread does for itself at the next block.
          */
         void stopScheduling() {
-            scheduling = false;
+            scheduling.set(STOPPED);
             beatRepeatRequested = 0;
             cancelStutter();
             scatter(0);
@@ -763,7 +818,11 @@ public final class AudioEngine {
             for (Audition asked = auditions.poll(); asked != null; asked = auditions.poll()) {
                 sound(asked);
             }
-            if (scheduling) {
+            if (scheduling.get() == STARTING) {
+                begin(current);
+                scheduling.compareAndSet(STARTING, PLAYING);
+            }
+            if (scheduling.get() == PLAYING) {
                 Jam jam = current;
                 playing = channelsOf(jam);
                 gains.next(jam.song());
@@ -1412,7 +1471,9 @@ public final class AudioEngine {
         private final NoteListener externalMelody;
         private final AtomicReference<Throwable> failure = new AtomicReference<>();
         private final Thread renderThread;
-        private final Thread melodyThread;
+        private final OutputBuffer outputBuffer;
+        // started with the jam and ended with it, so a new one each time the session starts the jam
+        private volatile Thread melodyThread;
         private final AtomicBoolean closed = new AtomicBoolean();
         private volatile boolean running = true;
         // the melody thread has a stop of its own: an external synth's notes end when the jam does,
@@ -1428,6 +1489,7 @@ public final class AudioEngine {
                             OutputBuffer outputBuffer)
                 throws LineUnavailableException {
             this.externalMelody = externalMelody;
+            this.outputBuffer = outputBuffer;
             this.renderer = new LiveRenderer(jams, externalMelody != null, scheduling);
             AudioFormat format = new AudioFormat(sampleRate, 16, CHANNELS, true, false);
             this.line = AudioSystem.getSourceDataLine(format);
@@ -1436,18 +1498,61 @@ public final class AudioEngine {
             line.open(format, blockSize * format.getFrameSize() * outputBuffer.blocks());
             line.start();
             this.renderThread = Thread.ofPlatform().name("live-render").daemon().start(this::render);
-            this.melodyThread = externalMelody == null
-                    ? null
-                    : Thread.ofPlatform().name("live-melody").daemon().start(this::sendMelody);
+            this.melodyThread = externalMelody == null || !scheduling ? null : startMelody();
+        }
+
+        private Thread startMelody() {
+            return Thread.ofPlatform().name("live-melody").daemon().start(this::sendMelody);
+        }
+
+        /** The buffer this session asked the device for. */
+        public OutputBuffer outputBuffer() {
+            return outputBuffer;
+        }
+
+        /**
+         * Whether {@link #start} can play the jam here: the session is still open and was never
+         * released, and nothing on it has failed.
+         */
+        public boolean canStart() {
+            return running && !releasing && !closed.get() && failure.get() == null;
+        }
+
+        /**
+         * Starts the jam from its first beat, from the next block on, on this session's device; it
+         * plays until {@link #stop} or {@link #release}. Nothing if it is already playing.
+         */
+        public void start() {
+            if (!canStart()) {
+                throw new IllegalStateException("the session was released, closed or has failed");
+            }
+            if (externalMelody != null && (melodyThread == null || !melodyThread.isAlive())) {
+                // nothing is queued while the jam is stopped, so what is still there is a jam's before
+                renderer.externalMelody().clear();
+                sendingMelody = true;
+                melodyThread = startMelody();
+            }
+            renderer.startScheduling();
+        }
+
+        /**
+         * Stops the jam and keeps the device: what it left behind dies away, and the session goes on
+         * playing silence and auditions until the jam is {@link #start started} again.
+         */
+        public void stop() {
+            renderer.stopScheduling();
+            // the external synth is not ours to let ring: its notes end now
+            sendingMelody = false;
+            join(melodyThread);
         }
 
         public Position position() {
             return renderer.positionAt(line.getLongFramePosition());
         }
 
-        /** Time played by the output line, continuing across loop boundaries. */
+        /** Time played since the jam last started, continuing across loop boundaries. */
         public double playedSeconds() {
-            return line.getLongFramePosition() / (double) sampleRate;
+            return Math.max(0L, line.getLongFramePosition() - renderer.startFrame()) / (double) sampleRate;
         }
 
         /**
@@ -1548,10 +1653,7 @@ public final class AudioEngine {
          */
         public void release() {
             releasing = true;
-            renderer.stopScheduling();
-            // the external synth is not ours to let ring: its notes end now
-            sendingMelody = false;
-            join(melodyThread);
+            stop();
         }
 
         /** Stops everything now, tail and all. */

@@ -288,6 +288,12 @@ final class Box {
         }
 
         buildScene();
+        try {
+            // the device opened now, so the first Play is heard at once rather than a third of a second late
+            playback.warm();
+        } catch (LineUnavailableException busy) {
+            // Play opens it then, and shows the error if it still cannot
+        }
     }
 
     AudioEngine.OutputBuffer buffer() {

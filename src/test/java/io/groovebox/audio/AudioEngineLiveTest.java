@@ -26,6 +26,7 @@ import java.util.function.Supplier;
 
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class AudioEngineLiveTest {
@@ -244,6 +245,59 @@ class AudioEngineLiveTest {
                 new AudioEngine.ExternalNote(1.0, true, 60, 100, 1.0, 0, 0),
                 new AudioEngine.ExternalNote(1.5, false, 60, 0, 1.0, 0, 0)
         ), drain(renderer));
+    }
+
+    @Test
+    void aJamStartedOnARunningRendererBeginsAtTheBlockItWasStartedIn() {
+        Song kicks = new Song(120, 4, List.of(new DrumTrack(Drum.KICK, "X...", 1.0f)));
+        var renderer = engine().idleRenderer(() -> jam(kicks));
+
+        // the device has been playing silence a while, as it does once the box is open
+        float[] before = render(renderer, 7);
+        renderer.startScheduling();
+        // asked for but not yet begun: no time has been played, whatever the device has done
+        assertEquals(Long.MAX_VALUE, renderer.startFrame());
+        float[] after = render(renderer, BLOCKS);
+
+        for (float sample : before) assertEquals(0.0f, sample);
+        assertEquals(7L * BLOCK, renderer.startFrame());
+        // its first beat is this block's first frame, and the loop comes round as from a fresh start
+        assertEquals(1.0f, after[0]);
+        assertEquals(1.0f, after[2_000]);
+        var position = renderer.positionAt(7L * BLOCK);
+        assertEquals(0.0, position.beat(), 1e-9);
+    }
+
+    @Test
+    void aJamStartedAgainAfterAStopBeginsAgainFromItsFirstBeat() {
+        Song kicks = new Song(120, 4, List.of(new DrumTrack(Drum.KICK, "X.X.", 1.0f)));
+        var renderer = engine().idleRenderer(() -> jam(kicks));
+        renderer.startScheduling();
+        render(renderer, 5);
+        renderer.stopScheduling();
+        float[] stopped = render(renderer, 20);
+        renderer.startScheduling();
+        // the loop the last start played is not where this one is
+        assertNull(renderer.positionAt(25L * BLOCK));
+        float[] again = render(renderer, BLOCKS);
+
+        // the tail of a one-sample kick is over at once: nothing sounds while stopped
+        for (float sample : stopped) assertEquals(0.0f, sample);
+        assertEquals(25L * BLOCK, renderer.startFrame());
+        assertEquals(1.0f, again[0]);
+        assertEquals(1.0f, again[1_000]);
+        assertEquals(0.0f, again[500]);
+    }
+
+    @Test
+    void aStopThatComesBeforeTheStartIsTakenUpWins() {
+        Song kicks = new Song(120, 4, List.of(new DrumTrack(Drum.KICK, "X...", 1.0f)));
+        var renderer = engine().idleRenderer(() -> jam(kicks));
+
+        renderer.startScheduling();
+        renderer.stopScheduling();
+
+        for (float sample : render(renderer, BLOCKS)) assertEquals(0.0f, sample);
     }
 
     @Test
