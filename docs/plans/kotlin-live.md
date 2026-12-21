@@ -249,6 +249,10 @@ Left for phase 2 by the workstreams:
   per bar lengthens the engine's loop, so an edit lands only at its end. Wanted in `core`: a
   public offline renderer (B's tests and E's bench put one in `io.groovebox.audio`), and
   possibly an absolute beat in `Position`.
+- F: a late jam that needs whole-rendered notes (a non-live synth) waits one loop, with its
+  tempo, gains and length; a late `takeNow` still renders in the audio thread, on purpose.
+  "`waiting`" in F's brief is `Session.waiting(Song)`: it still holds, since a jam deferred
+  that way differs in its notes.
 - A: `chop` carries only `"chop" to n`; the engine works out the beat length. `.track(n)` can
   put several synths on one track, so B needs a rule for that. Effect names to map: `reverb`,
   `delay`, `djf`, `comp`, `chorus` on a track; `lpf`, `hpf`, `djf`, `squiz`, `waveDist`, `dist`,
@@ -299,5 +303,6 @@ publishes through `live-engine`, and draws the real scope and engine. Done when,
 | A. DSL | merged (19e6e5c): punkt's builders, `melody`, `DrumVoice`, `jam { }`; scripts import `melody` |
 | D. Studio shell | merged (14acba3): RichTextFX editor, transport, status, scope and engine page on the fakes; `:studio:run`, `:studio:studioShot` |
 | B. Engine bridge | merged (cf17656): `GrooveboxLiveEngine`, `JamBridge`, `JamFollower`; knobs switch at the loop boundary with the notes, LFOs every sixteenth |
-| E, F | in progress |
+| F. Loop lookahead | merged (50649e1): the next loop's jam is settled 300 ms before its boundary; a late jam with notes to render plays a loop later, one without plays on time |
+| E | in progress |
 | Phase 2, 3 | not started |
