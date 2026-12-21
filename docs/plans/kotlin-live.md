@@ -242,6 +242,13 @@ Left for phase 2 by the workstreams:
   master filter is a stand-in that is always off: B gives a real one or the studio has none.
   Check the sample script and `KotlinHighlighter.dslNames` against A's DSL. The root
   `./gradlew run` skips `:studio:run` unless it is named by path.
+- B: A's DSL makes effects the bridge refuses: `hpf`, `djf`, `squiz`, `waveDist`, `chop` on a
+  note, `comp`, `chorus` on a track (the box's channel filter only cuts the top). Map them, drop
+  them from the DSL, or fail them with a clear message, and test a script from A's README
+  through B. Per-note params are per synth per track (first note wins). A pitch that changes
+  per bar lengthens the engine's loop, so an edit lands only at its end. Wanted in `core`: a
+  public offline renderer (B's tests and E's bench put one in `io.groovebox.audio`), and
+  possibly an absolute beat in `Position`.
 - A: `chop` carries only `"chop" to n`; the engine works out the beat length. `.track(n)` can
   put several synths on one track, so B needs a rule for that. Effect names to map: `reverb`,
   `delay`, `djf`, `comp`, `chorus` on a track; `lpf`, `hpf`, `djf`, `squiz`, `waveDist`, `dist`,
@@ -291,5 +298,6 @@ publishes through `live-engine`, and draws the real scope and engine. Done when,
 | C. Script host | merged (03135ba): `KotlinScriptHost`, receiver `JamScope`; cold compile 2.7 s, warm 250 ms |
 | A. DSL | merged (19e6e5c): punkt's builders, `melody`, `DrumVoice`, `jam { }`; scripts import `melody` |
 | D. Studio shell | merged (14acba3): RichTextFX editor, transport, status, scope and engine page on the fakes; `:studio:run`, `:studio:studioShot` |
-| B, E, F | in progress |
+| B. Engine bridge | merged (cf17656): `GrooveboxLiveEngine`, `JamBridge`, `JamFollower`; knobs switch at the loop boundary with the notes, LFOs every sixteenth |
+| E, F | in progress |
 | Phase 2, 3 | not started |
