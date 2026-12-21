@@ -1,0 +1,125 @@
+package io.groovebox.bench
+
+import io.groovebox.audio.AudioEngine
+import io.groovebox.audio.SampleBank
+import io.groovebox.live.LiveJam
+import io.groovebox.live.engine.LiveEngine
+import io.groovebox.live.pattern.Sample
+import io.groovebox.live.pattern.Synth
+import io.groovebox.model.Drum
+import io.groovebox.model.MelodyTrack
+import io.groovebox.model.Note
+import io.groovebox.model.Song
+import io.groovebox.model.Track
+import io.groovebox.model.Voice
+import io.groovebox.session.DemoJam
+import io.groovebox.session.EngineSource
+import io.groovebox.session.Instrument
+import io.groovebox.session.Session
+import io.groovebox.session.Sounds
+import io.groovebox.synth.PitchSynth
+import java.nio.file.Path
+import java.util.function.Supplier
+
+/**
+ * The bench's own [LiveEngine], until live-engine has a real one: DemoJam plays underneath, so
+ * the engine carries a full jam's load as the measurements of 2026-12-21 did, and a published
+ * [LiveJam]'s tracks are added on top of it from the next loop on. It plays to the default audio
+ * device with the master gain at 0, so nothing is heard but everything is rendered.
+ *
+ * It maps only what the harness's script needs and nothing of params or effects: a track of
+ * samples becomes a drum track (by the start of punkt's sample names), a track of synth notes a
+ * melody on one of the box's synths, kept by track name from jam to jam. The tracks loop at the
+ * script's length but at DemoJam's tempo, as the first harness did.
+ */
+class BenchEngine(
+    private val buffer: AudioEngine.OutputBuffer = AudioEngine.DEFAULT_OUTPUT_BUFFER,
+    private val liveSynths: Boolean = true,
+) : LiveEngine {
+    private val base: AudioEngine.Jam = Session().also(DemoJam::startIn).jam()
+    private val engine = AudioEngine(SampleBank.load(Path.of("no-samples"), AudioEngine.DEFAULT_SAMPLE_RATE))
+    private val synths = mutableMapOf<String, PitchSynth>()
+
+    // built when a jam is published, so the audio thread only ever reads a finished one
+    @Volatile private var jam: AudioEngine.Jam = silenced(base.song().tracks(), base.synths())
+    @Volatile private var session: AudioEngine.LiveSession? = null
+
+    override val playing: Boolean get() = session != null
+
+    override fun play() {
+        if (session == null) session = engine.playLive(Supplier { jam }, null, buffer)
+    }
+
+    override fun stop() {
+        session?.close()
+        session = null
+    }
+
+    override fun publish(jam: LiveJam) {
+        val tracks = base.song().tracks().toMutableList()
+        val synthsOf = base.synths().toMutableList()
+        for (track in jam.tracks.filterNot { it.muted }) {
+            val samples = track.notes.filterIsInstance<Sample>()
+            val notes = track.notes.filterIsInstance<Synth>()
+            if (samples.isNotEmpty()) {
+                // a drum track's synth plays nothing, so it shares DemoJam's first rather than
+                // bringing a channel of its own
+                tracks += MelodyTrack(samples.map { Note(it.beat, drumOf(it.name), 0.25, amp(it.amp)) }, jam.lengthBeats, track.gain)
+                synthsOf += base.synths().first()
+            }
+            if (notes.isNotEmpty()) {
+                tracks += MelodyTrack(notes.map { Note(it.beat, Voice.Pitch(it.midinote.compute(0)), it.duration, amp(it.amp)) },
+                    jam.lengthBeats, track.gain)
+                synthsOf += synthFor(track.name, notes.first().name)
+            }
+        }
+        this.jam = silenced(tracks, synthsOf)
+    }
+
+    override fun takeNow() {
+        session?.takeNow()
+    }
+
+    override fun position(): AudioEngine.Position? = session?.position()
+
+    override fun live(): AudioEngine.LiveSession? = session
+
+    /** The lanes for an engine page; the bench mutes nothing, so neither does this. */
+    override val engineSource: EngineSource = object : EngineSource {
+        override fun revision(): Any = jam
+        override fun lanes() = jam.song().tracks().size
+        override fun laneName(lane: Int) = "track ${lane + 1}"
+        override fun laneChannels(lane: Int) = 1
+        override fun muted(lane: Int) = false
+        override fun heard(lane: Int) = true
+        override fun setMuted(lane: Int, muted: Boolean) {}
+        override fun masterMuted() = true
+    }
+
+    private fun silenced(tracks: List<Track>, synths: List<PitchSynth>): AudioEngine.Jam {
+        val song = Song(base.song().bpm(), base.song().beatsPerBar(), tracks)
+        val channels = base.channels() + List(tracks.size - base.channels().size) { AudioEngine.Jam.HERE }
+        return AudioEngine.Jam(song, synths, channels, 0f)
+    }
+
+    // one synth per track, kept from jam to jam so its voices and channel carry on, as B's will
+    private fun synthFor(track: String, punktName: String): PitchSynth = synths.getOrPut(track) {
+        val name = BOX_SYNTHS[punktName] ?: punktName
+        // a raw synth renders each note whole, ahead of the audio thread; a live one voice by voice
+        if (liveSynths) Instrument.of(name).synth() else Sounds.resolveSynth(name)
+    }
+
+    private fun amp(amp: Float) = amp.coerceIn(0f, 1f)
+
+    private fun drumOf(name: String) = when {
+        name.startsWith("bd") -> Drum.KICK
+        name.startsWith("clap") -> Drum.CLAP
+        name.startsWith("hat") -> Drum.CLOSED_HAT
+        else -> Drum.SNARE
+    }
+
+    private companion object {
+        /** punkt's synths the harness's script plays, as the box's. */
+        val BOX_SYNTHS = mapOf("tr808" to "sub", "tb303" to "acid")
+    }
+}
