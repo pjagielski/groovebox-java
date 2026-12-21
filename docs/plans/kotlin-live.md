@@ -233,11 +233,15 @@ change one workstream needs in another's files goes to its owner, not into its b
 
 Left for phase 2 by the workstreams:
 
-- C: add `io.groovebox.live.melody` to `LIVE_IMPORTS` in `live-host` once A has merged (a star
-  import of a missing package breaks every script). Move `JamScope` to `live-dsl` if A's
-  builders want to extend the receiver. Nothing guards against a script that never ends: it
+- C and A each made a receiver: C's `JamScope` (the script's) and A's `jam { }` builder
+  (`JamBuilder`, which groups untracked notes by synth, `drums` or loop). Keep one: move
+  `JamScope` to `live-dsl` or make `JamBuilder` the script's receiver. Nothing guards against a script that never ends: it
   holds the compile thread. The packaged runtime needs the modules the embedded compiler reads
   through `jrt:/` (at least `java.xml`, `java.management`, `jdk.zipfs` beside the box's).
+- A: `chop` carries only `"chop" to n`; the engine works out the beat length. `.track(n)` can
+  put several synths on one track, so B needs a rule for that. Effect names to map: `reverb`,
+  `delay`, `djf`, `comp`, `chorus` on a track; `lpf`, `hpf`, `djf`, `squiz`, `waveDist`, `dist`,
+  `krush`, `chop` on a note. A drum's engine voice is `Drum.valueOf(sample.drum!!.name)`.
 
 Merge A, B, C, D (in that order), then wire them: the studio evaluates through `live-host`,
 publishes through `live-engine`, and draws the real scope and engine. Done when, end to end:
@@ -281,5 +285,6 @@ publishes through `live-engine`, and draws the real scope and engine. Done when,
 | Engine renders a new synth's notes ahead | done, eb6b8a0 |
 | Phase 0 | done on `live/0-split`, see "Phase 0 as built" |
 | C. Script host | merged (03135ba): `KotlinScriptHost`, receiver `JamScope`; cold compile 2.7 s, warm 250 ms |
-| A, B, D, E, F | in progress |
+| A. DSL | merged (19e6e5c): punkt's builders, `melody`, `DrumVoice`, `jam { }`; scripts import `melody` |
+| B, D, E, F | in progress |
 | Phase 2, 3 | not started |

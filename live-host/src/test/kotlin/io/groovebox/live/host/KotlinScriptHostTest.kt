@@ -60,6 +60,21 @@ class KotlinScriptHostTest {
     }
 
     @Test
+    fun aScriptReachesTheDslBuildersWithNoImports() {
+        // the melody package and the intervals by name are imported by default, as in punkt
+        val result = evaluate("""
+            track("bass", patterns(beats = 8) {
+                + Scale(C.sharp(), minor).low()
+                    .phrase(degrees(listOf(0, -4, -2, -1)), cycle(0.75, 0.75, 0.5))
+                    .synth("tr808")
+            })
+        """)
+
+        val success = assertInstanceOf(Evaluation.Success::class.java, result)
+        assertEquals(49, success.jam.tracks.single().notes.first().midinote!!.compute(0))
+    }
+
+    @Test
     fun aCompileErrorIsWhereItIs() {
         val result = evaluate("""
             bpm = 120

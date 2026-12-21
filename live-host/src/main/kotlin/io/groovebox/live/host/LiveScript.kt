@@ -33,6 +33,9 @@ val LIVE_IMPORTS: List<String> = listOf(
     "io.groovebox.live.pattern",
     "io.groovebox.live.param",
     "io.groovebox.live.fx",
+    "io.groovebox.live.melody",
+    // the scales' intervals by name, so a script says `minor` and not `Intervals.minor`
+    "io.groovebox.live.melody.Intervals",
 )
 
 /**
