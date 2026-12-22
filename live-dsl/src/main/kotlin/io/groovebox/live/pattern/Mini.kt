@@ -33,7 +33,7 @@ internal class Mini private constructor(private val rows: List<MiniNotation>, pr
     fun words(beats: Double): Sequence<Word> {
         require(beats > 0) { "A bar of $beats beats has no room for a pattern" }
         if (rows.all { it.events().isEmpty() }) return emptySequence()
-        return generateSequence(0) { it + 1 }.flatMap { bar ->
+        return counting().flatMap { bar ->
             rows[bar % size].events().asSequence().map { event ->
                 Word(bar * beats + event.start() * beats, event.duration() * beats, event.value(), written(event))
             }

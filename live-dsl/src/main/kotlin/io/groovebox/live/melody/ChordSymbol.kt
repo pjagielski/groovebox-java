@@ -1,5 +1,6 @@
 package io.groovebox.live.melody
 
+import io.groovebox.live.pattern.counting
 import io.groovebox.live.pattern.Step
 import io.groovebox.live.pattern.StepSequence
 import io.groovebox.live.pattern.TimeVarMidiNote
@@ -160,7 +161,7 @@ fun List<ChordSymbol?>.voiced(beats: Number = 4, voices: Int = 4, around: Int = 
     // rests alone would be an endless sequence that never yields a note, and cutting it to the
     // loop's length would wait for one for ever
     if (voicings.all { it == null }) return emptySequence()
-    return generateSequence(0) { it + 1 }.flatMap { index ->
+    return counting().flatMap { index ->
         val voicing = voicings[index % size] ?: emptyList()
         val written = this[index % size]?.written ?: Written.NOWHERE
         voicing.asSequence().map { Step(index * length, held, TimeVarMidiNote(it), written) }

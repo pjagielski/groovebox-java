@@ -1,5 +1,6 @@
 package io.groovebox.live.pattern
 
+import io.groovebox.live.source.ScriptRun
 import io.groovebox.live.source.ScriptSource
 import io.groovebox.live.source.Written
 
@@ -31,5 +32,14 @@ internal fun <T : Any> writtenOver(function: String, values: List<T>): Sequence<
 /** The [values] over and over; the DSL's own work asks here, as no script wrote it. */
 internal fun <T : Any> endlessly(values: List<T>): Sequence<T> {
     var i = 0
-    return generateSequence { values[i++ % values.size] }
+    return generateSequence {
+        ScriptRun.check()
+        values[i++ % values.size]
+    }
+}
+
+/** 0, 1, 2 and on without end, as the bars of a pattern that comes round are counted. */
+internal fun counting(): Sequence<Int> = generateSequence(0) {
+    ScriptRun.check()
+    it + 1
 }

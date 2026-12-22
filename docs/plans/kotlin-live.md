@@ -236,8 +236,7 @@ Left for phase 2 by the workstreams:
 
 - C and A each made a receiver: C's `JamScope` (the script's) and A's `jam { }` builder
   (`JamBuilder`, which groups untracked notes by synth, `drums` or loop). Keep one: move
-  `JamScope` to `live-dsl` or make `JamBuilder` the script's receiver. Nothing guards against a script that never ends: it
-  holds the compile thread. The packaged runtime needs the modules the embedded compiler reads
+  `JamScope` to `live-dsl` or make `JamBuilder` the script's receiver. The packaged runtime needs the modules the embedded compiler reads
   through `jrt:/` (at least `java.xml`, `java.management`, `jdk.zipfs` beside the box's).
 - D: the studio holds `FakeLiveEngine` and `FakeScriptHost` in `Studio`; swap them there. Its
   master filter is a stand-in that is always off: B gives a real one or the studio has none.
@@ -371,8 +370,17 @@ Done in phase 2 so far (the studio plays scripts):
   default buffer left 63 of its 93 ms queued at the lowest, as with nothing compiling, and with the
   studio's window open 53 ms. No dropout; the numbers are in `bench/README.md`.
 
-Still open: the master filter (a stand-in), `packageApp` for the studio, and the guard against a
-script that never ends.
+- A script that never ends is stopped after two seconds, or once it has made 256 MB of values,
+  since a list without end fills the memory sooner and takes the audio thread down with it. It
+  fails on its line, the old jam plays on and the next script is compiled as usual. Java cannot
+  stop a thread, so the host puts a check into the script's compiled code where its loops turn
+  back and its functions begin, and the DSL's endless patterns check as they go. A loop of a
+  library's own, with nothing of the script in it, can only be let go of: it runs on below
+  everything else until the studio closes. A pattern of steps with no length, `repeat(0)`, fails
+  at once.
+
+Still open: the master filter (a stand-in) and `packageApp` for the studio, whose runtime needs
+`jdk.management` too, for what a script allocates.
 
 Merge A, B, C, D (in that order), then wire them: the studio evaluates through `live-host`,
 publishes through `live-engine`, and draws the real scope and engine. Done when, end to end:
@@ -424,5 +432,5 @@ publishes through `live-engine`, and draws the real scope and engine. Done when,
 | F. Loop lookahead | merged (50649e1): the next loop's jam is settled 300 ms before its boundary; a late jam with notes to render plays a loop later, one without plays on time |
 | E. Bench | merged (48db271): `:bench:bench`, `:bench:benchAll`, `-Ppunkt`; 93 ms buffer with ZGC, no heap cap |
 | Phase 1 | done; all six merged into `kotlin-live` |
-| Phase 2 | in progress: the studio plays scripts on the real host and engine; the bench shows no dropout; packaging, the guard against an endless script and the master filter left |
+| Phase 2 | in progress: the studio plays scripts on the real host and engine; the bench shows no dropout; a script that never ends is stopped; packaging and the master filter left |
 | Phase 3 | not started |

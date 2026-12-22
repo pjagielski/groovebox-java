@@ -1,5 +1,8 @@
 package io.groovebox.live.pattern
 
+import io.groovebox.live.source.PatternFailed
+import io.groovebox.live.source.Place
+import io.groovebox.live.source.ScriptRun
 import io.groovebox.live.source.ScriptSource
 import io.groovebox.live.source.Written
 
@@ -42,6 +45,7 @@ infix fun ClosedRange<Double>.step(step: Double): Iterable<Double> {
     require(endInclusive.isFinite())
     require(step > 0.0) { "Step must be positive, was: $step." }
     val sequence = generateSequence(start) { previous ->
+        ScriptRun.check()
         if (previous == Double.POSITIVE_INFINITY) return@generateSequence null
         val next = previous + step
         if (next > endInclusive) null else next
@@ -79,12 +83,21 @@ fun StepSequence.loop(name: String, beats: Number, startBeat: Number = 0.0f, amp
     this.map { it.toLoop(name, beats.toFloat(), startBeat.toFloat(), amp, track) }
 
 /** The notes that start before [beats]: an endless pattern cut to the length of the loop. */
-fun <T : Note> Sequence<T>.beats(beats: Number) = takeWhile { it.beat < beats.toDouble() }.toList()
+fun <T : Note> Sequence<T>.beats(beats: Number): List<T> {
+    val notes = takeWhile { it.beat < beats.toDouble() }.take(MOST_NOTES + 1).toList()
+    // steps of no length never reach the end of the loop, and would be collected until the memory is full
+    check(notes.size <= MOST_NOTES) { "A pattern has more than $MOST_NOTES notes in $beats beats: do its steps have a length?" }
+    return notes
+}
+
+// far more than could be told apart, or played, in a loop of any length
+private const val MOST_NOTES = 100_000
 
 /** The values of [range] over and over, without end. */
 fun <T : Any> cycle(range: Iterable<T>): Sequence<T> {
     var iter = range.iterator()
     return generateSequence {
+        ScriptRun.check()
         if (!iter.hasNext()) {
             iter = range.iterator()
         }
@@ -161,7 +174,9 @@ annotation class LiveDsl
 @LiveDsl
 open class PatternBuilder(var beats: Number) {
 
-    private val sequences = mutableListOf<Sequence<Note>>()
+    private class Pattern(val notes: Sequence<Note>, val line: Place?)
+
+    private val sequences = mutableListOf<Pattern>()
 
     operator fun Sequence<Note>.unaryPlus() = add(this)
 
@@ -180,14 +195,22 @@ open class PatternBuilder(var beats: Number) {
     // are written at the line of the plus as well, so whatever sounds is seen where it is played.
     private fun add(notes: Sequence<Note>) {
         val statement = ScriptSource.current()?.statement()
-        sequences += if (statement == null) notes else notes.map { note ->
+        val written = if (statement == null) notes else notes.map { note ->
             if (note.written.places.any { it in statement }) note else note.writtenAt(note.written + statement.line)
         }
+        sequences += Pattern(written, statement?.line)
     }
 
     fun build() = sequences
-        .flatMap { seq -> seq.beats(beats) }
+        .flatMap(::notes)
         .sortedWith(compareBy(Note::beat, { it.midinote?.first() ?: 0 }))
+
+    // the notes are made only now, when the script is past the line that would say what went wrong
+    private fun notes(pattern: Pattern): List<Note> = try {
+        pattern.notes.beats(beats)
+    } catch (e: Throwable) {
+        throw if (pattern.line == null || e is PatternFailed) e else PatternFailed(pattern.line, e)
+    }
 }
 
 /** The notes of the patterns in [body], [beats] long. */
