@@ -30,6 +30,8 @@ class JamFollower(private val stepsPerBeat: Int = STEPS_PER_BEAT) {
 
     @Volatile
     private var newest: CompiledJam = bridge.compile(LiveJam.silent())
+    // read by the studio on every frame, changed only under the lock
+    @Volatile
     private var heard: CompiledJam = newest
     private var appliedJam: CompiledJam? = null
     private var appliedStep = Long.MIN_VALUE
@@ -45,6 +47,9 @@ class JamFollower(private val stepsPerBeat: Int = STEPS_PER_BEAT) {
 
     /** The engine's jam as it is now, read by the engine on every block. */
     val jams: Supplier<AudioEngine.Jam> = Supplier { current.get() }
+
+    /** The jam that is heard, or was last. */
+    val sounding: LiveJam get() = heard.source
 
     /** The newest jam, compiled. */
     val compiled: CompiledJam get() = newest

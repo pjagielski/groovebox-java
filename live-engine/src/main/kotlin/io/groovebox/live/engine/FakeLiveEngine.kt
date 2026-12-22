@@ -55,6 +55,8 @@ class FakeLiveEngine : LiveEngine {
         return AudioEngine.Position(Song(newest.bpm, newest.beatsPerBar, emptyList()), beat, newest.lengthBeats, newest.bpm)
     }
 
+    override fun heard(): LiveJam? = if (playing) newest() else null
+
     override fun live(): AudioEngine.LiveSession? = null
 
     override val engineSource: EngineSource = object : EngineSource {

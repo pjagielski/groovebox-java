@@ -2,6 +2,9 @@ package io.groovebox.live.melody
 
 import io.groovebox.live.pattern.Step
 import io.groovebox.live.pattern.StepSequence
+import io.groovebox.live.pattern.mapPlaced
+import io.groovebox.live.pattern.placed
+import io.groovebox.live.source.Written
 import kotlin.math.absoluteValue
 
 /**
@@ -30,25 +33,26 @@ class Scale(val from: Int, val intervals: Intervals) {
      * lasts its duration, and the phrase ends when either runs out.
      */
     fun phrase(degrees: Sequence<Degrees?>, durations: Sequence<Number?>, at: Double = 0.0) =
-        phrase(degrees.map { TimeVarDegrees(listOf(it)) }, durations.iterator(), at)
+        phrase(degrees.mapPlaced { TimeVarDegrees(listOf(it)) }, durations.placed().iterator(), at)
 
     fun phrase(degrees: Sequence<Degrees?>, durations: List<Number?>, at: Double = 0.0) =
-        phrase(degrees.map { TimeVarDegrees(listOf(it)) }, durations.iterator(), at)
+        phrase(degrees.mapPlaced { TimeVarDegrees(listOf(it)) }, durations.asSequence().placed().iterator(), at)
 
     @JvmName("timeVarPhrase")
     fun phrase(degrees: Sequence<TimeVarDegrees?>, durations: List<Number?>, at: Double = 0.0) =
-        phrase(degrees, durations.iterator(), at)
+        phrase(degrees, durations.asSequence().placed().iterator(), at)
 
     @JvmName("timeVarPhrase")
     fun phrase(degrees: Sequence<TimeVarDegrees?>, durations: Sequence<Number?>, at: Double = 0.0) =
-        phrase(degrees, durations.iterator(), at)
+        phrase(degrees, durations.placed().iterator(), at)
 
-    private fun phrase(vars: Sequence<TimeVarDegrees?>, durIt: Iterator<Number?>, at: Double = 0.0): StepSequence {
+    private fun phrase(vars: Sequence<TimeVarDegrees?>, durIt: Iterator<Pair<Number?, Written>>, at: Double = 0.0): StepSequence {
         var current = at
-        return vars.map { timeVar ->
+        return vars.placed().map { (timeVar, degree) ->
             if (!durIt.hasNext()) return@map null
-            durIt.next()?.let { dur ->
-                val ret = timeVar?.toMidiNotes(this)?.map { note -> Step(current, dur.toDouble(), note) }?.asSequence()
+            val (length, duration) = durIt.next()
+            length?.let { dur ->
+                val ret = timeVar?.toMidiNotes(this)?.map { note -> Step(current, dur.toDouble(), note, degree + duration) }?.asSequence()
                 current += dur.toDouble()
                 ret
             } ?: sequenceOf()

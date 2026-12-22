@@ -8,7 +8,7 @@ package io.groovebox.live.melody
 sealed class Intervals(val intervals: List<Int>) {
 
     fun reversed(): Intervals = Simple(this.intervals.reversed())
-    fun cycle() = io.groovebox.live.pattern.cycle(*this.intervals.toTypedArray())
+    fun cycle() = io.groovebox.live.pattern.endlessly(this.intervals)
 
     private class Simple(intervals: List<Int>) : Intervals(intervals)
 

@@ -56,8 +56,13 @@
 /* the code, on a screen of its own */
 .code-area {
     -fx-background-color: -look-screen;
-    -fx-font-family: "Consolas", "JetBrains Mono", monospace;
     -fx-font-size: 14px;
+}
+
+/* the area brings a stylesheet that makes it monospace, which is Courier New on Windows: only a
+   closer selector than its own is heard */
+.studio .code-area {
+    -fx-font-family: "Consolas", monospace;
 }
 
 .code-area .text {
@@ -92,6 +97,25 @@
 .code-area .comment {
     -fx-fill: -look-screen-dim;
     -fx-font-style: italic;
+}
+
+.code-area .rest {
+    -fx-fill: #7c968a;
+}
+
+/* the words that sound, lit as the box lights a pad: amber when hit, dimmer while it is held */
+.code-area .glow-line {
+    -rtfx-background-color: #2a3831;
+}
+
+.code-area .glow-held {
+    -rtfx-background-color: #4a3a18;
+    -fx-fill: #ffdf9f;
+}
+
+.code-area .glow-hit {
+    -rtfx-background-color: -look-pad-hit;
+    -fx-fill: #3a2202;
 }
 
 .code-area .error {
@@ -156,4 +180,146 @@
 
 .status.failed {
     -fx-text-fill: #b3261e;
+}
+
+/*
+ * The light theme: the code on paper rather than on a screen, in the box's own cream and ink,
+ * for a bright room or a projector. Only the code changes; the scope and the engine page stay
+ * the box's screens, as they are on the box.
+ */
+.studio.light .code-area {
+    -fx-background-color: #fbfaf6;
+}
+
+.studio.light .code-area .text {
+    -fx-fill: -look-ink;
+}
+
+.studio.light .code-area .caret {
+    -fx-stroke: -look-play;
+}
+
+.studio.light .code-area .selection {
+    -fx-fill: #f5dcb0;
+}
+
+.studio.light .code-area .keyword {
+    -fx-fill: #b3441c;
+}
+
+.studio.light .code-area .dsl {
+    -fx-fill: #0f6e56;
+}
+
+.studio.light .code-area .string {
+    -fx-fill: #8a5a00;
+}
+
+.studio.light .code-area .number {
+    -fx-fill: #5b47b0;
+}
+
+.studio.light .code-area .comment {
+    -fx-fill: -look-quiet-ink;
+}
+
+.studio.light .code-area .rest {
+    -fx-fill: -look-quiet-ink;
+}
+
+.studio.light .code-area .glow-line {
+    -rtfx-background-color: #f1ebdb;
+}
+
+.studio.light .code-area .glow-held {
+    -rtfx-background-color: #fbe3b4;
+    -fx-fill: #5a3a05;
+}
+
+.studio.light .code-area .glow-hit {
+    -rtfx-background-color: -look-pad-strong;
+    -fx-fill: #3a2202;
+}
+
+.studio.light .code-area .error {
+    -rtfx-underline-color: #c62828;
+}
+
+.studio.light .code-area .warning {
+    -rtfx-underline-color: #c77700;
+}
+
+.studio.light .code-area .gutter {
+    -fx-background-color: -look-body;
+}
+
+.studio.light .code-area .lineno {
+    -fx-text-fill: -look-quiet-ink;
+}
+
+.studio.light .code-area .gutter-mark.error {
+    -fx-background-color: #c62828;
+}
+
+.studio.light .code-area .gutter-mark.warning {
+    -fx-background-color: #c77700;
+}
+
+.transport .toggle-button {
+    -fx-background-color: -look-body-edge, #f7f5ef;
+    -fx-background-insets: 0, 1;
+    -fx-background-radius: 6, 5;
+    -fx-text-fill: -look-ink;
+    -fx-padding: 5 12 5 12;
+}
+
+.transport .toggle-button:hover {
+    -fx-background-color: -look-body-edge, -look-pad-hit;
+}
+
+.transport .menu-button {
+    -fx-background-color: -look-body-edge, #f7f5ef;
+    -fx-background-insets: 0, 1;
+    -fx-background-radius: 6, 5;
+    -fx-padding: 0 4 0 4;
+}
+
+.transport .menu-button > .label {
+    -fx-text-fill: -look-ink;
+}
+
+.transport .menu-button:hover {
+    -fx-background-color: -look-body-edge, -look-pad-hit;
+}
+
+.transport .toggle-button:selected {
+    -fx-background-color: -look-ink;
+    -fx-text-fill: #f1efe8;
+}
+
+/* the tracks under the code: the box's chips over the box's screen */
+.tracks {
+    -fx-background-color: -look-body;
+    -fx-border-color: -look-body-edge transparent transparent transparent;
+}
+
+.tracks .track-chip {
+    -fx-background-color: -look-chip-off;
+    -fx-background-radius: 14;
+    -fx-text-fill: -look-chip-off-text;
+    -fx-padding: 3 14 3 14;
+}
+
+.tracks .track-chip:selected {
+    -fx-background-color: -look-chip-on;
+    -fx-text-fill: -look-chip-on-text;
+}
+
+.tracks .button {
+    -fx-background-color: -look-body-edge, #f7f5ef;
+    -fx-background-insets: 0, 1;
+    -fx-background-radius: 6, 5;
+    -fx-text-fill: -look-ink;
+    -fx-padding: 1 10 1 10;
+    -fx-font-size: 14px;
 }

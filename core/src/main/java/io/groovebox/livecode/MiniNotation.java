@@ -2,6 +2,7 @@ package io.groovebox.livecode;
 
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Collections;
 import java.util.Comparator;
 import java.util.List;
 
@@ -13,14 +14,19 @@ import java.util.List;
  *   <li>{@code [bd sd]} - a group is a single step, subdivided again,</li>
  *   <li>{@code [bd, hh hh]} - a comma layers sequences over the same span,</li>
  *   <li>{@code hh*4} - a step played that many times within its own slot,</li>
+ *   <li>{@code bd@6 sd@10} - a step as long as that many, so a long note needs no rests after it,</li>
+ *   <li>{@code [~ bd]!3 sd} - a step written that many times over, each a step of its own,</li>
  *   <li>{@code bd(3,8)} and {@code bd(3,8,2)} - k hits spread as evenly as possible over n slots
  *       (Bjorklund), rotated r slots to the left, as in Tidal.</li>
  * </ul>
  */
 public final class MiniNotation {
 
-    /** Where in the cycle (0 to 1) something sounds, for how long, and what. */
-    public record Event(double start, double duration, String value) {
+    /**
+     * Where in the cycle (0 to 1) something sounds, for how long, and what. {@code at} is where its word
+     * is written, so an editor can light it up as it sounds: a repeated step is many events at one place.
+     */
+    public record Event(double start, double duration, String value, int at) {
     }
 
     private static final double EPSILON = 1e-9;
@@ -39,8 +45,8 @@ public final class MiniNotation {
         return parse(text, 0);
     }
 
-    /** {@code offset} is where {@code text} starts inside a larger source, so errors point into that. */
-    static MiniNotation parse(String text, int offset) {
+    /** {@code offset} is where {@code text} starts inside a larger source, so errors and events point into that. */
+    public static MiniNotation parse(String text, int offset) {
         return new MiniNotation(new Parser(text, offset).parse());
     }
 
@@ -117,13 +123,15 @@ public final class MiniNotation {
 
     private static void collect(Node node, double start, double length, List<Event> out) {
         switch (node) {
-            case Word word -> out.add(new Event(start, length, word.value()));
+            case Word word -> out.add(new Event(start, length, word.value(), word.at()));
             case Rest rest -> {
             }
             case Sequence sequence -> {
-                double step = length / sequence.steps().size();
-                for (int i = 0; i < sequence.steps().size(); i++) {
-                    collect(sequence.steps().get(i), start + i * step, step, out);
+                double unit = length / sequence.steps().stream().mapToInt(Step::weight).sum();
+                int before = 0;
+                for (Step step : sequence.steps()) {
+                    collect(step.node(), start + before * unit, step.weight() * unit, out);
+                    before += step.weight();
                 }
             }
             case Layers layers -> layers.layers().forEach(layer -> collect(layer, start, length, out));
@@ -148,13 +156,17 @@ public final class MiniNotation {
     private sealed interface Node permits Word, Rest, Sequence, Layers, Repeat, Euclid {
     }
 
-    private record Word(String value) implements Node {
+    private record Word(String value, int at) implements Node {
     }
 
     private record Rest() implements Node {
     }
 
-    private record Sequence(List<Node> steps) implements Node {
+    private record Sequence(List<Step> steps) implements Node {
+    }
+
+    /** A step of a sequence, as long as {@code weight} plain ones. */
+    private record Step(Node node, int weight) {
     }
 
     private record Layers(List<Node> layers) implements Node {
@@ -196,16 +208,26 @@ public final class MiniNotation {
         }
 
         private Node sequence() {
-            List<Node> steps = new ArrayList<>();
+            List<Step> steps = new ArrayList<>();
             skipSpaces();
             while (at < text.length() && text.charAt(at) != ']' && text.charAt(at) != ',') {
-                steps.add(step());
+                Node node = step();
+                int weight = 1;
+                int copies = 1;
+                while (at < text.length() && (text.charAt(at) == '@' || text.charAt(at) == '!')) {
+                    if (text.charAt(at++) == '@') {
+                        weight = whole("a whole number of steps after '@'");
+                    } else {
+                        copies = whole("a whole number of copies after '!'");
+                    }
+                }
+                steps.addAll(Collections.nCopies(copies, new Step(node, weight)));
                 skipSpaces();
             }
             if (steps.isEmpty()) {
                 throw error("expected a sound, '~' or '['");
             }
-            return steps.size() == 1 ? steps.get(0) : new Sequence(steps);
+            return steps.size() == 1 ? steps.get(0).node() : new Sequence(steps);
         }
 
         private Node step() {
@@ -254,7 +276,17 @@ public final class MiniNotation {
             if (start == at) {
                 throw error("unexpected '" + first + "'");
             }
-            return new Word(text.substring(start, at));
+            return new Word(text.substring(start, at), offset + start);
+        }
+
+        // 1.5 would be read as 1 and then a sound called .5
+        private int whole(String what) {
+            int start = at;
+            int value = number(1, what);
+            if (at < text.length() && isWordCharacter(text.charAt(at))) {
+                throw errorAt(start, "expected " + what);
+            }
+            return value;
         }
 
         private int number(int minimum, String what) {

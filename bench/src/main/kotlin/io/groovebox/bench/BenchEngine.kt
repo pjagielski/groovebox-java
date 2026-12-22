@@ -82,6 +82,9 @@ class BenchEngine(
 
     override fun position(): AudioEngine.Position? = session?.position()
 
+    /** Never one: the bench has no script on a screen to light up. */
+    override fun heard(): LiveJam? = null
+
     override fun live(): AudioEngine.LiveSession? = session
 
     /** The lanes for an engine page; the bench mutes nothing, so neither does this. */

@@ -44,11 +44,11 @@ import io.groovebox.live.param.Computable
 @JvmName("listLoopAmp") fun List<Sequence<Loop>>.amp(amp: Number) = this.map { it.amp(amp) }
 
 @JvmName("seqSynthAmpSeq") fun Sequence<Synth>.amp(amps: Sequence<Number>) =
-    this.zip(amps).map { (it, amp) -> it.copy(amp = amp.toFloat()) }
+    this.zip(amps.placed()).map { (it, amp) -> it.copy(amp = amp.first.toFloat(), written = it.written + amp.second) }
 @JvmName("seqSampleAmpSeq") fun Sequence<Sample>.amp(amps: Sequence<Number>) =
-    this.zip(amps).map { (it, amp) -> it.copy(amp = amp.toFloat()) }
+    this.zip(amps.placed()).map { (it, amp) -> it.copy(amp = amp.first.toFloat(), written = it.written + amp.second) }
 @JvmName("seqLoopAmpSeq") fun Sequence<Loop>.amp(amps: Sequence<Number>) =
-    this.zip(amps).map { (it, amp) -> it.copy(amp = amp.toFloat()) }
+    this.zip(amps.placed()).map { (it, amp) -> it.copy(amp = amp.first.toFloat(), written = it.written + amp.second) }
 @JvmName("seqLoopStartbeatSeq") fun Sequence<Loop>.startBeat(beats: Sequence<Number>) =
     this.zip(beats).map { (it, beat) -> it.copy(startBeat = beat.toFloat()) }
 

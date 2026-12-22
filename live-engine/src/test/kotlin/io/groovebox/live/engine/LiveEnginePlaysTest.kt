@@ -11,6 +11,7 @@ import io.groovebox.live.pattern.Synth
 import io.groovebox.live.pattern.TimeVarMidiNote
 import io.groovebox.synth.LiveNovasawSynth
 import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertSame
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 import kotlin.math.sqrt
@@ -88,6 +89,23 @@ class LiveEnginePlaysTest {
         engine.takeNow()
 
         assertEquals(6000f, synth.params().cutoffHz())
+    }
+
+    @Test
+    fun theJamThatSoundsIsTheOldOneUntilItsLoopIsOver() {
+        val follower = JamFollower()
+        val first = held(cutoff = 250)
+        val second = held(cutoff = 6000)
+        follower.publish(first)
+        val engine = OfflineEngine(follower)
+        engine.render(2.0, bpm)
+        assertSame(first, follower.sounding)
+
+        follower.publish(second)
+        engine.render(1.0, bpm)
+        assertSame(first, follower.sounding, "the loop under way plays on")
+        engine.render(1.5, bpm)
+        assertSame(second, follower.sounding)
     }
 
     // one long note of the anthem lead, its filter where the script sets it

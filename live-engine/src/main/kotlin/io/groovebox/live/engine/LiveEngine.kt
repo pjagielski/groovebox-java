@@ -30,6 +30,12 @@ interface LiveEngine : AutoCloseable {
     /** Where the playhead is in the loop that sounds, or null while stopped. */
     fun position(): AudioEngine.Position?
 
+    /**
+     * The jam that sounds, which is not the newest until its loop begins, or null while stopped. The
+     * editor lights up the notes of this one.
+     */
+    fun heard(): LiveJam?
+
     /** The session playing, for the scope and the engine page to watch, or null while stopped. */
     fun live(): AudioEngine.LiveSession?
 

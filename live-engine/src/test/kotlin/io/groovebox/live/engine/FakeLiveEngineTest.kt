@@ -6,6 +6,7 @@ import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertNotSame
 import org.junit.jupiter.api.Assertions.assertNull
+import org.junit.jupiter.api.Assertions.assertSame
 import org.junit.jupiter.api.Test
 
 class FakeLiveEngineTest {
@@ -31,7 +32,9 @@ class FakeLiveEngineTest {
         engine.advance(10.0)
 
         assertEquals(2.0, engine.position()!!.beat())
+        assertSame(engine.published.last(), engine.heard())
         engine.stop()
         assertNull(engine.position())
+        assertNull(engine.heard())
     }
 }

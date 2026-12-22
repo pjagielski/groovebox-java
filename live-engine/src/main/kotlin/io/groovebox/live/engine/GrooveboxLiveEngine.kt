@@ -81,6 +81,8 @@ class GrooveboxLiveEngine(
 
     override fun position(): AudioEngine.Position? = session?.position()
 
+    override fun heard(): LiveJam? = if (session == null) null else follower.sounding
+
     override fun live(): AudioEngine.LiveSession? = session
 
     override val engineSource: EngineSource get() = follower.engineSource

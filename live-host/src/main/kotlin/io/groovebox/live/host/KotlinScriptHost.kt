@@ -1,6 +1,7 @@
 package io.groovebox.live.host
 
 import io.groovebox.live.JamBuilder
+import io.groovebox.live.source.ScriptSource
 
 import java.util.concurrent.CompletableFuture
 import java.util.concurrent.ExecutorService
@@ -88,7 +89,8 @@ class KotlinScriptHost(warmUp: Boolean = true) : ScriptHost {
 
     /** Compiles and runs [source]; anything at all that goes wrong is a [Evaluation.Failure]. */
     private fun run(source: String): Evaluation = try {
-        compileAndRun(source)
+        // the DSL reads the source as the script runs, to know where each note is written
+        ScriptSource.reading(source, SCRIPT_NAME) { compileAndRun(source) }
     } catch (e: Throwable) {
         Evaluation.Failure(listOf(Diagnostic(Diagnostic.Severity.ERROR, describe(e))), null)
     }

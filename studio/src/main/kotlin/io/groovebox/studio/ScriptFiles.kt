@@ -19,10 +19,23 @@ object ScriptFiles {
         Files.writeString(path, lf(text))
     }
 
+    /**
+     * The example scripts in the studio's resources, by file name, with what the Examples menu
+     * calls each: the sample the studio opens on, and the box's demos written as scripts.
+     */
+    val EXAMPLES: Map<String, String> = linkedMapOf(
+        SAMPLE_NAME to "A first jam",
+        "disco.live.kts" to "Disco in A minor (the box's demo)",
+        "disco-kotlin.live.kts" to "The same disco in plain Kotlin",
+    )
+
     /** The sample script the studio opens on, from its resources. */
-    fun sample(): String {
-        val stream = ScriptFiles::class.java.getResourceAsStream(SAMPLE_NAME)
-            ?: error("the sample script $SAMPLE_NAME is missing from the studio's resources")
+    fun sample(): String = example(SAMPLE_NAME)
+
+    /** The text of the example script [name], one of [EXAMPLES], from the studio's resources. */
+    fun example(name: String): String {
+        val stream = ScriptFiles::class.java.getResourceAsStream(name)
+            ?: error("the example script $name is missing from the studio's resources")
         return stream.use { lf(it.readAllBytes().decodeToString()) }
     }
 

@@ -4,6 +4,7 @@ import io.groovebox.studio.KotlinHighlighter.COMMENT
 import io.groovebox.studio.KotlinHighlighter.DSL
 import io.groovebox.studio.KotlinHighlighter.KEYWORD
 import io.groovebox.studio.KotlinHighlighter.NUMBER
+import io.groovebox.studio.KotlinHighlighter.REST
 import io.groovebox.studio.KotlinHighlighter.STRING
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertTrue
@@ -19,6 +20,25 @@ class KotlinHighlighterTest {
             listOf("val" to KEYWORD, "Scale" to DSL, "\"C#\"" to STRING, "minor" to DSL, "0.5" to NUMBER),
             words("val s = Scale(\"C#\", minor, 0.5)"),
         )
+    }
+
+    @Test
+    fun anEverydayWordIsTheDslsOnlyWhereItIsCalled() {
+        assertEquals(listOf("line" to DSL, "\"0\"" to STRING), words("line(\"0\")"))
+        assertEquals(listOf("val" to KEYWORD, "0" to NUMBER), words("val line = s.length - 0"))
+    }
+
+    @Test
+    fun theRestsOfAPatternAreTheirOwn() {
+        assertEquals(listOf("\"bd " to STRING, "~" to REST, "~" to REST, "\"" to STRING), words("\"bd ~~\""))
+        assertEquals(listOf("\"\"\"" to STRING, "~" to REST, "\n0\"\"\"" to STRING), words("\"\"\"~\n0\"\"\""))
+        assertEquals(listOf("// ~" to COMMENT), words("// ~"))
+        assertEquals(
+            listOf("\"0" to STRING, "@6" to REST, " 3" to STRING, "@10" to REST, " " to STRING, "|" to REST, " 1" to STRING, "!2" to REST, "\"" to STRING),
+            words("\"0@6 3@10 | 1!2\""),
+        )
+        // on their own they are a text's
+        assertEquals(listOf("\"a@b!\"" to STRING), words("\"a@b!\""))
     }
 
     @Test

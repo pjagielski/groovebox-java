@@ -74,7 +74,8 @@ the new DSL module.
 | `bench` | Kotlin | the measurement harness, not in `test` | `docs/plans/kotlin-live-bench/`, done |
 
 Dependencies run one way: `studio` → `live-host`, `live-engine`, `ui`; `live-host` → `live-dsl`;
-`live-engine` → `live-dsl`, `core`; `box` → `ui` → `core`.
+`live-engine` → `live-dsl`, `core`; `live-dsl` → `core`, for its mini-notation parser only; `box` →
+`ui` → `core`.
 
 ## Phase 0: the split and the contracts (one agent, first)
 
@@ -282,6 +283,39 @@ Done in phase 2 so far (the studio plays scripts):
   compiler read a jar closed a channel shared across the JVM, after which no host found the
   standard library. It was a flaky host test (one run in four or six).
 
+- The editor has a light theme beside the dark screen (the Light switch, kept between starts),
+  Ctrl+/ comments out the caret's line or the selected lines and back, and an Examples menu
+  opens `disco.live.kts`, the box's disco demo as a script, tested note for note against
+  `DemoJam`.
+- Under the code, the box's screen shows a track of the jam at a time, picked by its chip: a
+  drum track as rows of steps, a melody as a piano roll, a bar at a time after the playhead
+  (`TrackPreview`, `TrackScreen`, `TrackPanel`). `--silent` runs the real compiler on the fake
+  engine, and `studioShot -Pcompile -Ptrack=<name>` takes its picture.
+- The DSL reads chords by name: `progression("Am9 Fmaj9 Dm9 E7b9")`, `chord("C#m7")`. A line is
+  written in the notes of its bar's chord (`chord.tone(n)`, `chord.root()`), and `.voiced()`
+  plays a progression as a pad, its voices moving as little as they can round the loop. The
+  disco example uses them and has no MIDI numbers left; its pad is voiced by the DSL, the rest
+  still note for note the demo's.
+- The DSL reads the box's mini-notation, by the box's own parser: `s("bd ~ sd ~")` for drums and
+  `line("0 ~ 3 1").over(chords)` for a melody in notes of its bar's chord, or of a scale, with
+  `.amp("0.9 0.5")`, `.length(…)`, `.swing(…)` and `.bars(1..7)`. The rows of a multi-line string
+  are bars, and so is what `|` parts. `disco-kotlin.live.kts` is the
+  demo without it, in `chords.phrase(cycle(0, 3), cycle(3.of(1.5, 2.5).then(4)))`, to compare. `0@6 3@10` gives steps their lengths and `[~ 0]!3` writes one
+  three times, so a sparse line needs no grid of rests; the box's code reads both too.
+  The disco example is written in it, but for its kick, a `repeat(1)`: an even beat reads best as
+  Kotlin and a phrase as a pattern, and a track mixes both.
+- A note knows where in the script it is written (`Note.written`, package `live.source`), and the
+  editor lights those words as they sound: bright when hit, dimmer while held. A pattern reads
+  its place from the line of the script that calls it, so a string put together as the script
+  runs has none; its notes, like those of plain Kotlin, light the line that plays them. The
+  numbers given to `repeat`, `cycle` and `degrees` have places too: the `1` of `repeat(1)` is
+  lit on every beat. The lit
+  jam is the one heard (`LiveEngine.heard()`), not the newest, and its places follow the text as
+  it is edited (`TextTrail`, `Glows`).
+
+Next for the layout, by the mockup the owner picked (the score in the box): the studio in the
+box's shell, a track's notes in a band over its code, and knobs that write into the script.
+
 Still open: the master filter (a stand-in), the bench `live` preset and a heavy script,
 `packageApp` for the studio, the guard against a script that never ends, and the dropout
 check below.
@@ -302,7 +336,8 @@ publishes through `live-engine`, and draws the real scope and engine. Done when,
 - **Knobs from code**: a `knob("cutoff", 200..4000)` in a script shows a knob in the studio;
   turning it publishes a new param without recompiling.
 - **Pattern view**: the notes of the jam on a timeline under the code, with the playhead (punkt
-  had this over a websocket).
+  had this over a websocket). A bar of one track at a time is there already, in the box's
+  screen under the code; the whole jam at once is not.
 - **MIDI**: external MIDI out through `ExternalMidiOutput`, MIDI in to audition and to drive
   `knob`s.
 - **Docs**: a user guide for the studio next to `docs/user-guide.md`.

@@ -32,10 +32,18 @@ tasks.named<JavaExec>("run") {
 }
 
 // A picture of the studio playing, taken from its scene rather than the screen, into
-// build/shots/studio.png at the root: -Pscript=<file> opens that script in place of the sample.
+// build/shots/studio.png at the root: -Pscript=<file> opens that script in place of the sample
+// (an absolute path, or one from the studio folder),
+// -Plight shows the code on light paper, -Pcompile runs it through the real compiler (still silent),
+// -Ptrack=<name> shows that track on the screen, and -Pafter=<ms> plays that long first.
 val shot = sourceSets.create("shot") {
     compileClasspath += sourceSets.main.get().output + configurations.runtimeClasspath.get()
     runtimeClasspath += output + compileClasspath
+}
+
+// the shot reads what the studio keeps internal, its arguments, as the studio's own tests do
+kotlin.target.compilations.named("shot") {
+    associateWith(kotlin.target.compilations.getByName("main"))
 }
 
 tasks.register<JavaExec>("studioShot") {
@@ -47,4 +55,8 @@ tasks.register<JavaExec>("studioShot") {
     jvmArgs("-XX:+UseZGC", "--enable-native-access=ALL-UNNAMED")
     args(rootProject.layout.buildDirectory.file("shots/studio.png").get().asFile.path)
     providers.gradleProperty("script").orNull?.let { args(file(it).path) }
+    if (providers.gradleProperty("light").isPresent) args("--light")
+    if (providers.gradleProperty("compile").isPresent) args("--silent")
+    providers.gradleProperty("track").orNull?.let { args("--track=$it") }
+    providers.gradleProperty("after").orNull?.let { args("--after=$it") }
 }

@@ -1,5 +1,8 @@
 package io.groovebox.live.pattern
 
+import io.groovebox.live.source.ScriptSource
+import io.groovebox.live.source.Written
+
 /**
  * One step of a phrase: when it starts, how long it lasts and the pitch it plays. A phrase is a
  * sequence of steps, made from durations, and becomes notes once it is given a sound.
@@ -7,16 +10,18 @@ package io.groovebox.live.pattern
 data class Step(
     val beat: Double,
     val dur: Double,
-    val midinote: TimeVarMidiNote = TimeVarMidiNote(0)
+    val midinote: TimeVarMidiNote = TimeVarMidiNote(0),
+    /** Where the script writes the step, which its note is written at too. */
+    val written: Written = Written.NOWHERE
 ) {
     fun toSample(name: String, amp: Float = 1.0f, track: Int? = null) =
-        Sample(beat, dur, name, amp, track = track)
+        Sample(beat, dur, name, amp, track = track, written = written)
 
     fun toSynth(name: String, amp: Float = 1.0f, track: Int? = null) =
-        Synth(beat, dur, name, midinote, amp, track = track)
+        Synth(beat, dur, name, midinote, amp, track = track, written = written)
 
     fun toLoop(name: String, beats: Float, startBeat: Float = 0.0f, amp: Float = 1.0f, track: Int? = null) =
-        Loop(beat, name, beats, startBeat, amp = amp, track = track)
+        Loop(beat, name, beats, startBeat, amp = amp, track = track, written = written)
 
     /** The step an octave down, for [every]. */
     fun low() = copy(midinote = midinote.low())
@@ -50,9 +55,9 @@ infix fun ClosedRange<Double>.step(step: Double): Iterable<Double> {
  */
 fun Sequence<Number?>.phrase(at: Double = 0.0): StepSequence {
     var current = at
-    return this.map {
-        val dur = it?.toDouble() ?: return@map null
-        val ret = Step(current, dur)
+    return this.placed().map { (length, written) ->
+        val dur = length?.toDouble() ?: return@map null
+        val ret = Step(current, dur, written = written)
         current += dur
         ret
     }.filterNotNull()
@@ -91,13 +96,10 @@ fun <T : Any> cycle(range: Iterable<T>): Sequence<T> {
 fun at(t: Number, dur: Number = 1.0): StepSequence = sequenceOf(Step(beat = t.toDouble(), dur = dur.toDouble()))
 
 /** The values [xs] over and over, without end. */
-fun <T : Any> cycle(vararg xs: T): Sequence<T> {
-    var i = 0
-    return generateSequence { xs[i++ % xs.size] }
-}
+fun <T : Any> cycle(vararg xs: T): Sequence<T> = writtenOver("cycle", xs.toList())
 
 /** The one value [x] over and over, without end: `repeat(1)` is a step on every beat. */
-fun <T : Any> repeat(x: T) = generateSequence { x }
+fun <T : Any> repeat(x: T): Sequence<T> = writtenOver("repeat", listOf(x))
 
 /** The first [n] values, as a list. */
 fun <T : Any> Sequence<T>.times(n: Int) = this.take(n).toList()
@@ -161,22 +163,26 @@ open class PatternBuilder(var beats: Number) {
 
     private val sequences = mutableListOf<Sequence<Note>>()
 
-    operator fun Sequence<Note>.unaryPlus() {
-        sequences.add(this)
-    }
+    operator fun Sequence<Note>.unaryPlus() = add(this)
 
     operator fun List<Sequence<Note>>.unaryPlus() {
-        this.forEach { sequences.add(it) }
+        this.forEach { add(it) }
     }
 
     /** One note, written out by hand. */
-    operator fun Note.unaryPlus() {
-        sequences.add(sequenceOf(this))
-    }
+    operator fun Note.unaryPlus() = add(sequenceOf(this))
 
     /** Notes written out by hand, or built elsewhere with [patterns]. */
-    operator fun Iterable<Note>.unaryPlus() {
-        sequences.add(this.asSequence())
+    operator fun Iterable<Note>.unaryPlus() = add(this.asSequence())
+
+    // A note knows the words of a pattern it came from. One that came from plain Kotlin knows none,
+    // and one written in another statement, as a pad's chords are, is lit far from its track: both
+    // are written at the line of the plus as well, so whatever sounds is seen where it is played.
+    private fun add(notes: Sequence<Note>) {
+        val statement = ScriptSource.current()?.statement()
+        sequences += if (statement == null) notes else notes.map { note ->
+            if (note.written.places.any { it in statement }) note else note.writtenAt(note.written + statement.line)
+        }
     }
 
     fun build() = sequences
