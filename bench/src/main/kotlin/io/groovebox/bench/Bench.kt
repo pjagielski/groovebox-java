@@ -13,9 +13,10 @@ import java.util.Locale
  */
 data class BenchOptions(
     val label: String = "run",
-    val host: String = Choices.defaultHost(),
-    val engine: String = "bench",
-    val script: File = File("scripts/punkt.kts"),
+    val host: String = "live",
+    // punkt's script is a small part of a jam, and the bench's engine has DemoJam under it
+    val engine: String = if (host == "live") "live" else "bench",
+    val script: File = File(if (host == "live") "scripts/live.live.kts" else "scripts/punkt.kts"),
     val buffer: AudioEngine.OutputBuffer = AudioEngine.DEFAULT_OUTPUT_BUFFER,
     val reloads: Int = 30,
     val baselineSeconds: Long = 15,
@@ -29,10 +30,10 @@ data class BenchOptions(
             fun opt(name: String) = args.indexOf("--$name").takeIf { it >= 0 }?.let {
                 args.getOrNull(it + 1) ?: throw IllegalArgumentException("--$name needs a value")
             }
-            val defaults = BenchOptions()
+            val defaults = opt("host")?.let { BenchOptions(host = it) } ?: BenchOptions()
             return BenchOptions(
                 label = opt("label") ?: defaults.label,
-                host = opt("host") ?: defaults.host,
+                host = defaults.host,
                 engine = opt("engine") ?: defaults.engine,
                 script = opt("script")?.let(::File) ?: defaults.script,
                 buffer = opt("buffer")?.let(AudioEngine.OutputBuffer::valueOf) ?: defaults.buffer,
@@ -68,8 +69,11 @@ fun main(args: Array<String>) {
         Choices.engine(options.engine, options.buffer, options.liveSynths).use { engine ->
             if (options.prewarm) {
                 // the script's tracks are in the jam from its first loop, so no new synth arrives mid-run
-                (host.evaluate(original).get() as? Evaluation.Success)?.let { engine.publish(it.jam) }
-                    ?: error("the script did not evaluate before playing")
+                when (val first = host.evaluate(original).get()) {
+                    is Evaluation.Success -> engine.publish(first.jam)
+                    is Evaluation.Failure -> error("the script did not evaluate before playing: ${told(first)}")
+                    Evaluation.Superseded -> error("the script was superseded before playing")
+                }
             }
             engine.play()
             val live = engine.live() ?: error("${options.engine} has no live session to watch")
@@ -100,7 +104,7 @@ fun main(args: Array<String>) {
                         }
                         is Evaluation.Failure -> {
                             failures++
-                            "failed: " + evaluation.diagnostics.joinToString("; ") { "${it.line}:${it.column} ${it.message}" }
+                            "failed: " + told(evaluation)
                         }
                         Evaluation.Superseded -> "superseded"
                     }
@@ -124,3 +128,5 @@ fun main(args: Array<String>) {
         }
     }
 }
+
+private fun told(failure: Evaluation.Failure) = failure.diagnostics.joinToString("; ") { "${it.line}:${it.column} ${it.message}" }

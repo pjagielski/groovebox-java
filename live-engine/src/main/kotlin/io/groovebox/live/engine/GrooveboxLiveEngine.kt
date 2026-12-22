@@ -16,13 +16,16 @@ import java.util.concurrent.TimeUnit
  * a timer follows the engine's position, so the knobs follow the jam that is heard and an LFO
  * turns them on every step of the beat.
  *
+ * At a [masterGain] of 0 it plays to the device and nothing is heard, for the bench.
+ *
  * Its methods are the studio's to call from one thread.
  */
 class GrooveboxLiveEngine(
     engine: AudioEngine = AudioEngine(defaultKit()),
     outputBuffer: AudioEngine.OutputBuffer = AudioEngine.DEFAULT_OUTPUT_BUFFER,
+    masterGain: Float = 1f,
 ) : LiveEngine {
-    private val follower = JamFollower()
+    private val follower = JamFollower(masterGain = masterGain)
     private val playback = Playback(engine, follower.jams).also { it.setOutputBuffer(outputBuffer) }
     private val timer = Executors.newSingleThreadScheduledExecutor(
         Thread.ofPlatform().name("live-params").daemon().factory())

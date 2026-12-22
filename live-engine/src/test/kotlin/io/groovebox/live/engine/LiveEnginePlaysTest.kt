@@ -38,6 +38,21 @@ class LiveEnginePlaysTest {
     }
 
     @Test
+    fun atAMasterGainOfNothingNothingIsHeardWhateverIsPublishedOrTurned() {
+        val follower = JamFollower(masterGain = 0f)
+        follower.publish(held(cutoff = 250))
+        val engine = OfflineEngine(follower)
+        val heard = engine.render(3.0, bpm).toMutableList()
+        follower.publish(held(cutoff = 6000))
+        engine.takeNow()
+        follower.turn { jam -> jam.copy(tracks = jam.tracks.map { it.copy(gain = 1.5f) }) }
+        follower.engineSource.setMuted(0, true)
+        follower.engineSource.setMuted(0, false)
+        heard += engine.render(3.0, bpm).toList()
+        assertTrue(heard.all { it == 0f }, "the bench plays it to a real device")
+    }
+
+    @Test
     fun aParamChangedInTheScriptTurnsTheKnobAtTheLoopBoundaryAndIsHeard() {
         val follower = JamFollower()
         follower.publish(held(cutoff = 250))

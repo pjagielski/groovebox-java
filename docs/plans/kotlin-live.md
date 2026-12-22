@@ -366,9 +366,13 @@ Done in phase 2 so far (the studio plays scripts):
   recordings, which are not here; the tracks of another punkt script called `still` wait in it
   muted. Its levels were set offline, not by ear.
 
-Still open: the master filter (a stand-in), the bench `live` preset and a heavy script,
-`packageApp` for the studio, the guard against a script that never ends, and the dropout
-check below.
+- The bench measures the studio's own compiler and engine (`--host live`, the default) on a script
+  heavier than the examples, `bench/scripts/live.live.kts`. Thirty evaluations under ZGC with the
+  default buffer left 63 of its 93 ms queued at the lowest, as with nothing compiling, and with the
+  studio's window open 53 ms. No dropout; the numbers are in `bench/README.md`.
+
+Still open: the master filter (a stand-in), `packageApp` for the studio, and the guard against a
+script that never ends.
 
 Merge A, B, C, D (in that order), then wire them: the studio evaluates through `live-host`,
 publishes through `live-engine`, and draws the real scope and engine. Done when, end to end:
@@ -420,5 +424,5 @@ publishes through `live-engine`, and draws the real scope and engine. Done when,
 | F. Loop lookahead | merged (50649e1): the next loop's jam is settled 300 ms before its boundary; a late jam with notes to render plays a loop later, one without plays on time |
 | E. Bench | merged (48db271): `:bench:bench`, `:bench:benchAll`, `-Ppunkt`; 93 ms buffer with ZGC, no heap cap |
 | Phase 1 | done; all six merged into `kotlin-live` |
-| Phase 2 | in progress: the studio plays scripts on the real host and engine; packaging, bench preset and master filter left |
+| Phase 2 | in progress: the studio plays scripts on the real host and engine; the bench shows no dropout; packaging, the guard against an endless script and the master filter left |
 | Phase 3 | not started |

@@ -4,8 +4,7 @@ The harness behind the numbers in [the plan](../docs/plans/kotlin-live.md). It p
 groovebox engine while a script host recompiles a script again and again in the same JVM, and
 reports what that did to the output device: the compile times, the lowest the device's queue
 got, the longest block, whether the device fell behind the wall clock (an audible dropout), and,
-from `-Xlog:safepoint`, the JVM's pauses. Phase 2 runs it to show the studio brought no dropouts
-back.
+from `-Xlog:safepoint`, the JVM's pauses. It is how a change shows that it brought no dropouts back.
 
 It plays to the default audio device, silently: the master gain is 0, so everything is rendered
 and nothing is heard. It needs a device all the same, which is why it is never part of `test` or
@@ -15,15 +14,16 @@ and nothing is heard. It needs a device all the same, which is why it is never p
 
 From the root, with JDK 25:
 
-    ./gradlew -Ppunkt :bench:bench                    # one run, 30 recompiles, about 75 s
-    ./gradlew -Ppunkt :bench:bench --args="--buffer TWO_BLOCKS --reloads 10"
-    ./gradlew -Ppunkt :bench:bench -PbenchJvm="-XX:+UseZGC -Xlog:safepoint:file=build/zgc.log"
-    ./gradlew -Ppunkt :bench:benchAll                 # every configuration below, about 8 min
-    ./gradlew -Ppunkt :bench:benchAll --args="--prewarm --only zgc-8,zgc-2"
+    ./gradlew :bench:benchAll --args="--prewarm --only zgc-8"   # as the studio is launched, 80 s
+    ./gradlew :bench:benchAll --args="--prewarm"                # every configuration below, about 8 min
+    ./gradlew :bench:bench --args="--prewarm --buffer TWO_BLOCKS --reloads 10"
+    ./gradlew :bench:bench -PbenchJvm="-XX:+UseZGC -Xlog:safepoint:file=build/zgc.log"
+    ./gradlew -Ppunkt :bench:bench --args="--host punkt"        # punkt's compiler, as first measured
 
-`-Ppunkt` builds punkt in, from `../punkt` beside the root; `-Ppunkt=<dir>` finds it elsewhere.
-Without it the bench is built without punkt and compiles nothing (`--host fake`), which measures
-the engine alone.
+A run measures the studio's own compiler and engine unless it is told otherwise. Give it
+`--prewarm`: the live engine plays the script alone, so before the first recompile there is nothing
+to take a baseline of. `--host fake --engine bench` compiles nothing, which measures the engine
+alone. `-Ppunkt` builds punkt in, from `../punkt` beside the root; `-Ppunkt=<dir>` finds it elsewhere.
 
 `benchAll` runs each configuration in a JVM of its own, writes its output and safepoint log to
 `bench/build/bench/results` (`results-prewarm` with `--prewarm`), and sums them up in
@@ -34,9 +34,9 @@ Options of a run:
 
 | Option | Default | |
 |---|---|---|
-| `--host punkt\|fake\|<class>` | `punkt` when built in, else `fake` | what compiles the script |
-| `--engine bench\|<class>` | `bench` | what plays it |
-| `--script <file>` | `scripts/punkt.kts` | its `val variant = 0` is changed on each recompile |
+| `--host live\|punkt\|fake\|<class>` | `live` | what compiles the script |
+| `--engine live\|bench\|<class>` | `live` with the live host, else `bench` | what plays it |
+| `--script <file>` | `scripts/live.live.kts`, or `scripts/punkt.kts` | its `val variant = 0` is changed on each recompile |
 | `--buffer EIGHT_BLOCKS\|FOUR_BLOCKS\|TWO_BLOCKS` | `EIGHT_BLOCKS` (93 ms) | the output line's buffer |
 | `--reloads N` | 30 | recompiles |
 | `--baseline s` | 15 | playing with nothing compiling, before the recompiles |
@@ -50,6 +50,11 @@ Options of a run:
 The harness knows the host and the engine only by the contracts of phase 0, `ScriptHost` and
 `LiveEngine`, so what it measures is chosen by name:
 
+- `--host live` is the studio's `KotlinScriptHost` and `--engine live` its `GrooveboxLiveEngine`,
+  at a master gain of 0. Its script, `scripts/live.live.kts`, is heavier than any of the examples:
+  a kit, a pad of seven saws a note, a bass, an acid line on an LFO, a lead and a piano, with
+  echoes and reverbs of their own. Each recompile changes notes of a live synth, notes that are
+  rendered whole and a knob.
 - `--host punkt` is `PunktScriptHost` (in `src/punkt`, compiled only with `-Ppunkt`): punkt's own
   `executeScript` with one scripting host for the run. It makes a `LiveJam` of the script's notes:
   a `drums` track of the samples and a track for each synth.
@@ -57,11 +62,38 @@ The harness knows the host and the engine only by the contracts of phase 0, `Scr
   with the script's tracks added at DemoJam's tempo. Synths are the box's (`tr808` is `sub`,
   `tb303` is `acid`), one per track, kept from jam to jam.
 - Any other name is the class name of an implementation with a public no-argument constructor.
-  When live-host and live-engine have real ones, `--host <class> --engine <class> --script
-  <a .live.kts>` measures them. A preset for them is one line in `Choices`. The real engine plays
-  only the script, not DemoJam, so its script should carry a jam's load itself.
 
 ## What it found
+
+### 2026-12-22, the studio's own compiler and engine
+
+The same machine, Temurin 25, the live preset with `--prewarm`, 30 recompiles every 1.5 s after a
+15 s baseline. No run dropped out.
+
+| Run | Compile first / median / max | Lowest queue | Longest block | Lag | Pauses >1 / >5 ms | Longest pause |
+|---|---|---|---|---|---|---|
+| zgc-8, as the studio runs | 605 / 230 / 605 ms | 62.9 (62.9) ms | 9.9 ms | 1.1 ms | 0 / 0 | 0.3 ms |
+| g1-8 | 559 / 219 / 559 ms | 45.6 (62.9) ms | 23.9 ms | 7.4 ms | 55 / 47 | 20.4 ms, G1 young |
+| zgc-2 | 567 / 242 / 567 ms | 11.2 (13.2) ms | 10.7 ms | 6.0 ms | 0 / 0 | 0.3 ms |
+| zgc-8, `still` with every track on | 692 / 383 / 692 ms | 62.9 (62.9) ms | 6.0 ms | 5.0 ms | 0 / 0 | 0.3 ms |
+
+The last is `examples/still.live.kts`, which reads its recordings from the disk, over 20 recompiles.
+
+The studio's window was measured apart, by a harness that is not in the build: the same heavy script
+in the studio itself, under ZGC with eight blocks, evaluated 30 times by its button with a pad's
+fader in the hand every other time. It played on the film's silent output, which takes sound at the
+pace of a device and is not one.
+
+| Page | Lowest queue | Longest block | Lag | Frames, median / p95 / longest |
+|---|---|---|---|---|
+| Score | 62.2 (78.3) ms | 26.2 ms | 0 ms | 6.9 / 14.5 / 67 ms |
+| Spectrum | 52.6 (75.2) ms | 26.2 ms | 0 ms | 7.3 / 15.4 / 56 ms |
+
+- The compiler and the engine leave the queue where it was with nothing compiling.
+- The window costs up to 23 ms of the queue, which leaves more than half of the 93 ms. A block took
+  up to 26 ms beside it, which is longer than two blocks last: two blocks hold for the engine alone
+  and are not to be offered in the studio.
+- A frame is late now and then as a script comes in, and the sound is not.
 
 ### 2026-12-21, the harness outside the build
 
@@ -101,17 +133,17 @@ zgc-2 matched the first (3.2 ms lowest, 8.3 ms lag, longest pause 1.0 ms).
 - Nothing changed at eight blocks. Both collectors kept 48 ms or more queued through every
   recompile, and the device never fell behind. G1's pauses (up to 16 ms) fit easily in a 93 ms
   buffer. Under G1 the lowest queue was 14 ms below its baseline, under ZGC about 1 ms.
-- At two blocks G1 drops out: young pauses of 13–16 ms against a 23 ms buffer, and the device
+- At two blocks G1 drops out: young pauses of 13â€“16 ms against a 23 ms buffer, and the device
   fell more than two seconds behind over the run. ZGC's pauses stayed under 3 ms and it held
   on, with 3 ms to spare.
 - ZGC with a 512 MB heap underran once (8 ms, reload 4) with no pause longer than 3.3 ms, so
   the cause was the CPU, not the collector: ZGC's concurrent threads, cycling five times as often
   in the small heap, and the compiler beside the audio thread. Don't cap the heap.
-- Compiles: 3.1–3.8 s for the first, cold, then about 200 ms (150–500 ms). A warm-up compile in
+- Compiles: 3.1â€“3.8 s for the first, cold, then about 200 ms (150â€“500 ms). A warm-up compile in
   live-host (workstream C) is worth it.
-- The longest block, 12–21 ms, is over a two-block buffer's 11.6 ms per block in every run, but
+- The longest block, 12â€“21 ms, is over a two-block buffer's 11.6 ms per block in every run, but
   only briefly and with the queue covering it. It is no worse while compiling than in the
-  baseline (7–15 ms there).
+  baseline (7â€“15 ms there).
 
 ### What to launch with
 
