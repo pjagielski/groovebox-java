@@ -8,8 +8,8 @@ import static io.groovebox.synth.NovasawDsp.clamp;
 
 /**
  * A channel's effects in stereo: an amplifier that drives what it is given into one of
- * {@link Saturation}'s shapes, then a crusher, then whichever of two filters it was given — or
- * neither — then a ping-pong delay with a damped feedback path, then a Freeverb-style reverb.
+ * {@link Saturation}'s shapes, then a crusher, then whichever filter it was given — or
+ * none — then its place between the ears, then a ping-pong delay with a damped feedback path, then a Freeverb-style reverb.
  *
  * <p>Two channels in as well as out. A synth voice is the same in both ears and comes out of here
  * wide; anything that arrives wide — a sample played into the channel — stays as wide as it came.
@@ -50,6 +50,8 @@ public final class SynthEffects implements AudioEffect {
     private static final float TIME_SMOOTHING = 0.0005f;
     private static final float HIGHPASS_COEFFICIENT = 0.995f;
     private static final double DUCK_SMOOTHING_SECONDS = 0.0015;
+    private static final float LOWEST_CUTOFF = 40;
+    private static final float PAN_REST = 0.0005f;
 
     private final Supplier<EffectParams> params;
     private final int sampleRate;
@@ -78,6 +80,14 @@ public final class SynthEffects implements AudioEffect {
     private float cachedCrush = Float.NaN;
     private final NovasawDsp.LowpassFilter[] twoPole =
             {new NovasawDsp.LowpassFilter(), new NovasawDsp.LowpassFilter()};
+    // the high-pass is a filter of its own, after the other two: a DJ's filter goes from a low-pass at
+    // the top of its range to a high-pass at the bottom of its, and one cutoff gliding between the two
+    // would sweep the whole sound out on the way
+    private final NovasawDsp.LowpassFilter[] highPass =
+            {new NovasawDsp.LowpassFilter(), new NovasawDsp.LowpassFilter()};
+    private float highHeard;
+    private float smoothedHighCutoff = LOWEST_CUTOFF;
+    private float smoothedPan;
     private final DiodeLadder[] ladders = {new DiodeLadder(), new DiodeLadder()};
     // where the filter is on its way to being heard, and which of the two it is on its way to being
     private float heard;
@@ -124,6 +134,7 @@ public final class SynthEffects implements AudioEffect {
         EffectParams current = params.get();
         crush(driven(left, current), driven(right, current), current);
         filter(current);
+        pan(current);
         delay(crushed[0], crushed[1], current, stereoOut);
         for (int channel = 0; channel < CHANNELS; channel++) {
             stereoOut[channel] = reverb(channel, stereoOut[channel], current);
@@ -167,13 +178,18 @@ public final class SynthEffects implements AudioEffect {
     }
 
     private void filter(EffectParams current) {
-        boolean on = current.filter() != ChannelFilter.OFF;
+        boolean high = current.filter() == ChannelFilter.HIGH_PASS;
+        boolean on = current.filter() != ChannelFilter.OFF && !high;
         heard = clamp(heard + (on ? filterGlide : -filterGlide), 0, 1);
         ladderBlend = clamp(ladderBlend
                 + (current.filter() == ChannelFilter.LADDER ? filterGlide : -filterGlide), 0, 1);
         // the cutoff glides where it is heard, which is by ratio: half way between 100 and 10000 is
         // a thousand, not five thousand
-        smoothedCutoff *= (float) Math.pow(current.filterCutoffHz() / smoothedCutoff, knobGlide);
+        if (high) {
+            smoothedHighCutoff *= (float) Math.pow(current.filterCutoffHz() / smoothedHighCutoff, knobGlide);
+        } else {
+            smoothedCutoff *= (float) Math.pow(current.filterCutoffHz() / smoothedCutoff, knobGlide);
+        }
         smoothedResonance += (current.filterResonance() - smoothedResonance) * knobGlide;
         // held for the whole of the decay and the sustain, so what is struck stays open until the
         // next thing is struck: a slice has no length of its own the way a note does
@@ -192,6 +208,43 @@ public final class SynthEffects implements AudioEffect {
             float wet = flat + (steep - flat) * ladderBlend;
             crushed[channel] = dry + (wet - dry) * heard;
         }
+        highPass(high, lift * current.filterEnvAmountHz());
+    }
+
+    /**
+     * The high-pass, coming in and going out over the same few milliseconds. At rest it is not run at
+     * all, as most channels never have one, and it comes in from the bottom of its range, where it
+     * takes nothing out.
+     */
+    private void highPass(boolean on, float lift) {
+        highHeard = clamp(highHeard + (on ? filterGlide : -filterGlide), 0, 1);
+        if (highHeard <= 0) {
+            smoothedHighCutoff = LOWEST_CUTOFF;
+            return;
+        }
+        float swept = clamp(smoothedHighCutoff + lift, LOWEST_CUTOFF, 18000);
+        for (int channel = 0; channel < CHANNELS; channel++) {
+            float dry = crushed[channel];
+            highPass[channel].process(dry, swept, smoothedResonance, sampleRate);
+            crushed[channel] = dry + (highPass[channel].high() - dry) * highHeard;
+        }
+    }
+
+    /**
+     * The channel moved towards one ear by taking it from the other, ahead of the delay and the
+     * reverb, so the room stays where it is. A wide sound keeps its sides, and one that is not
+     * moved passes untouched.
+     */
+    private void pan(EffectParams current) {
+        smoothedPan += (current.pan() - smoothedPan) * knobGlide;
+        if (Math.abs(current.pan() - smoothedPan) < PAN_REST) {
+            smoothedPan = current.pan();
+        }
+        if (smoothedPan == 0) {
+            return;
+        }
+        int away = smoothedPan > 0 ? 0 : 1;
+        crushed[away] *= (float) Math.cos(Math.abs(smoothedPan) * Math.PI / 2);
     }
 
     /**

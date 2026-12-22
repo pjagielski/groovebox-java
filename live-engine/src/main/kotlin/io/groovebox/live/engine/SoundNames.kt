@@ -18,12 +18,14 @@ object SynthNames {
         "plucklead" to "pluck",
         "dafunk" to "funk",
         "da-funk" to "funk",
-        "piano" to "chords",
         "rhodes" to "chords",
     )
 
+    /** The one synth that is no patch of the box's: punkt's `piano`, played by a [io.groovebox.synth.PianoSynth]. */
+    const val PIANO = "piano"
+
     /** Every name a script may use, in order. */
-    fun known(): List<String> = (Sounds.synthNames() + punkt.keys).sorted()
+    fun known(): List<String> = (Sounds.synthNames() + punkt.keys + PIANO).sorted()
 
     /** The box patch [name] is played by; an unknown name fails with the names there are. */
     fun boxName(name: String): String {
@@ -34,8 +36,8 @@ object SynthNames {
 }
 
 /**
- * The drum a sample name is played on. The engine ships no samples, only its six drum voices, so a
- * name is a drum by the box's name for it (`kick`, `closedHat`, `CLOSED_HAT`, `closed-hat`) or by
+ * The drum a sample name is played on, unless a file of the script's own folders has the name (see
+ * [Recordings]). The engine ships no samples, only its six drum voices, so a name is a drum by the box's name for it (`kick`, `closedHat`, `CLOSED_HAT`, `closed-hat`) or by
  * the stem of a sample's file name as punkt's kits had them: `bd_haus` is a kick, `hat_2` a closed
  * hat, `claps` a clap.
  */
@@ -59,9 +61,16 @@ object DrumNames {
 
     /** The drum [name] plays; an unknown name fails with the names there are. */
     fun drum(name: String): Drum =
-        box[normal(name)]
-            ?: stems[name.substringBefore('_').lowercase(Locale.ROOT)]
-            ?: throw IllegalArgumentException("Unknown sample \"$name\", expected one of ${known()}")
+        find(name) ?: throw IllegalArgumentException("Unknown sample \"$name\", expected one of ${known()}")
+
+    /** Whether [name] is one of the kit's. */
+    fun isDrum(name: String): Boolean = find(name) != null
+
+    /** Whether [name] is a kick, which the sidechain ducks to. */
+    fun isKick(name: String): Boolean = find(name) in setOf(Drum.KICK, Drum.FAT_KICK)
+
+    private fun find(name: String): Drum? =
+        box[normal(name)] ?: stems[name.substringBefore('_').lowercase(Locale.ROOT)]
 
     private fun normal(name: String) = name.lowercase(Locale.ROOT).filter { it != '_' && it != '-' && it != ' ' }
 }

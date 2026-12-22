@@ -39,7 +39,7 @@ track("lead") {
     ).bars(1..7).swing(0.02)
         .length(0.08)
         .synth("pluck").amp(cycle(4.of(0.5, 0.4).then(0.5)))
-    delay(level = 0.46, echo = 0.44, echotime = 0.75) // dotted eighth
+    delay(level = 0.46, echo = 0.75, echotime = 6.3) // a dotted eighth apart
     fx("reverb", "size" to 0.7, "mix" to 0.22)
 }
 

@@ -59,6 +59,24 @@ class JamBridgeTest {
     }
 
     @Test
+    fun thePianoIsStruckThroughTheEffectsOfItsTrackAndHasNoKnobButPan() {
+        val bridge = JamBridge()
+        val pan = Value.Fixed(0.25)
+        val note = synth("Piano").addParams("pan" to pan)
+        val lpf = FXMap("lpf" to FX("lpf", "cutoff" to Value.Fixed(900)))
+        val compiled = bridge.compile(jam(LiveTrack("keys", listOf(note), fxs = lpf), LiveTrack("more", listOf(synth("piano")))))
+        compiled.applyAt(0.0)
+
+        val (keys, more) = compiled.jam().song().tracks().map { (it as MelodyTrack).channel() as DrumChannel }
+        assertEquals(900f to 0.25f, keys.params.let { it.filterCutoffHz() to it.pan() })
+        assertEquals(io.groovebox.synth.EffectParams.DRY, more.params)
+        assertSame(compiled.jam().synthFor(0), compiled.jam().synthFor(1))
+
+        val refused = assertThrows<IllegalArgumentException> { bridge.compile(jam(LiveTrack("keys", listOf(synth("piano").addParamsN("cutoff" to 1))))) }
+        assertTrue("lpf" in refused.message!!, refused.message)
+    }
+
+    @Test
     fun aJamThatCannotBePlayedFailsAndLeavesTheSynthsAsTheyWere() {
         val bridge = JamBridge()
         val first = bridge.compile(jam(LiveTrack("bass", listOf(synth("tb303")))))
@@ -99,7 +117,7 @@ class JamBridgeTest {
     @Test
     fun aTracksEffectsTurnItsSynthsChannelAndItsDrumsGetAChannelOnlyWithEffects() {
         val lpf = FXMap("lpf" to FX("lpf", "cutoff" to Value.Fixed(500)))
-        val delay = FXMap("delay" to FX("delay", "echotime" to Value.Fixed(1), "mix" to Value.Fixed(0.5)))
+        val delay = FXMap("delay" to FX("delay", "echo" to Value.Fixed(1), "mix" to Value.Fixed(0.5)))
         val compiled = JamBridge().compile(jam(
             LiveTrack("lead", listOf(synth("lead")), fxs = lpf),
             LiveTrack("dry", listOf(Sample(0.0, 0.0, "kick"))),

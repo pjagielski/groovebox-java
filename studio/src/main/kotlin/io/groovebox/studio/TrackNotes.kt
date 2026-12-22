@@ -3,13 +3,15 @@ package io.groovebox.studio
 import io.groovebox.live.LiveJam
 import io.groovebox.live.LiveTrack
 import io.groovebox.live.pattern.DrumVoice
+import io.groovebox.live.pattern.Loop
+import io.groovebox.live.pattern.Note
 import io.groovebox.live.pattern.Sample
 import io.groovebox.live.pattern.Synth
 import kotlin.math.floor
 
 /**
  * What a track of the jam plays over its loop, as its band in the score draws it: a row of hits
- * for each drum, and its melody by pitch. It is worked out from the jam the script made, once for
+ * for each drum, a row of blocks for each loop, and its melody by pitch. It is worked out from the jam the script made, once for
  * each evaluation.
  */
 data class TrackNotes(
@@ -58,15 +60,17 @@ data class TrackNotes(
     companion object {
         /** The notes of each track of [jam], in its order. */
         fun of(jam: LiveJam): List<TrackNotes> = jam.tracks.map { track ->
-            val drums = rows(track.notes.filterIsInstance<Sample>())
+            val drums = rows(track.notes.filter { it is Sample || it is Loop })
             val melody = track.notes.filterIsInstance<Synth>().map { MelodyNote(it.beat, it.duration, it.midinote.values, it.amp) }
             TrackNotes(track.name, track.muted, jam.lengthBeats, jam.beatsPerBar, drums, melody)
         }
 
         // the box's drums in the order of its kit, then any other sample by name
-        private fun rows(samples: List<Sample>): List<DrumRow> =
-            samples.groupBy { it.name }
-                .map { (name, hits) -> DrumRow(name, hits.map { DrumRow.Hit(it.beat, it.amp) }) }
+        private fun rows(struck: List<Note>): List<DrumRow> =
+            struck.groupBy { if (it is Loop) it.name else (it as Sample).name }
+                .map { (name, hits) ->
+                    DrumRow(name, hits.map { if (it is Loop) DrumRow.Hit(it.beat, it.amp, it.duration) else DrumRow.Hit(it.beat, it.amp) })
+                }
                 .sortedWith(compareBy({ DrumVoice.of(it.name)?.ordinal ?: Int.MAX_VALUE }, { it.name }))
 
         private val NAMES = listOf("c", "c#", "d", "d#", "e", "f", "f#", "g", "g#", "a", "a#", "b")
@@ -92,12 +96,10 @@ sealed interface Drawn {
     }
 }
 
-/** One drum of a track, by the name the script gave it, and where it is hit how hard. */
+/** One drum or loop of a track, by the name the script gave it, and where it is hit how hard. */
 data class DrumRow(val name: String, val hits: List<Hit>) {
-    /** A hit at [beat] of the loop, [amp] from 0 to 1; a sixteenth long, as the box's steps are. */
-    data class Hit(override val beat: Double, override val amp: Float) : Drawn {
-        override val length get() = 0.25
-    }
+    /** A hit at [beat] of the jam's loop, [amp] loud; a sixteenth long, as the box's steps are, unless it is a loop's. */
+    data class Hit(override val beat: Double, override val amp: Float, override val length: Double = 0.25) : Drawn
 }
 
 /** A note of a melody: when, for how long, how loud, and its pitch in each bar, taken in turn. */

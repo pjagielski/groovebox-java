@@ -272,9 +272,10 @@ Done in phase 2 so far (the studio plays scripts):
   list of notes as well as a pattern.
 - Effects: `reverb` takes punkt's `level` and `drywet` (one mix, their product), `krush` its
   `bits` and rate `crush` (the box's one crush amount, the worse of the two), `djf` its 0–1
-  position (the low half a low-pass from 20 Hz to 10 kHz, the high half open: the box has no
-  high-pass), `waveDist` its `shape` (the FOLD saturation). `hpf`, `squiz`, `chop`, `comp`
-  and `chorus` fail with a message that names them punkt's and lists what plays.
+  position (the low half a low-pass from 20 Hz to 10 kHz, the high half a high-pass over the
+  same range), `waveDist` its `shape` (the FOLD saturation), `delay` its `echo` (beats between
+  repeats) and `echotime` (beats until they are gone). `squiz`, `comp` and `chorus` fail
+  with a message that names them punkt's and lists what plays.
 - The studio runs on `KotlinScriptHost` and `GrooveboxLiveEngine`; `--fake` gives the fakes,
   which `studioShot` uses. A jam the engine refuses is an error in the status line and the old
   jam plays on. `:studio:run` starts in the root, where `samples/` is. The sample script is a
@@ -334,6 +335,25 @@ Done in phase 2 so far (the studio plays scripts):
   knobs stand in two columns, or under the code.
 - `studioShot` takes `-Ppage`, `-Pmute`, `-Psize`, `-Pfold=<track>`, `-Pturn=<track>/<knob>` and
   `-Pshot=<file name>` too.
+
+- A script plays its own recordings: `sounds("../punkt-work")` names a folder laid out as punkt's,
+  one-shots in `samples` and loops in `loops` as `<bpm>_<beats>_<name>.wav`, found from the root.
+  A file there comes before a drum of its name. A loop is stretched to the jam's beats as a tape
+  is, pitch and all, and may be longer than the jam. The files are read by `Recordings` and played
+  by `RecordingSynth`, a synth whose notes are pieces of them, so `core` knows nothing new and
+  they are rendered ahead as other whole notes are. A one-shot whose name is a kick's, as
+  `bd_haus` is, strikes the sidechain as the kit's kick does.
+- `chop` gates a note: a recording for real, a synth by striking it again each time the gate
+  opens; a drum of the kit cannot be chopped. The engine has a channel high-pass and a pan now
+  (`ChannelFilter.HIGH_PASS`, `EffectParams.pan`), so `hpf`, `pan` and the upper half of `djf` play.
+- Every sample, loop or kit drum with effects of its own is heard through a channel of its own, so a
+  track can hold the whole kit and its loops with the drive on one loop only; the sounds without
+  any share the track's channel. The track's effects are on all of them.
+- `synth("piano")` is a real piano, `PianoSynth` in `core`: stiff strings in threes, a felt hammer
+  and dampers, all in code. It has no params but `pan`; its tone is its track's `lpf` or `hpf`.
+- `examples/still.live.kts` is "Still D.R.E." as the author's post remade it in punkt, on their own
+  recordings, which are not here; the tracks of another punkt script called `still` wait in it
+  muted. Its levels were set offline, not by ear.
 
 Still open: the master filter (a stand-in), the bench `live` preset and a heavy script,
 `packageApp` for the studio, the guard against a script that never ends, and the dropout

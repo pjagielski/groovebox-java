@@ -137,7 +137,9 @@ object ScriptKnobs {
     private val DECAY = KnobRange("decay", 0.01, 4.0, 2, 12, exponential = true)
     private val SUSTAIN = KnobRange("sustain", 0.0, 1.0, 2, 14)
     private val RELEASE = KnobRange("release", 0.01, 4.0, 2, 9, exponential = true)
+    private val PAN = KnobRange("pan", -1.0, 1.0, 2, 11)
     private val PARAMS = mapOf(
+        "pan" to PAN,
         "cutoff" to CUTOFF, "resonance" to RESONANCE, "res" to RESONANCE, "envAmount" to ENVELOPE, "start" to ENVELOPE,
         "detune" to KnobRange("detune", 0.0, 60.0, 1, 4),
         "drive" to KnobRange("drive", 0.0, 2.0, 2, 8),
@@ -152,8 +154,9 @@ object ScriptKnobs {
         "keyTrack" to KnobRange("key track", 0.0, 60.0, 1, 21),
     )
     private val DELAY = KnobRange("delay", 0.0, 1.0, 2, 6)
-    private val ECHO = KnobRange("echo", 0.0, 0.95, 2, 22)
-    private val ECHO_TIME = KnobRange("echo time", 0.125, 2.0, 3, 23)
+    private val ECHO = KnobRange("feedback", 0.0, 0.95, 2, 22)
+    private val ECHO_TIME = KnobRange("echo", 0.125, 2.0, 3, 23)
+    private val ECHO_TAIL = KnobRange("echo time", 0.5, 16.0, 1, 22, exponential = true)
     private val REVERB = KnobRange("reverb", 0.0, 1.0, 2, 7)
     private val SIZE = KnobRange("size", 0.0, 1.0, 2, 24)
     private val DAMP = KnobRange("damp", 0.0, 1.0, 2, 25)
@@ -161,12 +164,12 @@ object ScriptKnobs {
         "cutoff" to CUTOFF.copy(label = "filter", rank = 6), "res" to RESONANCE.copy(label = "filter res", rank = 10),
         "resonance" to RESONANCE.copy(label = "filter res", rank = 10))
     private val EFFECTS = mapOf(
-        "lpf" to FILTER, "ladder" to FILTER,
+        "lpf" to FILTER, "ladder" to FILTER, "hpf" to FILTER, "pan" to mapOf("pos" to PAN),
         "djf" to mapOf("cutoff" to KnobRange("dj filter", 0.0, 1.0, 2, 6), "res" to KnobRange("dj res", 0.0, 1.0, 2, 26)),
         "dist" to mapOf("drive" to KnobRange("dist", 0.0, 2.0, 2, 8)),
         "waveDist" to mapOf("shape" to KnobRange("fold", 0.0, 2.0, 2, 8)),
-        "delay" to mapOf("mix" to DELAY, "level" to DELAY, "echo" to ECHO, "feedback" to ECHO,
-            "echotime" to ECHO_TIME, "beats" to ECHO_TIME, "tone" to KnobRange("tone", 0.0, 1.0, 2, 26)),
+        "delay" to mapOf("mix" to DELAY, "level" to DELAY, "echo" to ECHO_TIME, "feedback" to ECHO,
+            "echotime" to ECHO_TAIL, "beats" to ECHO_TIME, "tone" to KnobRange("tone", 0.0, 1.0, 2, 26)),
         "reverb" to mapOf("mix" to REVERB, "drywet" to REVERB, "level" to REVERB.copy(label = "reverb level", rank = 24),
             "size" to SIZE, "room" to SIZE, "damp" to DAMP, "damping" to DAMP),
         "duck" to mapOf("depth" to KnobRange("duck", 0.0, 1.0, 2, 10), "millis" to KnobRange("duck ms", 20.0, 1_000.0, 0, 27, exponential = true)),

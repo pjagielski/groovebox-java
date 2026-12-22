@@ -6,7 +6,9 @@ import io.groovebox.live.pattern.Synth
 import io.groovebox.live.pattern.TimeVarMidiNote
 import io.groovebox.live.pattern.clap
 import io.groovebox.live.pattern.closedHat
+import io.groovebox.live.pattern.cycle
 import io.groovebox.live.pattern.kick
+import io.groovebox.live.pattern.loop
 import io.groovebox.live.pattern.repeat
 import io.groovebox.live.pattern.sample
 import org.junit.jupiter.api.Assertions.assertEquals
@@ -34,6 +36,14 @@ class TrackNotesTest {
         assertEquals((0..7).map { it.toDouble() }, tracks[0].drums[0].hits.map { it.beat })
         assertEquals(0.4f, tracks[0].drums[1].hits[0].amp)
         assertEquals(emptyList<MelodyNote>(), tracks[0].melody)
+    }
+
+    @Test
+    fun aLoopIsARowOfBlocksAsLongAsItPlays() {
+        val vox = TrackNotes.of(jam(beats = 8) { track("vox") { + cycle(4).loop("mk-vox-A", 4, at = 0.5) } }).single()
+        assertEquals(listOf(DrumRow("mk-vox-A", listOf(DrumRow.Hit(0.5, 1f, 4.0), DrumRow.Hit(4.5, 1f, 4.0)))), vox.drums)
+        assertEquals("", vox.sounding(0.2, emptyList()))
+        assertEquals("mk-vox-A", vox.sounding(3.0, emptyList()))
     }
 
     @Test

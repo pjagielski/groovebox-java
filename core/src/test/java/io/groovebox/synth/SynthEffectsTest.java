@@ -285,6 +285,39 @@ class SynthEffectsTest {
     }
 
     @Test
+    void theHighPassTakesOutWhatIsUnderTheCutoffAndLeavesWhatIsOver() {
+        // a 400 Hz tone with the cutoff at 4000, the low-pass's own test turned over
+        double open = level(amplified(dry(), 0.4f, 400));
+        double under = level(amplified(dry().filtered(ChannelFilter.HIGH_PASS, 4_000, 0.0f), 0.4f, 400));
+        double over = level(amplified(dry().filtered(ChannelFilter.HIGH_PASS, 100, 0.0f), 0.4f, 4_000));
+
+        assertEquals(-40, 20 * Math.log10(under / open), 2.0, "twelve decibels an octave, from the other side");
+        assertEquals(1.0, over / level(amplified(dry(), 0.4f, 4_000)), 0.03);
+    }
+
+    @Test
+    void aSoundIsMovedToOneEarByTakingItFromTheOther() {
+        float[] middle = panned(0);
+        assertEquals(0.3f, middle[LEFT], 0, "in the middle it passes untouched");
+        assertEquals(0.3f, middle[RIGHT], 0);
+        float[] right = panned(1);
+        assertEquals(0, right[LEFT], 1e-3f);
+        assertEquals(0.3f, right[RIGHT], 1e-6f);
+        float[] left = panned(-0.5f);
+        assertEquals(0.3f, left[LEFT], 1e-6f);
+        assertEquals(0.3f * Math.cos(Math.PI / 4), left[RIGHT], 1e-3f);
+    }
+
+    private static float[] panned(float pan) {
+        var effects = new SynthEffects(44_100, () -> dry().withPan(pan));
+        float[] out = new float[2];
+        for (int frame = 0; frame < 8_000; frame++) {
+            effects.process(0.3f, 0.3f, out);
+        }
+        return out;
+    }
+
+    @Test
     void turningTheFilterOnUnderAToneDoesNotStep() {
         var changing = new java.util.concurrent.atomic.AtomicReference<>(
                 dry().filtered(ChannelFilter.OFF, 300, 0.4f));

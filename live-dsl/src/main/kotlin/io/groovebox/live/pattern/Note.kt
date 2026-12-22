@@ -68,7 +68,7 @@ data class Sample(
 data class Loop(
     override val beat: Double, val name: String,
     val beats: Float, val startBeat: Float = 0.0f,
-    override val amp: Float = 1.0f, override val duration: Double = 0.0, override val midinote: TimeVarMidiNote? = null,
+    override val amp: Float = 1.0f, override val duration: Double = beats.toDouble(), override val midinote: TimeVarMidiNote? = null,
     override val fxs: FXMap = emptyFXMap(), override val track: Int? = null, override val written: Written = Written.NOWHERE
 ) : Note, WithFX<Loop> {
     override fun writtenAt(written: Written) = copy(written = written)

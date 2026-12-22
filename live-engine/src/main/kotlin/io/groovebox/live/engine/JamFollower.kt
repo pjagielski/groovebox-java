@@ -22,9 +22,9 @@ import kotlin.math.floor
  * [follow] is called from a timer while playing, everything else from the studio; both may run
  * at once.
  */
-class JamFollower(private val stepsPerBeat: Int = STEPS_PER_BEAT) {
+class JamFollower(private val stepsPerBeat: Int = STEPS_PER_BEAT, recordings: Recordings = Recordings()) {
     private val lock = Any()
-    private val bridge = JamBridge()
+    private val bridge = JamBridge(recordings)
     private val pageMuted: MutableSet<String> = ConcurrentHashMap.newKeySet()
     private val current = AtomicReference<AudioEngine.Jam>()
 

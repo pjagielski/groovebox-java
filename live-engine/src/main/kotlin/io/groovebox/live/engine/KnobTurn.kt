@@ -4,6 +4,7 @@ import io.groovebox.live.LiveJam
 import io.groovebox.live.fx.FXMap
 import io.groovebox.live.param.ParamMap
 import io.groovebox.live.param.Value
+import io.groovebox.live.pattern.Loop
 import io.groovebox.live.pattern.Note
 import io.groovebox.live.pattern.Sample
 import io.groovebox.live.pattern.Synth
@@ -45,6 +46,7 @@ data class KnobTurn(val track: String, val knob: Knob, val from: Number, val to:
     private fun effects(note: Note, knob: Knob.Effect): Note = when (note) {
         is Synth -> effects(note.fxs, knob).let { if (it === note.fxs) note else note.copy(fxs = it) }
         is Sample -> effects(note.fxs, knob).let { if (it === note.fxs) note else note.copy(fxs = it) }
+        is Loop -> effects(note.fxs, knob).let { if (it === note.fxs) note else note.copy(fxs = it) }
         else -> note
     }
 

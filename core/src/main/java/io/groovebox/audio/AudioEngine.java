@@ -1435,9 +1435,11 @@ public final class AudioEngine {
                     if (effects != null) {
                         busFor(effects);
                     }
+                    boolean kick = note.voice() instanceof Voice.Pitch pitch
+                            ? jam.synthFor(track).kicks(pitch.midiNote())
+                            : note.voice() == Drum.KICK || note.voice() == Drum.FAT_KICK;
                     queued.add(LiveHit.sample(beat, sampleFor(note, trackNote.glide(), transport, jam.synthFor(track)),
-                            note.velocity(),
-                            note.voice() == Drum.KICK || note.voice() == Drum.FAT_KICK, track, effects));
+                            note.velocity(), kick, track, effects));
                 }
             }
             // a stable sort, so notes on the same beat keep the order their tracks put them in

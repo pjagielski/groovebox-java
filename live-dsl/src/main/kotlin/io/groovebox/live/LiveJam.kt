@@ -13,6 +13,8 @@ data class LiveJam(
     val lengthBeats: Double,
     val tracks: List<LiveTrack>,
     val beatsPerBar: Int = 4,
+    /** The folders of recordings the script plays from, as it wrote them, the first looked in first. */
+    val sounds: List<String> = emptyList(),
 ) {
     init {
         require(bpm > 0) { "bpm must be positive: $bpm" }
