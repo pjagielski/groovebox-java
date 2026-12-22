@@ -116,7 +116,7 @@ class ChordSymbol(
                 else -> rest
             }
             val intervals = QUALITIES[quality] ?: throw IllegalArgumentException(unknown(name))
-            return ChordSymbol(name.trim(), Math.floorMod(root, 12), intervals, written)
+            return ChordSymbol(name.trim(), Math.floorMod(root, 12), intervals, written.over(name.trim()))
         }
 
         private fun unknown(name: String) =

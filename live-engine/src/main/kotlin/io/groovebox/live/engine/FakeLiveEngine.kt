@@ -40,6 +40,10 @@ class FakeLiveEngine : LiveEngine {
         revision = Any()
     }
 
+    override fun turn(change: (LiveJam) -> LiveJam) {
+        if (published.isNotEmpty()) published[published.lastIndex] = change(published.last())
+    }
+
     override fun takeNow() {
         takenNow++
     }

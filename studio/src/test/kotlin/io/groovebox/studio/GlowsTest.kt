@@ -59,4 +59,17 @@ class GlowsTest {
         assertEquals(emptyMap<Place, Glow>(), Glows.at(jam(note(0.0, 1.0, a)), 0.0, silent = setOf("a")))
         assertEquals(emptyMap<Place, Glow>(), Glows.at(jam(note(0.0, 1.0, a)), -1.0))
     }
+
+    @Test
+    fun aTracksPadIsAsBrightAsItsBrightestNoteWhereverThatIsWritten() {
+        val jam = LiveJam(120.0, 4.0, listOf(
+            LiveTrack("a", listOf(note(0.0, 2.0), note(1.0, 1.0))),
+            LiveTrack("b", listOf(note(0.0, 2.0))),
+            LiveTrack("c", listOf(note(3.0, 1.0))),
+        ))
+
+        assertEquals(mapOf("a" to Glow.HIT, "b" to Glow.HELD), Glows.tracks(jam, 1.0))
+        assertEquals(mapOf("b" to Glow.HELD), Glows.tracks(jam, 1.0, silent = setOf("a")))
+        assertEquals(emptyMap<String, Glow>(), Glows.tracks(jam, -1.0))
+    }
 }

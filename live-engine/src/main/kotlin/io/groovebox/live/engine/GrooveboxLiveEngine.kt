@@ -74,6 +74,8 @@ class GrooveboxLiveEngine(
 
     override fun publish(jam: LiveJam) = follower.publish(jam)
 
+    override fun turn(change: (LiveJam) -> LiveJam) = follower.turn(change)
+
     override fun takeNow() {
         follower.takeNow()
         playback.takeNow()

@@ -2,6 +2,7 @@ package io.groovebox.studio
 
 import io.groovebox.live.host.Diagnostic
 import io.groovebox.live.source.Place
+import javafx.application.Platform
 import javafx.geometry.Pos
 import javafx.scene.Node
 import javafx.scene.control.Label
@@ -11,7 +12,11 @@ import javafx.scene.input.KeyCodeCombination
 import javafx.scene.input.KeyCombination
 import javafx.scene.input.KeyEvent
 import javafx.scene.layout.HBox
+import javafx.scene.layout.Pane
 import javafx.scene.layout.Region
+import javafx.scene.layout.StackPane
+import javafx.scene.text.Font
+import javafx.scene.text.Text
 import javafx.stage.Popup
 import org.fxmisc.flowless.VirtualizedScrollPane
 import org.fxmisc.richtext.CodeArea
@@ -19,7 +24,9 @@ import org.fxmisc.richtext.LineNumberFactory
 import org.fxmisc.richtext.event.MouseOverTextEvent
 import org.fxmisc.richtext.model.StyleSpans
 import org.fxmisc.richtext.model.StyleSpansBuilder
+import org.fxmisc.richtext.model.TwoDimensional
 import java.time.Duration
+import java.util.Base64
 import java.util.Collections
 import java.util.WeakHashMap
 import java.util.function.IntFunction
@@ -30,15 +37,23 @@ import java.util.function.IntFunction
  * comments out the line or the selected lines, and takes the comments off again. While a jam plays,
  * the words its notes are written at glow as they sound.
  *
+ * It is laid out as a score: over the code of each track is room for the track's band, given with
+ * [showBands], and the code under a band can be folded away; beside the code are knobs to its
+ * numbers. The text stays one text through all that, so a selection, a comment or an undo may run
+ * over any of it.
+ *
  * The colours are worked out by [KotlinHighlighter], the places by [Marks] and the two laid
  * together by [StyleRuns]; this class only hands the result to the area.
  */
 class ScriptEditor {
     /** The text area itself, for focus and for the shortcuts the studio puts on its scene. */
-    val area = CodeArea()
+    val area: CodeArea = FoldingArea()
 
-    /** The area in a scroll pane, to put in a window. */
-    val node: Node = VirtualizedScrollPane(area)
+    /** The knobs to the numbers of the script. */
+    val knobs = KnobRack { by -> area.scrollYBy(-by) }
+
+    /** The area in a scroll pane with the knobs over it, to put in a window. */
+    val node: Region = StackPane(VirtualizedScrollPane(area), knobs.node)
 
     private var diagnostics: List<Diagnostic> = emptyList()
     private var marks: List<Mark> = emptyList()
@@ -50,14 +65,52 @@ class ScriptEditor {
     private val popupText = Label()
     private val lineNumbers = LineNumberFactory.get(area)
 
+    private var sections: List<TrackSection> = emptyList()
+    private var bands: Map<String, TrackBand> = emptyMap()
+    private val foldedTracks = mutableSetOf<String>()
+    // what the gutter was made of, to make it again only when that changes
+    private var gutterOf: List<Any>? = null
+    private var lineHeight = 17.0
+
+    /** What the bands and the knobs are painted with. */
+    var colours = ScoreColours.SCREEN
+        set(value) {
+            if (field === value) return
+            field = value
+            arrange()
+        }
+
+    /** The names of the tracks the script makes, as it stands. */
+    val tracks: Set<String> get() = sections.map { it.name }.toSet()
+
+    /** The names of the tracks whose code is folded away. */
+    val folded: Set<String> get() = foldedTracks
+
     init {
         area.styleClass += "script"
-        area.paragraphGraphicFactory = gutter(emptyMap())
         // restyle on every change: a script is short, and colours that lag the typing look broken
         area.plainTextChanges().subscribe { change ->
             trails.forEach { it.edited(change.position, change.removed.length, change.inserted.length) }
+            // what glows goes on glowing where it is now, but for a word that was itself changed
+            val end = change.position + change.removed.length
+            val by = change.inserted.length - change.removed.length
+            glows = glows.mapNotNull { span ->
+                if (end <= span.start) span.copy(start = span.start + by, end = span.end + by) else span.takeIf { change.position >= it.end }
+            }
             restyle()
+            // code that is changed is shown, as when an undo reaches into a track folded since
+            val line = area.offsetToPosition(change.position, TwoDimensional.Bias.Forward).major
+            sections.filter { it.name in foldedTracks && line in it.first..it.last }.forEach { fold(it.name, false) }
         }
+        area.widthProperty().addListener { _ -> Platform.runLater(::arrange) }
+        area.stylesheets += rooms()
+        // once the code is laid out and before it is drawn, or the knobs would trail behind it
+        val place = Runnable { placeKnobs() }
+        node.sceneProperty().addListener { _, before, after ->
+            before?.removePostLayoutPulseListener(place)
+            after?.addPostLayoutPulseListener(place)
+        }
+        arrange()
         area.addEventFilter(KeyEvent.KEY_PRESSED, ::indent)
         area.addEventFilter(KeyEvent.KEY_PRESSED) { event ->
             if (COMMENT.any { it.match(event) }) {
@@ -83,6 +136,7 @@ class ScriptEditor {
         get() = area.text
         set(value) {
             diagnostics = emptyList()
+            foldedTracks.clear()
             area.replaceText(value)
             area.moveTo(0)
             area.requestFollowCaret()
@@ -96,6 +150,38 @@ class ScriptEditor {
     fun showDiagnostics(next: List<Diagnostic>) {
         diagnostics = next
         restyle()
+        val wrong = marks.filter { it.error }.map { mark -> area.offsetToPosition(mark.start.coerceAtMost(area.length), TwoDimensional.Bias.Forward).major }
+        sections.filter { it.name in foldedTracks && wrong.any { line -> line in it.first..it.last } }.forEach { fold(it.name, false) }
+    }
+
+    /** Puts each of [next] over the code of the track it is named by, until the next call. */
+    fun showBands(next: Map<String, TrackBand>) {
+        bands = next
+        arrange()
+    }
+
+    /** Folds the code of [track] away under its band, or shows it again. */
+    fun fold(track: String, away: Boolean) {
+        val section = sections.firstOrNull { it.name == track }
+        if (away) foldedTracks += track else foldedTracks -= track
+        // the caret does not stay where it cannot be seen
+        if (away && section != null && area.currentParagraph in section.first..section.last) {
+            area.moveTo(if (section.last + 1 < area.paragraphs.size) section.last + 1 else maxOf(0, section.first - 1), 0)
+        }
+        arrange()
+    }
+
+    /** Folds the code of every track away, or shows it all. */
+    fun foldAll(away: Boolean) = sections.forEach { fold(it.name, away) }
+
+    /** Writes [number] where the script has the number of [knob], and leaves the caret where it was. */
+    fun write(knob: ScriptKnob, number: String) {
+        val longer = number.length - (knob.end - knob.start)
+        fun moved(at: Int) = if (at >= knob.end) at + longer else minOf(at, knob.start + number.length)
+        val anchor = moved(area.anchor)
+        val caret = moved(area.caretPosition)
+        area.replaceText(knob.start, knob.end, number)
+        area.selectRange(anchor, caret)
     }
 
     /** Follows the text from as it stands now, so a place in it can be found after it is edited. */
@@ -106,9 +192,11 @@ class ScriptEditor {
      * called on every frame, and only the words that changed are styled again.
      */
     fun glow(next: Map<Place, Glow>, trail: TextTrail?) {
-        val lit = if (trail == null) emptyList() else next.entries.sortedBy { it.value }.mapNotNull { (place, glow) ->
+        val sounding = if (trail == null) emptyList() else next.entries.sortedBy { it.value }.mapNotNull { (place, glow) ->
             trail.now(place)?.let { Span(it.start, it.end, glow.style) }
         }
+        // and the number of the knob in hand
+        val lit = sounding + listOfNotNull(knobs.pointedAt?.let { Span(it.start, it.end, TURNED) })
         if (lit == glows) return
         val changed = (lit - glows.toSet()) + (glows - lit.toSet())
         glows = lit
@@ -123,11 +211,84 @@ class ScriptEditor {
         val text = area.text
         marks = Marks.place(text, diagnostics)
         spans = KotlinHighlighter.spans(text)
-        // what glowed is where the text was; the next frame lights it where it is now
-        glows = emptyList()
-        area.setStyleSpans(0, spans(StyleRuns.of(text.length, spans, marks)))
-        // a new factory makes the area draw every gutter again, with the marks where they now are
-        area.paragraphGraphicFactory = gutter(Marks.byLine(marks))
+        // line by line, and only those that look otherwise now: a line given its styles is made and
+        // laid out again, and a number turned by a knob changes one of them on every frame
+        val runs = StyleRuns.of(text.length, spans, marks, glows)
+        var start = 0
+        for (line in 0 until area.paragraphs.size) {
+            val end = start + area.getParagraphLength(line)
+            if (start < end) {
+                val wanted = StyleRuns.part(runs, start, end)
+                val now = area.getStyleSpans(line).filter { it.length > 0 }.map { StyleRun(it.length, it.style.toSet()) }
+                if (now != wanted) area.setStyleSpans(line, 0, spans(wanted))
+            }
+            start = end + 1
+        }
+        sections = TrackSections.of(text, spans)
+        arrange()
+    }
+
+    /**
+     * Makes the room the score needs in the text: over a track for its band, and after its code for
+     * the knobs that hang over; and hides the code that is folded away. All of it is styles of the
+     * paragraphs, which are no part of the text and of no undo.
+     */
+    private fun arrange() {
+        val styles = HashMap<Int, List<String>>()
+        val racks = LinkedHashMap<TrackSection, Pair<List<ScriptKnob>, KnobPlan>>()
+        val over = HashMap<Int, TrackBand>()
+        for (section in sections) {
+            val band = bands[section.name] ?: continue
+            over[section.first] = band
+            band.folded = section.name in foldedTracks
+            if (band.folded) {
+                styles[section.first] = listOf(BAND, FOLDED)
+                for (line in section.first + 1..section.last) styles[line] = listOf(COLLAPSED)
+                continue
+            }
+            styles[section.first] = listOf(BAND)
+            val found = ScriptKnobs.of(area.text, spans, section)
+            if (found.isEmpty() || area.width <= 0) continue
+            val lengths = (section.first..section.last).map { area.getParagraphLength(it) }
+            val plan = KnobPlan.of(found.size, lengths, area.width - BarRuler.LEFT - EDGE, lineHeight, LETTER)
+            racks[section] = found to plan
+            if (plan.room > 0) styles[section.last] = styles[section.last].orEmpty() + "$ROOM${plan.room}"
+        }
+        for (line in 0 until area.paragraphs.size) {
+            val wanted = styles[line].orEmpty()
+            if (area.getParagraph(line).paragraphStyle.toList() != wanted) area.setParagraphStyle(line, wanted)
+        }
+        val byLine = Marks.byLine(marks)
+        val made = listOf(byLine, over, bands.values.filter { it.folded })
+        if (made != gutterOf) {
+            gutterOf = made
+            // a new factory makes the area draw every gutter again, with the marks where they now are
+            area.paragraphGraphicFactory = gutter(byLine, over)
+        }
+        knobs.show(racks, colours)
+    }
+
+    private fun placeKnobs() {
+        val shown = area.visibleParagraphs.size
+        if (shown == 0) return
+        // where each line in sight is, by its number: the top of its text, under the band if it has one
+        val tops = HashMap<Int, Double>()
+        for (i in 0 until shown) {
+            val line = area.visibleParToAllParIndex(i)
+            val styles = area.getParagraph(line).paragraphStyle
+            if (COLLAPSED in styles) continue
+            val top = knobs.node.screenToLocal(area.getVisibleParagraphBoundsOnScreen(i)) ?: continue
+            tops[line] = top.minY + if (BAND in styles) TrackBand.HEIGHT else 0.0
+        }
+        val plain = tops.keys.firstOrNull { it + 1 in tops && area.getParagraph(it).paragraphStyle.isEmpty() && area.getParagraph(it + 1).paragraphStyle.isEmpty() }
+        if (plain != null) lineHeight = tops.getValue(plain + 1) - tops.getValue(plain)
+        knobs.place(lineHeight, area.width - EDGE) { first, lines ->
+            (first until first + lines).firstOrNull { it in tops }?.let { tops.getValue(it) - (it - first) * lineHeight }
+        }
+        for (band in bands.values) {
+            // as wide as the ruler, the scroll bar with it, or the bars of one would not be under the other's
+            band.resize(knobs.node.width, TrackBand.HEIGHT)
+        }
     }
 
     private fun spans(runs: List<StyleRun>): StyleSpans<Collection<String>> {
@@ -136,17 +297,46 @@ class ScriptEditor {
         return builder.create()
     }
 
-    // the line number, then a dot for an error or a warning on that line, its messages on hover
-    private fun gutter(byLine: Map<Int, List<Mark>>) = IntFunction<Node> { line ->
+    // the line number, then a dot for an error or a warning on that line, its messages on hover; and
+    // over the line that begins a track its band, which so moves with the code by itself
+    private fun gutter(byLine: Map<Int, List<Mark>>, over: Map<Int, TrackBand>) = IntFunction<Node> { line ->
         val mark = Region()
         mark.styleClass += "gutter-mark"
         byLine[line]?.let { on ->
             mark.styleClass += if (on.first().error) StyleRuns.ERROR else StyleRuns.WARNING
             Tooltip.install(mark, Tooltip(on.joinToString("\n") { it.diagnostic.message }))
         }
-        HBox(lineNumbers.apply(line), mark).apply {
-            alignment = Pos.CENTER_LEFT
+        val number = HBox(lineNumbers.apply(line), mark).apply {
+            alignment = Pos.CENTER_RIGHT
             styleClass += "gutter"
+        }
+        Gutter(number, over[line])
+    }
+
+    // the area holds it in place while a long line is scrolled sideways, and the line goes under it
+    private class Gutter(private val number: Region, private val band: TrackBand?) : Pane(number) {
+        init {
+            styleClass += "margin"
+            if (band != null) {
+                // beyond the gutter, over the whole width of the code, which is none of the gutter's own
+                band.isManaged = false
+                band.layoutX = 0.0
+                band.layoutY = 0.0
+                children += band
+                number.isVisible = !band.folded
+            }
+        }
+
+        override fun computePrefWidth(height: Double) = BarRuler.LEFT
+
+        override fun layoutChildren() =
+            number.resizeRelocate(0.0, if (band == null) 0.0 else TrackBand.HEIGHT, BarRuler.LEFT, number.prefHeight(-1.0))
+    }
+
+    // the caret goes round paragraphs folded away once the area is told that there may be some
+    private class FoldingArea : CodeArea() {
+        init {
+            foldCheck = true
         }
     }
 
@@ -157,6 +347,13 @@ class ScriptEditor {
         area.replaceText(edit.start, edit.end, edit.replacement)
         area.selectRange(edit.anchor, edit.caret)
         area.requestFollowCaret()
+    }
+
+    /** Shows the code of the track [name] and scrolls to it, if the script makes it by name; the caret stays. */
+    fun reveal(name: String) {
+        val section = sections.firstOrNull { it.name == name } ?: return
+        if (name in foldedTracks) fold(name, false)
+        area.showParagraphAtTop(section.first)
     }
 
     // Tab puts in four spaces, and Enter keeps the indent of the line it breaks
@@ -181,8 +378,37 @@ class ScriptEditor {
     }
 
     private companion object {
+        /** The CSS class of the number of the knob in hand. */
+        const val TURNED = "turned"
+
+        // the styles of the paragraphs: one with a band over it, that one with its code folded away,
+        // one folded away, which the area knows by this name, and one with so much room after it
+        const val BAND = "banded"
+        const val FOLDED = "folded"
+        const val COLLAPSED = "collapse"
+        const val ROOM = "room-"
+        const val MOST_ROOM = 640
+
+        // from the last knob to the edge, and the width of a letter of the code
+        const val EDGE = 8.0
+        val LETTER = Text("0".repeat(100)).apply { font = Font.font("Consolas", 14.0) }.layoutBounds.width / 100
+
+        // the room, as a stylesheet made here rather than written out for every height there may be
+        fun rooms(): String {
+            val css = buildString {
+                val band = TrackBand.HEIGHT.toInt()
+                append(".code-area .$BAND { -fx-padding: $band 0 0 0; }\n")
+                append(".code-area .$BAND.$FOLDED { -fx-padding: $band 0 -17 0; }\n")
+                for (room in KnobPlan.ROOM_STEP..MOST_ROOM step KnobPlan.ROOM_STEP) {
+                    append(".code-area .$ROOM$room { -fx-padding: 0 0 $room 0; }\n")
+                    append(".code-area .$BAND.$ROOM$room { -fx-padding: $band 0 $room 0; }\n")
+                }
+            }
+            return "data:text/css;base64," + Base64.getEncoder().encodeToString(css.toByteArray())
+        }
+
         // the slash of the main keys and of the keypad, as IntelliJ takes both
-        val COMMENT = listOf(
+        private val COMMENT = listOf(
             KeyCodeCombination(KeyCode.SLASH, KeyCombination.SHORTCUT_DOWN),
             KeyCodeCombination(KeyCode.DIVIDE, KeyCombination.SHORTCUT_DOWN),
         )

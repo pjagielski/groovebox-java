@@ -10,14 +10,18 @@ data class Place(val start: Int, val end: Int, val line: Boolean = false)
 /**
  * The places in a script a note comes from: the word of the pattern that says when it plays, the
  * chord it is a note of, the level it was given. An editor lights them up while the note sounds.
+ * The [chord] is told by its name too, if there is one, to print over the bar.
  *
  * Any two are equal: where a note is written is no part of what it is, so notes compare by what
  * is heard, whether a script made them or a test wrote them by hand.
  */
-class Written(val places: List<Place>) {
-    operator fun plus(place: Place?) = if (place == null || place in places) this else Written(places + place)
+class Written(val places: List<Place>, val chord: String? = null) {
+    operator fun plus(place: Place?) = if (place == null || place in places) this else Written(places + place, chord)
 
-    operator fun plus(other: Written) = if (places.isEmpty()) other else other.places.fold(this) { all, place -> all + place }
+    operator fun plus(other: Written) = Written((places + other.places).distinct(), chord ?: other.chord)
+
+    /** The same places, of a note of the chord [name]. */
+    fun over(name: String) = Written(places, name)
 
     override fun equals(other: Any?) = other is Written
     override fun hashCode() = 0

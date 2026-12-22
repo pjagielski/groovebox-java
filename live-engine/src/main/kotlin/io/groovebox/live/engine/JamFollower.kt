@@ -73,6 +73,22 @@ class JamFollower(private val stepsPerBeat: Int = STEPS_PER_BEAT) {
         }
     }
 
+    /**
+     * Turns knobs, heard at once and with no new loop: [change] makes of a jam the same jam with
+     * other levels and params, as [KnobTurn.on] does, and is given the newest and the one that is
+     * heard, which may still be the one before it.
+     */
+    fun turn(change: (LiveJam) -> LiveJam) {
+        synchronized(lock) {
+            val before = newest
+            newest = before.turned(change(before.source))
+            heard = if (heard === before) newest else heard.turned(change(heard.source))
+            // a level is in the song itself; for a synth's knob the song stays, and is not compiled again
+            if (newest.lanes.map { it.gain } != before.lanes.map { it.gain }) current.set(newest.jam(::pageMutes))
+            apply(lastBeat + loopsBefore)
+        }
+    }
+
     /** Playing starts from the first beat of the newest jam, with its knobs. */
     fun started() {
         synchronized(lock) {

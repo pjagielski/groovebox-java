@@ -24,6 +24,13 @@ interface LiveEngine : AutoCloseable {
     /** Makes [jam] the newest, heard from the next loop boundary on. */
     fun publish(jam: LiveJam)
 
+    /**
+     * Turns knobs of the jams it has, the newest and the one heard, at once and in the middle of a
+     * loop: [change] gives back the jam it is given with other levels and params and nothing else
+     * changed, as [KnobTurn.on] does.
+     */
+    fun turn(change: (LiveJam) -> LiveJam)
+
     /** Plays the newest jam now rather than at the next boundary. */
     fun takeNow()
 

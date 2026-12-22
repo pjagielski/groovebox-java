@@ -3,60 +3,262 @@
  * colours are set on the root from io.groovebox.ui.Look, so a change there reaches both.
  */
 .studio {
-    -fx-background-color: -look-room;
-    -fx-font-family: "Segoe UI", "Helvetica Neue", sans-serif;
-}
-
-.transport {
     -fx-background-color: -look-body;
-    -fx-border-color: transparent transparent -look-body-edge transparent;
+    -fx-font-family: "Segoe UI", "Helvetica Neue", sans-serif;
+    -fx-focus-color: -look-play;
 }
 
-.transport .button {
-    -fx-background-color: -look-body-edge, #f7f5ef;
-    -fx-background-insets: 0, 1;
-    -fx-background-radius: 6, 5;
+.wordmark {
     -fx-text-fill: -look-ink;
-    -fx-padding: 5 12 5 12;
-}
-
-.transport .button:hover {
-    -fx-background-color: -look-body-edge, -look-pad-hit;
-}
-
-#studio-play {
-    -fx-background-color: -look-play;
-    -fx-text-fill: white;
+    -fx-font-size: 18px;
     -fx-font-weight: bold;
 }
 
-.transport .readout {
+.studio .menu-bar {
+    -fx-background-color: transparent;
+    -fx-padding: 0 4 0 6;
+}
+
+.studio .menu-bar > .container > .menu-button {
+    -fx-background-radius: 6;
+    -fx-padding: 4 5 4 5;
+}
+
+.studio .menu-bar > .container > .menu-button > .label {
+    -fx-text-fill: -look-ink;
+}
+
+.studio .menu-bar > .container > .menu-button:hover, .studio .menu-bar > .container > .menu-button:focused,
+.studio .menu-bar > .container > .menu-button:showing {
+    -fx-background-color: -look-chip-off;
+}
+
+.studio .menu-item:focused {
+    -fx-background-color: -look-pad-hit;
+}
+
+.studio .menu-item:focused .label {
+    -fx-text-fill: -look-ink;
+}
+
+.file {
+    -fx-text-fill: #5c5b55;
+}
+
+.page-chip {
+    -fx-background-color: -look-chip-off;
+    -fx-background-radius: 15;
+    -fx-text-fill: -look-chip-off-text;
+    -fx-padding: 5 15 5 15;
+    -fx-cursor: hand;
+}
+
+.page-chip:hover {
+    -fx-background-color: -look-body-edge;
+}
+
+.page-chip:selected {
+    -fx-background-color: -look-chip-on;
+    -fx-text-fill: -look-chip-on-text;
+}
+
+.page-chip:focused {
+    -fx-border-color: -look-play;
+    -fx-border-radius: 17;
+    -fx-border-width: 2;
+    -fx-border-insets: -2;
+}
+
+/* the box's bottom row: Play, the clock, the pads, and what the script is sent with */
+#studio-play {
+    -fx-background-color: -look-play;
+    -fx-background-radius: 12;
+    -fx-cursor: hand;
+}
+
+#studio-play:hover {
+    -fx-background-color: derive(-look-play, -8%);
+}
+
+.clock {
     -fx-background-color: -look-screen;
-    -fx-background-radius: 5;
+    -fx-background-radius: 12;
+    -fx-padding: 0 14 0 14;
+}
+
+.clock .label {
+    -fx-text-fill: #86a094;
+    -fx-font-family: "Consolas", monospace;
+    -fx-font-size: 13px;
+}
+
+.clock .digits {
+    -fx-text-fill: -look-screen-text;
+    -fx-font-size: 23px;
+    -fx-font-weight: bold;
+}
+
+/* a pad is amber, brighter while its track is hit; a muted one is an empty pad */
+.track-pad {
+    -fx-background-color: -look-pad-hit;
+    -fx-background-radius: 12;
+    -fx-border-color: transparent;
+    -fx-border-radius: 12;
+    -fx-border-width: 2;
+}
+
+.track-pad:hit {
+    -fx-background-color: -look-pad-strong;
+}
+
+.track-pad:muted {
+    -fx-background-color: -look-body-edge, -look-pad-empty;
+    -fx-background-insets: 0, 1.5;
+    -fx-background-radius: 12, 11;
+}
+
+.track-pad .button, .track-pad .toggle-button {
+    -fx-background-color: transparent;
+    -fx-background-radius: 9;
+    -fx-text-fill: -look-pad-text;
+    -fx-cursor: hand;
+}
+
+.track-pad-name {
+    -fx-alignment: center-left;
+    -fx-padding: 0 0 0 10;
+    -fx-font-size: 14px;
+    -fx-font-weight: bold;
+}
+
+.track-pad-mute {
+    -fx-padding: 0 8 0 8;
+    -fx-font-weight: bold;
+}
+
+.track-pad .track-pad-mute:hover {
+    -fx-background-color: rgba(99, 56, 6, 0.14);
+}
+
+.track-pad .track-pad-mute:selected {
+    -fx-text-fill: #b3401a;
+}
+
+.track-pad .button:focused, .track-pad .toggle-button:focused {
+    -fx-background-color: rgba(99, 56, 6, 0.14);
+}
+
+.command {
+    -fx-background-color: #a39e90, -look-pad-empty;
+    -fx-background-insets: 0, 1.5;
+    -fx-background-radius: 12, 11;
+    -fx-padding: 0 12 0 12;
+    -fx-cursor: hand;
+}
+
+.command .label {
+    -fx-text-fill: -look-ink;
+}
+
+.command .command-name {
+    -fx-font-size: 14px;
+    -fx-font-weight: bold;
+}
+
+.command .command-keys {
+    -fx-font-size: 11px;
+}
+
+.command:hover {
+    -fx-background-color: #a39e90, -look-pad-hit;
+}
+
+.command.evaluate {
+    -fx-background-color: -look-chip-on;
+    -fx-background-insets: 0;
+    -fx-background-radius: 12;
+}
+
+.command.evaluate .label {
+    -fx-text-fill: -look-chip-on-text;
+}
+
+.command.evaluate:hover {
+    -fx-background-color: #45443f;
+}
+
+.command:focused, .command.evaluate:focused, #studio-play:focused {
+    -fx-border-color: -look-pad-strong;
+    -fx-border-width: 2;
+    -fx-border-radius: 12;
+}
+
+/* the mixer, on the same screen as the score */
+.mixer, .mixer > .viewport, .mixer-rows {
+    -fx-background-color: -look-screen;
+}
+
+.mixer {
+    -fx-padding: 0;
+    -fx-background-insets: 0;
+}
+
+.mixer-rows {
+    -fx-padding: 12 16 12 16;
+    -fx-vgap: 14;
+}
+
+.mixer .label {
+    -fx-text-fill: #d8e6df;
+}
+
+.mixer .mixer-title {
+    -fx-text-fill: #86a094;
+    -fx-font-size: 12px;
+}
+
+.mixer .mixer-name {
+    -fx-font-weight: bold;
+}
+
+.mixer .mixer-value {
     -fx-text-fill: -look-screen-text;
     -fx-font-family: "Consolas", monospace;
-    -fx-font-size: 14px;
-    -fx-padding: 5 10 5 10;
-}
-
-.split-pane {
-    -fx-background-color: -look-room;
-    -fx-padding: 0;
-}
-
-.split-pane > .split-pane-divider {
-    -fx-background-color: -look-body-edge;
-    -fx-padding: 0 1 0 1;
-}
-
-.views {
-    -fx-background-color: -look-room;
 }
 
 /* the code, on a screen of its own */
 .code-area {
     -fx-background-color: -look-screen;
     -fx-font-size: 14px;
+    -fx-padding: 6 0 6 0;
+}
+
+/* thin bars on the screen's own colour, with no arrows */
+.code, .code .virtualized-scroll-pane {
+    -fx-background-color: -look-screen;
+}
+
+.studio .scroll-bar, .studio .scroll-bar .track {
+    -fx-background-color: transparent;
+}
+
+.studio .scroll-bar .thumb {
+    -fx-background-color: #41554b;
+    -fx-background-insets: 2;
+    -fx-background-radius: 5;
+}
+
+.studio .scroll-bar .thumb:hover, .studio .scroll-bar .thumb:pressed {
+    -fx-background-color: -look-screen-dim;
+}
+
+.studio .scroll-bar .increment-arrow, .studio .scroll-bar .decrement-arrow {
+    -fx-padding: 0;
+}
+
+.studio .scroll-bar .increment-button, .studio .scroll-bar .decrement-button {
+    -fx-background-color: transparent;
+    -fx-padding: 2 5 2 5;
 }
 
 /* the area brings a stylesheet that makes it monospace, which is Courier New on Windows: only a
@@ -133,7 +335,7 @@
 }
 
 .code-area .gutter {
-    -fx-background-color: -look-screen-row;
+    -fx-background-color: transparent;
     -fx-padding: 0 4 0 0;
 }
 
@@ -142,6 +344,104 @@
     -fx-text-fill: -look-screen-dim;
     -fx-font-family: "Consolas", monospace;
     -fx-font-size: 14px;
+}
+
+/* the number is a text in the code area too, and would be as bright as the code */
+.code-area .lineno .text {
+    -fx-fill: -look-screen-dim;
+}
+
+/* a long line scrolled sideways goes under the line numbers */
+.code-area .margin {
+    -fx-background-color: -look-screen;
+}
+
+.studio.light .code-area .margin {
+    -fx-background-color: #fbfaf7;
+}
+
+/* the number of the knob in hand */
+.code-area .turned {
+    -rtfx-background-color: #8f3a1a;
+    -fx-fill: white;
+}
+
+/* the first line of a track folded away is under its band, with no height and nothing to see */
+.code-area .folded .text {
+    -fx-fill: transparent;
+}
+
+/* the score: a band of notes over each track, and knobs beside the code */
+.band {
+    -fx-background-color: #2a3831;
+    -fx-cursor: default;
+}
+
+.band-header {
+    -fx-background-color: transparent;
+    -fx-background-radius: 0;
+    -fx-alignment: center-left;
+    -fx-padding: 0 4 0 12;
+    -fx-cursor: hand;
+    -fx-opacity: 1;
+}
+
+.band-header:disabled {
+    -fx-cursor: default;
+}
+
+/* a band with no code to fold is not a control that is off */
+.band-header:disabled .label {
+    -fx-opacity: 1;
+}
+
+.band-header:hover, .band-header:focused {
+    -fx-background-color: #33463d;
+}
+
+.band-arrow {
+    -fx-fill: #f1efe8;
+}
+
+.studio .band-name {
+    -fx-text-fill: #f1efe8;
+    -fx-font-size: 14px;
+    -fx-font-weight: bold;
+}
+
+.studio .band-playing {
+    -fx-text-fill: -look-pad-hit;
+    -fx-font-family: "Consolas", monospace;
+    -fx-font-size: 12px;
+}
+
+.code-area .band .band-name .text {
+    -fx-fill: #f1efe8;
+}
+
+.code-area .band .band-playing .text {
+    -fx-fill: -look-pad-hit;
+}
+
+.loose-bands, .loose-bands > .viewport {
+    -fx-background-color: -look-screen;
+    -fx-background-insets: 0;
+    -fx-padding: 0;
+}
+
+.knob {
+    -fx-cursor: v-resize;
+}
+
+.knob-name {
+    -fx-text-fill: #c3d2ca;
+    -fx-font-size: 12px;
+}
+
+.knob-value {
+    -fx-text-fill: -look-screen-text;
+    -fx-font-family: "Consolas", monospace;
+    -fx-font-size: 12.5px;
 }
 
 .code-area .gutter-mark {
@@ -169,11 +469,6 @@
     -fx-font-family: "Consolas", monospace;
 }
 
-.status-line {
-    -fx-background-color: -look-body;
-    -fx-border-color: -look-body-edge transparent transparent transparent;
-}
-
 .status {
     -fx-text-fill: -look-ink;
 }
@@ -187,8 +482,12 @@
  * for a bright room or a projector. Only the code changes; the scope and the engine page stay
  * the box's screens, as they are on the box.
  */
-.studio.light .code-area {
+.studio.light .code-area, .studio.light .code, .studio.light .code .virtualized-scroll-pane {
     -fx-background-color: #fbfaf6;
+}
+
+.studio.light .code .scroll-bar .thumb {
+    -fx-background-color: -look-body-edge;
 }
 
 .studio.light .code-area .text {
@@ -249,12 +548,8 @@
     -rtfx-underline-color: #c77700;
 }
 
-.studio.light .code-area .gutter {
-    -fx-background-color: -look-body;
-}
-
-.studio.light .code-area .lineno {
-    -fx-text-fill: -look-quiet-ink;
+.studio.light .code-area .lineno .text {
+    -fx-fill: -look-quiet-ink;
 }
 
 .studio.light .code-area .gutter-mark.error {
@@ -265,61 +560,47 @@
     -fx-background-color: #c77700;
 }
 
-.transport .toggle-button {
-    -fx-background-color: -look-body-edge, #f7f5ef;
-    -fx-background-insets: 0, 1;
-    -fx-background-radius: 6, 5;
-    -fx-text-fill: -look-ink;
-    -fx-padding: 5 12 5 12;
+.studio.light .code-area .turned {
+    -rtfx-background-color: -look-play;
+    -fx-fill: white;
 }
 
-.transport .toggle-button:hover {
-    -fx-background-color: -look-body-edge, -look-pad-hit;
+.studio.light .code-area .folded .text {
+    -fx-fill: transparent;
 }
 
-.transport .menu-button {
-    -fx-background-color: -look-body-edge, #f7f5ef;
-    -fx-background-insets: 0, 1;
-    -fx-background-radius: 6, 5;
-    -fx-padding: 0 4 0 4;
+.studio.light .band {
+    -fx-background-color: #e4e0d4;
 }
 
-.transport .menu-button > .label {
-    -fx-text-fill: -look-ink;
-}
-
-.transport .menu-button:hover {
-    -fx-background-color: -look-body-edge, -look-pad-hit;
-}
-
-.transport .toggle-button:selected {
-    -fx-background-color: -look-ink;
-    -fx-text-fill: #f1efe8;
-}
-
-/* the tracks under the code: the box's chips over the box's screen */
-.tracks {
-    -fx-background-color: -look-body;
-    -fx-border-color: -look-body-edge transparent transparent transparent;
-}
-
-.tracks .track-chip {
+.studio.light .band-header:hover, .studio.light .band-header:focused {
     -fx-background-color: -look-chip-off;
-    -fx-background-radius: 14;
-    -fx-text-fill: -look-chip-off-text;
-    -fx-padding: 3 14 3 14;
 }
 
-.tracks .track-chip:selected {
-    -fx-background-color: -look-chip-on;
-    -fx-text-fill: -look-chip-on-text;
+.studio.light .band-arrow {
+    -fx-fill: -look-ink;
 }
 
-.tracks .button {
-    -fx-background-color: -look-body-edge, #f7f5ef;
-    -fx-background-insets: 0, 1;
-    -fx-background-radius: 6, 5;
+.studio.light .band .band-name, .studio.light .knob-name {
     -fx-text-fill: -look-ink;
-    -fx-padding: 1 10 1 10;
-    -fx-font-size: 14px;
+}
+
+.studio.light .code-area .band .band-name .text {
+    -fx-fill: -look-ink;
+}
+
+.studio.light .band .band-playing {
+    -fx-text-fill: #a33d14;
+}
+
+.studio.light .code-area .band .band-playing .text {
+    -fx-fill: #a33d14;
+}
+
+.studio.light .knob-value {
+    -fx-text-fill: #0f6e56;
+}
+
+.studio.light .loose-bands, .studio.light .loose-bands > .viewport {
+    -fx-background-color: #fbfaf7;
 }

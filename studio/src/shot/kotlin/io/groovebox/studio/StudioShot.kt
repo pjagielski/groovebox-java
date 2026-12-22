@@ -6,6 +6,9 @@ import javafx.scene.control.Button
 import javafx.scene.control.Label
 import javafx.scene.control.ToggleButton
 import javafx.scene.image.PixelFormat
+import javafx.event.EventType
+import javafx.scene.input.MouseButton
+import javafx.scene.input.MouseEvent
 import javafx.stage.Window
 import java.awt.image.BufferedImage
 import java.nio.file.Files
@@ -23,13 +26,21 @@ import kotlin.system.exitProcess
 object StudioShot {
     /**
      * Writes the picture to the PNG named first in [args], of the script named after it, if any,
-     * with the track `--track=<name>` on the screen, `--after=<ms>` of playing.
+     * with the track `--track=<name>` gone to, `--fold=<name>` folded away, or `all`, `--mute=<name>`
+     * muted, the knob `--turn=<track>/<name>` dragged up a little and still held, and the page `--page=<name>`
+     * under the code, `--after=<ms>` of playing, in a window of `--size=<width>x<height>`.
      */
     @JvmStatic
     fun main(args: Array<String>) {
         val out = Path.of(args[0])
-        val track = args.firstOrNull { it.startsWith(TRACK) }?.removePrefix(TRACK)
-        val after = args.firstOrNull { it.startsWith(AFTER) }?.removePrefix(AFTER)?.toLong() ?: 2_200
+        fun option(name: String) = args.firstOrNull { it.startsWith(name) }?.removePrefix(name)
+        val track = option(TRACK)
+        val mute = option(MUTE)
+        val fold = option(FOLD)
+        val turn = option(TURN)
+        val page = option(PAGE)
+        val size = option(SIZE)?.split('x')?.map { it.toDouble() }
+        val after = option(AFTER)?.toLong() ?: 2_200
         thread(isDaemon = true) {
             // the window shows when it is ready, later with a longer script; then the first
             // evaluation lands and the clock runs
@@ -49,9 +60,28 @@ object StudioShot {
             }
             Thread.sleep(500)
             Platform.runLater {
+                size?.let { (width, height) ->
+                    studio().window.width = width
+                    studio().window.height = height
+                }
                 (studio().lookup("#studio-play") as Button).fire()
-                track?.let { name ->
-                    studio().root.lookupAll(".track-chip").map { it as ToggleButton }.firstOrNull { it.text == name }?.fire()
+                val root = studio().root
+                track?.let { name -> root.lookupAll(".track-pad-name").map { it as Button }.first { it.text == name }.fire() }
+                mute?.let { name ->
+                    root.lookupAll(".track-pad-mute").map { it as ToggleButton }.first { it.accessibleText == "Mute $name" }.fire()
+                }
+                fold?.let { name ->
+                    root.lookupAll(".band-header").map { it as Button }.filter { name == "all" || it.accessibleText == name }.forEach { it.fire() }
+                }
+                page?.let { name -> root.lookupAll(".page-chip").map { it as ToggleButton }.first { it.text == name }.fire() }
+            }
+            turn?.let {
+                Thread.sleep(400)
+                val (of, name) = it.split('/')
+                Platform.runLater {
+                    val knob = studio().root.lookupAll(".knob").first { node -> node.accessibleText.startsWith("$name of $of,") }
+                    knob.fireEvent(mouse(MouseEvent.MOUSE_PRESSED, 0.0))
+                    knob.fireEvent(mouse(MouseEvent.MOUSE_DRAGGED, -30.0))
                 }
             }
             Thread.sleep(after)
@@ -62,15 +92,26 @@ object StudioShot {
             }
         }
         val engine = if (Studio.SILENT in args) emptyArray() else arrayOf(Studio.FAKE)
-        val studioArgs = args.drop(1).filterNot { it.startsWith(TRACK) || it.startsWith(AFTER) }
+        val studioArgs = args.drop(1).filterNot { arg -> OPTIONS.any(arg::startsWith) }
         Application.launch(Studio::class.java, *engine, *studioArgs.toTypedArray())
     }
 
-    // the argument that picks the track on the screen, by its chip
+    // the argument that picks the track on the screen, by its pad
     private const val TRACK = "--track="
 
     // the argument that says how long to play before the picture, to catch a bar further on
     private const val AFTER = "--after="
+
+    // the arguments that mute a track, turn to a page and size the window
+    private const val MUTE = "--mute="
+    private const val PAGE = "--page="
+    private const val FOLD = "--fold="
+    private const val TURN = "--turn="
+    private const val SIZE = "--size="
+    private val OPTIONS = listOf(TRACK, AFTER, MUTE, PAGE, SIZE, FOLD, TURN)
+
+    private fun mouse(type: EventType<MouseEvent>, y: Double) = MouseEvent(type, 0.0, y, 0.0, y, MouseButton.PRIMARY, 1,
+        false, false, false, false, true, false, false, true, false, false, null)
 
     // the studio's own window: a tooltip or a popup shown by then is a window too
     private fun showing() = Window.getWindows().any { it.scene?.lookup("#studio-play") != null }

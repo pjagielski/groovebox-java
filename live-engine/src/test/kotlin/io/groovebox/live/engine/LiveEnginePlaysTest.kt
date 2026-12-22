@@ -108,6 +108,57 @@ class LiveEnginePlaysTest {
         assertSame(second, follower.sounding)
     }
 
+    @Test
+    fun aKnobTurnedIsHeardAtOnceInTheLoopUnderWay() {
+        val follower = JamFollower()
+        follower.publish(held(cutoff = 250))
+        val engine = OfflineEngine(follower)
+        val synth = follower.compiled.jam().synthFor(0) as LiveNovasawSynth
+        val dark = engine.render(1.0, bpm)
+
+        val turn = KnobTurn("lead", Knob.Param("cutoff"), 250, 6000)
+        follower.turn(turn::on)
+        assertEquals(6000f, synth.params().cutoffHz(), "with no block rendered since")
+        val bright = engine.render(1.0, bpm)
+        assertTrue(brightness(bright, 2_000, beat) > 2 * brightness(dark, beat / 2, beat), "the note that was held opens up")
+        assertEquals(held(cutoff = 6000), follower.sounding, "the jam that sounds is the turned one")
+
+        assertTrue(synth === follower.compiled.jam().synthFor(0))
+    }
+
+    @Test
+    fun aLevelTurnedIsHeardAtOnceToo() {
+        val follower = JamFollower()
+        follower.publish(LiveJam(bpm, 4.0, listOf(LiveTrack("bass", listOf(Synth(0.0, 3.0, "sub", TimeVarMidiNote(45)))))))
+        val engine = OfflineEngine(follower)
+        val before = rms(engine.render(1.0, bpm), beat / 2, beat)
+
+        follower.turn(KnobTurn("bass", Knob.Gain, 1, 0)::on)
+        engine.render(0.25, bpm)
+        val after = rms(engine.render(0.25, bpm), 0, beat / 4)
+        assertTrue(after < before / 5, "of the note held only the synth's reverb is left: $before before, $after after")
+    }
+
+    @Test
+    fun aKnobTurnedWhileANewJamWaitsTurnsTheOneThatSoundsAndTheOneThatComes() {
+        val follower = JamFollower()
+        follower.publish(held(cutoff = 250))
+        val engine = OfflineEngine(follower)
+        val synth = follower.compiled.jam().synthFor(0) as LiveNovasawSynth
+        engine.render(1.0, bpm)
+        val longer = LiveJam(bpm, 4.0, listOf(LiveTrack("lead", listOf(
+            Synth(0.0, 2.0, "lead", TimeVarMidiNote(57)).addParamsN("cutoff" to 250)))))
+        follower.publish(longer)
+
+        val turn = KnobTurn("lead", Knob.Param("cutoff"), 250, 1000)
+        follower.turn(turn::on)
+        assertEquals(1000f, synth.params().cutoffHz())
+        assertEquals(held(cutoff = 1000), follower.sounding)
+        engine.render(4.0, bpm)
+        assertEquals(turn.on(longer), follower.sounding)
+        assertEquals(1000f, synth.params().cutoffHz())
+    }
+
     // one long note of the anthem lead, its filter where the script sets it
     private fun held(cutoff: Int) = LiveJam(bpm, 4.0, listOf(LiveTrack("lead", listOf(
         Synth(0.0, 3.0, "lead", TimeVarMidiNote(57)).addParamsN("cutoff" to cutoff)))))

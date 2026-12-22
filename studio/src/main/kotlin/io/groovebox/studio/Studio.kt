@@ -1,9 +1,11 @@
 package io.groovebox.studio
 
 import io.groovebox.audio.AudioEngine
+import io.groovebox.controls.Glyph
 import io.groovebox.live.LiveJam
 import io.groovebox.live.engine.FakeLiveEngine
 import io.groovebox.live.engine.GrooveboxLiveEngine
+import io.groovebox.live.engine.KnobTurn
 import io.groovebox.live.engine.LiveEngine
 import io.groovebox.live.host.Diagnostic
 import io.groovebox.live.host.Evaluation
@@ -24,10 +26,12 @@ import javafx.scene.Scene
 import javafx.scene.control.Alert
 import javafx.scene.control.Button
 import javafx.scene.control.ButtonType
+import javafx.scene.control.CheckMenuItem
 import javafx.scene.control.Label
-import javafx.scene.control.MenuButton
+import javafx.scene.control.Menu
+import javafx.scene.control.MenuBar
 import javafx.scene.control.MenuItem
-import javafx.scene.control.SplitPane
+import javafx.scene.control.SeparatorMenuItem
 import javafx.scene.control.ToggleButton
 import javafx.scene.control.Tooltip
 import javafx.scene.input.KeyCode
@@ -38,7 +42,10 @@ import javafx.scene.layout.BorderPane
 import javafx.scene.layout.HBox
 import javafx.scene.layout.Priority
 import javafx.scene.layout.Region
+import javafx.scene.layout.StackPane
 import javafx.scene.layout.VBox
+import javafx.scene.paint.Color
+import javafx.scene.shape.Rectangle
 import javafx.stage.FileChooser
 import javafx.stage.Stage
 import java.io.IOException
@@ -46,10 +53,11 @@ import java.nio.file.Path
 import java.util.prefs.Preferences
 
 /**
- * The live-coding studio: a script on the left with the box's screen under it, showing a track
- * of the jam at a time, the box's master scope and engine page on the right, a transport bar
- * above and a status line below. Ctrl+Enter evaluates the script and the
- * engine plays the jam it makes from the next loop; Ctrl+Shift+Enter plays it at once.
+ * The live-coding studio, laid out as the box is: the script on its screen, and at the bottom Play,
+ * the clock and a pad for each track. The script is a score, with the notes of each track over its
+ * code and knobs beside it; under it, one at a time and when asked for, are the mixer, the box's
+ * master scope and its engine page. Ctrl+Enter evaluates the script and
+ * the engine plays the jam it makes from the next loop; Ctrl+Shift+Enter plays it at once.
  *
  * Scripts are compiled by the Kotlin compiler in this JVM and played by the groovebox's engine.
  * With `--fake` it runs on their fakes instead, as the pictures for the docs are taken: the host
@@ -69,16 +77,25 @@ class Studio : Application() {
     private var clock: FakeEngineClock? = null
 
     private val editor = ScriptEditor()
-    private val tracks = TrackPanel()
+    private val score = Score(editor)
     private val scope = ScopeView(VIEW_WIDTH, VIEW_HEIGHT)
     private lateinit var engineView: EngineView
-    private val play = Button("Play")
-    private val stop = Button("Stop")
-    private val bpm = Label(Readouts.bpm(120.0))
-    private val barAndBeat = Label(Readouts.barAndBeat(null))
+    private val mixer = MixerPanel()
+    private val pads = TrackPads(editor::reveal)
+    private val play = Button()
+    private val playGlyph = Glyph.play(GLYPH, Color.WHITE)
+    private val stopGlyph = Glyph.stop(GLYPH, Color.WHITE)
+    private val bpm = Label()
+    private val barAndBeat = Label()
+    private val ofBars = Label()
+    private val load = Label()
     private val status = Label("Ctrl+Enter plays the script from the next loop, Ctrl+Shift+Enter at once")
     private val fileLabel = Label()
-    private val light = ToggleButton("Light")
+    private val light = CheckMenuItem("Light paper")
+    private val chips = Page.entries.associateWith { ToggleButton(it.title) }
+    private val pages = StackPane()
+    private var page = Page.SCORE
+    private lateinit var pageNodes: Map<Page, Node>
     private lateinit var root: BorderPane
     private lateinit var stage: Stage
     private var file: Path? = null
@@ -87,9 +104,16 @@ class Studio : Application() {
     // where the theme is kept between starts; the fakes take pictures and leave it alone
     private var preferences: Preferences? = null
     private var savedText = ""
-    private var jamBpm = 120.0
+    // the newest jam, shown while nothing plays
+    private var newest = LiveJam.silent()
     private var observed: AudioEngine.LiveSession? = null
     private var evaluations = 0
+    private var loadShown = 0L
+    // the script as it was last evaluated, but for the numbers knobs have changed since, and those turns
+    private var sent = ""
+    private val turnsSince = mutableListOf<KnobTurn>()
+    private var released: ScriptKnob? = null
+    private var settleAt = 0L
     // the jams the engine may be playing, each with where its script's words have gone since
     private var glowing: List<Pair<LiveJam, TextTrail>> = emptyList()
 
@@ -107,23 +131,27 @@ class Studio : Application() {
             // warms the compiler up at once, while the window opens, so the first Ctrl+Enter is quick
             host = KotlinScriptHost()
         }
-        engineView = EngineView(VIEW_WIDTH, VIEW_HEIGHT, engine.engineSource, NoMasterFilter, {}, {})
-        root = BorderPane(SplitPane(code(), views()), transportBar(), null, statusLine(), null)
+        engineView = EngineView(VIEW_WIDTH, VIEW_HEIGHT, engine.engineSource, NoMasterFilter, {}, { turnTo(Page.SCOPE) })
+        root = BorderPane(screens(), header(), null, VBox(transportBar(), statusLine()), null)
         root.styleClass += "studio"
         root.style = palette()
         if (!fake) preferences = Preferences.userNodeForPackage(Studio::class.java)
         light.isSelected = preferences?.getBoolean(LIGHT_KEY, false) ?: (LIGHT in parameters.unnamed)
         theme()
-        val scene = Scene(root, 1500.0, 820.0)
+        val scene = Scene(root, 1220.0, 860.0)
         scene.stylesheets += Studio::class.java.getResource("studio.css")!!.toExternalForm()
         scene.addEventFilter(KeyEvent.KEY_PRESSED, ::shortcut)
         stage.scene = scene
-        stage.minWidth = 900.0
+        stage.minWidth = 960.0
         stage.minHeight = 600.0
 
         val path = parameters.unnamed.firstOrNull { it !in setOf(FAKE, SILENT, LIGHT) }?.let { Path.of(it) }
         if (path != null) open(path) else show(ScriptFiles.sample(), null)
         editor.area.textProperty().addListener { _, _, _ -> title() }
+        editor.knobs.onRelease = {
+            released = it
+            settleAt = 0L
+        }
         stage.setOnCloseRequest { close() }
         stage.show()
         editor.area.requestFocus()
@@ -137,75 +165,151 @@ class Studio : Application() {
         "body" to Look.BODY, "body-edge" to Look.BODY_EDGE, "room" to Look.ROOM, "ink" to Look.INK,
         "quiet-ink" to Look.QUIET_INK, "screen" to Look.SCREEN, "screen-row" to Look.SCREEN_ROW,
         "screen-text" to Look.SCREEN_TEXT, "screen-dim" to Look.SCREEN_DIM, "cell-on" to Look.CELL_ON,
-        "playhead" to Look.PLAYHEAD,
+        "playhead" to Look.PLAYHEAD, "pad-empty" to Color.web(Look.PAD_EMPTY), "pad-text" to Color.web(Look.PAD_TEXT),
     ).joinToString(" ") { (name, colour) -> "-look-$name: ${Look.web(colour)};" } +
         " -look-play: ${Look.PLAY}; -look-pad-hit: ${Look.PAD_HIT}; -look-pad-strong: ${Look.PAD_STRONG};" +
         " -look-chip-on: ${Look.CHIP_ON}; -look-chip-on-text: ${Look.CHIP_ON_TEXT};" +
         " -look-chip-off: ${Look.CHIP_OFF}; -look-chip-off-text: ${Look.CHIP_OFF_TEXT};"
 
-    // the code takes what height the tracks under it leave
-    private fun code(): Node {
-        VBox.setVgrow(editor.node, Priority.ALWAYS)
-        return VBox(editor.node, tracks.node)
+    // the code takes what height the page under it leaves
+    private fun screens(): Node {
+        // a node of its own size, so the page and not the code gives way in a low window
+        val code = StackPane(score.node).apply {
+            styleClass += "code"
+            minHeight = 160.0
+            prefHeight = 160.0
+        }
+        VBox.setVgrow(code, Priority.ALWAYS)
+        val scopePage = ScaledPage(scope.node(), VIEW_WIDTH, VIEW_HEIGHT) { if (scope.width != it) scope.width = it }
+        pageNodes = mapOf(
+            Page.MIXER to rounded(mixer.node),
+            Page.SCOPE to scopePage,
+            Page.ENGINE to ScaledPage(engineView.node(), VIEW_WIDTH, VIEW_HEIGHT),
+        )
+        turnTo(Page.SCORE)
+        return VBox(GAP, rounded(code), pages).apply { padding = Insets(0.0, MARGIN, 0.0, MARGIN) }
     }
 
-    private fun views(): Node {
-        val views = VBox(8.0, scope.node(), engineView.node())
-        views.padding = Insets(8.0)
-        views.styleClass += "views"
-        views.minWidth = VIEW_WIDTH + 16
-        views.maxWidth = VIEW_WIDTH + 16
-        SplitPane.setResizableWithParent(views, false)
-        return views
+    // the screens of the box have round corners, which what is drawn on them is cut to
+    private fun rounded(screen: Region) = screen.apply {
+        clip = Rectangle().also {
+            it.widthProperty().bind(widthProperty())
+            it.heightProperty().bind(heightProperty())
+            it.arcWidth = 20.0
+            it.arcHeight = 20.0
+        }
     }
 
-    private fun transportBar(): Node {
-        play.id = "studio-play"
-        play.tooltip = Tooltip("Play the jam from its first beat")
-        play.setOnAction { engine.play() }
-        stop.id = "studio-stop"
-        stop.tooltip = Tooltip("Stop; the jam stays, to play again")
-        stop.setOnAction { engine.stop() }
-        bpm.styleClass += "readout"
-        barAndBeat.styleClass += "readout"
-        val evaluate = Button("Evaluate").apply {
-            tooltip = Tooltip("Play the script from the next loop (Ctrl+Enter)")
-            setOnAction { evaluate(takeNow = false) }
+    /** Shows [next] under the code. Only the page shown listens to the engine: one tap is all it has. */
+    private fun turnTo(next: Page) {
+        observe(null)
+        page = next
+        pages.children.setAll(listOfNotNull(pageNodes[next]))
+        // the score is the script itself, and has the whole height
+        pages.isManaged = next != Page.SCORE
+        chips.forEach { (page, chip) -> chip.isSelected = page == next }
+        observe(observed)
+    }
+
+    private fun observe(live: AudioEngine.LiveSession?) {
+        when (page) {
+            Page.SCORE -> {}
+            Page.MIXER -> mixer.observe(live)
+            Page.SCOPE -> scope.observe(live)
+            Page.ENGINE -> engineView.observe(live)
         }
-        val takeNow = Button("Take now").apply {
-            tooltip = Tooltip("Play the script at once (Ctrl+Shift+Enter)")
-            setOnAction { evaluate(takeNow = true) }
+    }
+
+    private fun header(): Node {
+        val name = Label("groovebox live").apply { styleClass += "wordmark" }
+        fun item(title: String, keys: KeyCombination?, action: () -> Unit) = MenuItem(title).apply {
+            accelerator = keys
+            setOnAction { action() }
         }
-        val open = Button("Open").apply {
-            tooltip = Tooltip("Open a script (Ctrl+O)")
-            setOnAction { chooseAndOpen() }
-        }
-        val save = Button("Save").apply {
-            tooltip = Tooltip("Save the script (Ctrl+S, Ctrl+Shift+S to save as)")
-            setOnAction { save(saveAs = false) }
-        }
-        val examples = MenuButton("Examples").apply {
-            tooltip = Tooltip("Open an example script in place of this one")
-            items += ScriptFiles.EXAMPLES.map { (name, title) ->
-                MenuItem(title).apply { setOnAction { openExample(name) } }
-            }
-        }
-        light.id = "studio-theme"
-        light.tooltip = Tooltip("The code on light paper rather than a dark screen")
         light.setOnAction {
             theme()
             preferences?.putBoolean(LIGHT_KEY, light.isSelected)
         }
-        val gap = Region()
-        HBox.setHgrow(gap, Priority.ALWAYS)
-        val bar = HBox(8.0, play, stop, bpm, barAndBeat, gap, evaluate, takeNow, examples, open, save, light)
-        bar.alignment = Pos.CENTER_LEFT
-        bar.padding = Insets(8.0, 12.0, 8.0, 12.0)
-        bar.styleClass += "transport"
-        return bar
+        val menus = MenuBar(
+            Menu("File", null, item("Open…", OPEN, ::chooseAndOpen), item("Save", SAVE) { save(saveAs = false) },
+                item("Save as…", SAVE_AS) { save(saveAs = true) }),
+            Menu("Edit", null, item("Undo", UNDO) { editor.area.undo() }, item("Redo", REDO) { editor.area.redo() },
+                SeparatorMenuItem(), item("Comment lines", COMMENT) { editor.toggleComments() }),
+            Menu("Examples", null, *ScriptFiles.EXAMPLES.map { (name, title) ->
+                item(title, null) { openExample(name) }
+            }.toTypedArray()),
+            Menu("View", null, item("Fold all tracks", FOLD) { editor.foldAll(true) },
+                item("Unfold all tracks", UNFOLD) { editor.foldAll(false) }, SeparatorMenuItem(), light),
+        )
+        menus.minWidth = Region.USE_PREF_SIZE
+        fileLabel.styleClass += "file"
+        fileLabel.minWidth = 0.0
+        fileLabel.maxWidth = Double.MAX_VALUE
+        HBox.setHgrow(fileLabel, Priority.ALWAYS)
+        chips.forEach { (page, chip) ->
+            chip.styleClass += "page-chip"
+            chip.tooltip = Tooltip(page.tells)
+            chip.minWidth = Region.USE_PREF_SIZE
+            chip.setOnAction { turnTo(page) }
+        }
+        name.minWidth = Region.USE_PREF_SIZE
+        return HBox(6.0, name, menus, fileLabel, *chips.values.toTypedArray()).apply {
+            alignment = Pos.CENTER_LEFT
+            padding = Insets(10.0, MARGIN, 10.0, MARGIN)
+        }
+    }
+
+    private fun transportBar(): Node {
+        play.id = "studio-play"
+        play.setPrefSize(72.0, 58.0)
+        play.minWidth = 60.0
+        play.setOnAction { if (engine.playing) engine.stop() else engine.play() }
+        showPlaying(false)
+        bpm.styleClass += "digits"
+        barAndBeat.styleClass += "digits"
+        // as wide as the longest it says, so the units after it stand still
+        bpm.minWidth = 44.0
+        barAndBeat.minWidth = 44.0
+        barAndBeat.alignment = Pos.CENTER_RIGHT
+        val clock = HBox(8.0, bpm, Label("bpm"), barAndBeat, ofBars).apply {
+            styleClass += "clock"
+            alignment = Pos.CENTER
+            minWidth = Region.USE_PREF_SIZE
+        }
+        pads.show(engine.engineSource)
+        HBox.setHgrow(pads.node, Priority.ALWAYS)
+        val evaluate = command("Evaluate", "Ctrl+Enter", "Play the script from the next loop") { evaluate(takeNow = false) }
+        evaluate.styleClass += "evaluate"
+        val takeNow = command("Take now", "Ctrl+Shift+Enter", "Play the script at once") { evaluate(takeNow = true) }
+        return HBox(GAP, play, clock, pads.node, evaluate, takeNow).apply {
+            styleClass += "transport"
+            padding = Insets(GAP, MARGIN, 0.0, MARGIN)
+            minHeight = Region.USE_PREF_SIZE
+        }
+    }
+
+    // a button with the keys that do the same under its name
+    private fun command(name: String, keys: String, tells: String, action: () -> Unit) = Button().apply {
+        styleClass += "command"
+        graphic = VBox(Label(name).apply { styleClass += "command-name" }, Label(keys).apply { styleClass += "command-keys" })
+            .apply { alignment = Pos.CENTER }
+        accessibleText = name
+        tooltip = Tooltip(tells)
+        minWidth = Region.USE_PREF_SIZE
+        maxHeight = Double.MAX_VALUE
+        setOnAction { action() }
+    }
+
+    private fun showPlaying(playing: Boolean) {
+        val glyph = if (playing) stopGlyph else playGlyph
+        if (play.graphic === glyph) return
+        play.graphic = glyph
+        play.accessibleText = if (playing) "Stop" else "Play"
+        play.tooltip = Tooltip(if (playing) "Stop; the jam stays, to play again" else "Play the jam from its first beat")
     }
 
     private fun theme() {
+        editor.colours = if (light.isSelected) ScoreColours.PAPER else ScoreColours.SCREEN
         if (light.isSelected) {
             if ("light" !in root.styleClass) root.styleClass += "light"
         } else {
@@ -218,11 +322,11 @@ class Studio : Application() {
         status.id = "studio-status"
         status.maxWidth = Double.MAX_VALUE
         HBox.setHgrow(status, Priority.ALWAYS)
-        fileLabel.styleClass += "status"
-        val line = HBox(12.0, status, fileLabel)
+        load.styleClass += "status"
+        load.minWidth = Region.USE_PREF_SIZE
+        val line = HBox(12.0, status, load)
         line.alignment = Pos.CENTER_LEFT
-        line.padding = Insets(4.0, 12.0, 4.0, 12.0)
-        line.styleClass += "status-line"
+        line.padding = Insets(8.0, MARGIN, 10.0, MARGIN)
         return line
     }
 
@@ -241,25 +345,43 @@ class Studio : Application() {
         }
     }
 
-    private fun evaluate(takeNow: Boolean) {
+    /**
+     * Evaluates the script. After a knob was [turned] it is only to settle that the script makes what
+     * is playing already, and nothing is said of it unless it does not.
+     */
+    private fun evaluate(takeNow: Boolean, turned: ScriptKnob? = null) {
         val evaluation = ++evaluations
-        status.text = "Evaluating…"
+        if (turned == null) status.text = "Evaluating…"
+        sent = editor.text
+        turnsSince.clear()
         // from the text the compiler is given: it may be edited before the answer comes
         val trail = editor.trail()
         host.evaluate(editor.text).thenAccept { result ->
-            Platform.runLater { evaluated(result, takeNow, evaluation, trail) }
+            Platform.runLater { evaluated(result, takeNow, evaluation, trail, turned) }
         }
     }
 
-    private fun evaluated(evaluated: Evaluation, takeNow: Boolean, evaluation: Int, trail: TextTrail) {
+    private fun evaluated(answer: Evaluation, takeNow: Boolean, evaluation: Int, trail: TextTrail, turned: ScriptKnob?) {
         // the host supersedes old requests itself; this only keeps a late answer off the screen
-        if (evaluation != evaluations || evaluated is Evaluation.Superseded) return
+        if (evaluation != evaluations || answer is Evaluation.Superseded) return
+        // knobs turned while the compiler worked are in the script now, though not in the one it was given
+        val evaluated = if (answer !is Evaluation.Success) answer else
+            answer.copy(jam = turnsSince.fold(answer.jam) { jam, turn -> turn.on(jam) })
+        if (turned != null && evaluated is Evaluation.Success && evaluated.jam == newest) {
+            mixer.show(newest, engine.engineSource)
+            status.styleClass -= "failed"
+            val knob = editor.knobs.now(turned)
+            status.text = "${knob.range.label} of ${knob.track} is ${knob.range.read(knob.value.toDouble())}"
+            return
+        }
         val result = published(evaluated, engine::publish)
         when (result) {
             is Evaluation.Success -> {
                 if (takeNow) engine.takeNow()
-                jamBpm = result.jam.bpm
-                tracks.show(TrackPreviews.of(result.jam))
+                newest = result.jam
+                score.show(result.jam)
+                pads.show(engine.engineSource)
+                mixer.show(result.jam, engine.engineSource)
                 // the jam before it sounds until its loop is over, so both are kept
                 val sounding = engine.heard()
                 glowing = glowing.filter { it.first === sounding } + (result.jam to trail)
@@ -275,34 +397,85 @@ class Studio : Application() {
         status.text = Readouts.status(result, takeNow)
     }
 
+    // a knob turned since the last frame: its number goes into the script and its value to the engine,
+    // which plays it at once, where a script compiled again would be heard a loop later
+    private fun turnKnob() {
+        val (knob, written) = editor.knobs.take() ?: return
+        val value = ScriptKnobs.number(written) ?: return
+        if (value.toDouble() == knob.value.toDouble()) return
+        val turn = KnobTurn(knob.track, knob.knob, knob.value, value)
+        val settled = editor.text == sent
+        editor.write(knob, written)
+        if (settled) sent = editor.text
+        turnsSince += turn
+        // the jams the engine has are known by identity, so each is turned once and given back as it is
+        val turned = glowing.map { (jam, _) -> jam to turn.on(jam) }
+        fun of(jam: LiveJam) = turned.firstOrNull { it.first === jam }?.second ?: turn.on(jam)
+        glowing = glowing.map { (jam, trail) -> of(jam) to trail }
+        newest = of(newest)
+        engine.turn(::of)
+    }
+
+    // the hand has let go of a knob: the script is compiled when it has rested a while, but not
+    // with other changes in it, which wait for Ctrl+Enter
+    private fun settle(now: Long) {
+        val knob = released ?: return
+        if (settleAt == 0L) settleAt = now + SETTLE_NANOS
+        if (now < settleAt) return
+        released = null
+        // the turns of one go are undone in one go, and the next ones apart from them
+        editor.area.undoManager.preventMerge()
+        if (editor.text == sent) evaluate(takeNow = false, turned = knob)
+    }
+
     private val timer = object : AnimationTimer() {
         override fun handle(now: Long) {
             clock?.tick(now)
+            turnKnob()
+            settle(now)
             val live = engine.live()
             if (live !== observed) {
                 observed = live
-                scope.observe(live)
-                engineView.observe(live)
+                observe(live)
             }
             val position = engine.position()
             val beat = position?.beat() ?: -1.0
-            scope.refresh(beat)
-            engineView.refresh(now, beat, live?.diagnostics())
-            tracks.refresh(beat)
+            val readings = live?.diagnostics()
+            when (page) {
+                Page.SCORE -> {}
+                Page.MIXER -> mixer.refresh()
+                Page.SCOPE -> scope.refresh(beat)
+                Page.ENGINE -> engineView.refresh(now, beat, readings)
+            }
+            score.refresh(beat, engine.engineSource, editor.colours)
             glow(beat)
-            barAndBeat.text = Readouts.barAndBeat(position)
-            bpm.text = Readouts.bpm(position?.bpm() ?: jamBpm)
-            play.isDisable = engine.playing
-            stop.isDisable = !engine.playing
+            val jam = engine.heard() ?: newest
+            bpm.text = Readouts.bpm(position?.bpm() ?: jam.bpm)
+            barAndBeat.text = Readouts.barAndBeat(jam, beat)
+            ofBars.text = "of ${BarChords.bars(jam)}"
+            // twice a second, as fast as numbers can be read
+            if (now - loadShown > LOAD_NANOS) {
+                loadShown = now
+                load.text = Readouts.load(readings)
+            }
+            showPlaying(engine.playing)
         }
     }
 
+    // the words of the script that sound, and the pads of their tracks
     private fun glow(beat: Double) {
         val heard = engine.heard()
-        val (jam, trail) = glowing.firstOrNull { it.first === heard } ?: return editor.glow(emptyMap(), null)
+        val sounding = glowing.firstOrNull { it.first === heard }
+        if (sounding == null) {
+            editor.glow(emptyMap(), null)
+            pads.refresh(emptyMap())
+            return
+        }
+        val (jam, trail) = sounding
         val lanes = engine.engineSource
         val silent = (0 until lanes.lanes()).filterNot(lanes::heard).map(lanes::laneName).toSet()
         editor.glow(Glows.at(jam, beat, silent), trail)
+        pads.refresh(Glows.tracks(jam, beat, silent))
     }
 
     private fun chooseAndOpen() {
@@ -368,7 +541,8 @@ class Studio : Application() {
     private fun title() {
         val modified = editor.text != savedText
         stage.title = (if (modified) "• " else "") + name() + " — Groovebox Studio"
-        fileLabel.text = (file?.toString() ?: "$untitled (not saved)") + if (modified) " · modified" else ""
+        fileLabel.text = name() + if (file == null) " (not saved)" else if (modified) " (modified)" else ""
+        fileLabel.tooltip = file?.let { Tooltip(it.toString()) }
     }
 
     private fun fail(what: String, e: Exception) {
@@ -379,6 +553,14 @@ class Studio : Application() {
         timer.stop()
         engine.close()
         host.close()
+    }
+
+    /** The pages under the code, by the name on the chip, and what the chip [tells] of them. */
+    private enum class Page(val title: String, val tells: String) {
+        SCORE("Score", "The script alone, with the notes of each track over its code"),
+        MIXER("Mixer", "How loud each track is, what plays it and its effects"),
+        SCOPE("Scope", "The master as an oscilloscope"),
+        ENGINE("Engine", "The signal from the tracks to the sound card"),
     }
 
     /** The master filter of a studio that has none yet: always off, and a switch that does nothing. */
@@ -419,10 +601,25 @@ class Studio : Application() {
         // the box's own size for its scope and engine page, which draw to fixed coordinates
         const val VIEW_WIDTH = 830.0
         const val VIEW_HEIGHT = 354.0
+
+        // the space around the box's parts, and between them
+        private const val MARGIN = 16.0
+        private const val GAP = 10.0
+        private const val GLYPH = 20.0
+        private const val LOAD_NANOS = 500_000_000L
+        private const val SETTLE_NANOS = 400_000_000L
         val EVALUATE = KeyCodeCombination(KeyCode.ENTER, KeyCombination.SHORTCUT_DOWN)
         val TAKE_NOW = KeyCodeCombination(KeyCode.ENTER, KeyCombination.SHORTCUT_DOWN, KeyCombination.SHIFT_DOWN)
         val OPEN = KeyCodeCombination(KeyCode.O, KeyCombination.SHORTCUT_DOWN)
         val SAVE = KeyCodeCombination(KeyCode.S, KeyCombination.SHORTCUT_DOWN)
         val SAVE_AS = KeyCodeCombination(KeyCode.S, KeyCombination.SHORTCUT_DOWN, KeyCombination.SHIFT_DOWN)
+
+        // the editor answers to these itself; the menu only tells them
+        val UNDO = KeyCodeCombination(KeyCode.Z, KeyCombination.SHORTCUT_DOWN)
+        val REDO = KeyCodeCombination(KeyCode.Z, KeyCombination.SHORTCUT_DOWN, KeyCombination.SHIFT_DOWN)
+        // as in IntelliJ
+        val FOLD = KeyCodeCombination(KeyCode.MINUS, KeyCombination.SHORTCUT_DOWN, KeyCombination.SHIFT_DOWN)
+        val UNFOLD = KeyCodeCombination(KeyCode.EQUALS, KeyCombination.SHORTCUT_DOWN, KeyCombination.SHIFT_DOWN)
+        val COMMENT = KeyCodeCombination(KeyCode.SLASH, KeyCombination.SHORTCUT_DOWN)
     }
 }

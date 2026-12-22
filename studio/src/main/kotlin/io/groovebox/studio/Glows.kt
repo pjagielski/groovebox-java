@@ -1,6 +1,8 @@
 package io.groovebox.studio
 
 import io.groovebox.live.LiveJam
+import io.groovebox.live.LiveTrack
+import io.groovebox.live.pattern.Note
 import io.groovebox.live.source.Place
 import kotlin.math.floor
 
@@ -34,9 +36,23 @@ object Glows {
      * tracks named in [silent]; none before the first beat, as while nothing plays.
      */
     fun at(jam: LiveJam, beat: Double, silent: Set<String> = emptySet()): Map<Place, Glow> {
-        if (beat < 0) return emptyMap()
-        val now = beat - floor(beat / jam.lengthBeats) * jam.lengthBeats
         val lit = HashMap<Place, Glow>()
+        sounding(jam, beat, silent) { _, note, glow ->
+            for (place in note.written.places) lit.merge(place, if (place.line) Glow.LINE else glow, ::maxOf)
+        }
+        return lit
+    }
+
+    /** The tracks of [jam] that sound at [beat], by name, each as bright as its brightest note: its pad. */
+    fun tracks(jam: LiveJam, beat: Double, silent: Set<String> = emptySet()): Map<String, Glow> {
+        val lit = HashMap<String, Glow>()
+        sounding(jam, beat, silent) { track, _, glow -> lit.merge(track.name, glow, ::maxOf) }
+        return lit
+    }
+
+    private inline fun sounding(jam: LiveJam, beat: Double, silent: Set<String>, light: (LiveTrack, Note, Glow) -> Unit) {
+        if (beat < 0) return
+        val now = beat - floor(beat / jam.lengthBeats) * jam.lengthBeats
         for (track in jam.tracks) {
             if (track.muted || track.name in silent) continue
             for (note in track.notes) {
@@ -44,13 +60,9 @@ object Glows {
                 val length = maxOf(note.duration, SHORTEST_BEATS)
                 val age = age(now - note.beat, jam.lengthBeats, beat)
                 if (age < 0 || age >= length) continue
-                val glow = if (age < minOf(HIT_BEATS, length * HIT_PART)) Glow.HIT else Glow.HELD
-                for (place in note.written.places) {
-                    lit.merge(place, if (place.line) Glow.LINE else glow, ::maxOf)
-                }
+                light(track, note, if (age < minOf(HIT_BEATS, length * HIT_PART)) Glow.HIT else Glow.HELD)
             }
         }
-        return lit
     }
 
     // how long ago a note began: one still to come in this loop may ring on from the last one

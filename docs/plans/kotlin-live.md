@@ -283,13 +283,13 @@ Done in phase 2 so far (the studio plays scripts):
   compiler read a jar closed a channel shared across the JVM, after which no host found the
   standard library. It was a flaky host test (one run in four or six).
 
-- The editor has a light theme beside the dark screen (the Light switch, kept between starts),
+- The editor has a light theme beside the dark screen (View, Light paper, kept between starts),
   Ctrl+/ comments out the caret's line or the selected lines and back, and an Examples menu
   opens `disco.live.kts`, the box's disco demo as a script, tested note for note against
   `DemoJam`.
-- Under the code, the box's screen shows a track of the jam at a time, picked by its chip: a
+- Under the code, the box's screen shows a track of the jam at a time, picked by its pad: a
   drum track as rows of steps, a melody as a piano roll, a bar at a time after the playhead
-  (`TrackPreview`, `TrackScreen`, `TrackPanel`). `--silent` runs the real compiler on the fake
+  (now the bands of the score, below). `--silent` runs the real compiler on the fake
   engine, and `studioShot -Pcompile -Ptrack=<name>` takes its picture.
 - The DSL reads chords by name: `progression("Am9 Fmaj9 Dm9 E7b9")`, `chord("C#m7")`. A line is
   written in the notes of its bar's chord (`chord.tone(n)`, `chord.root()`), and `.voiced()`
@@ -313,8 +313,27 @@ Done in phase 2 so far (the studio plays scripts):
   jam is the one heard (`LiveEngine.heard()`), not the newest, and its places follow the text as
   it is edited (`TextTrail`, `Glows`).
 
-Next for the layout, by the mockup the owner picked (the score in the box): the studio in the
-box's shell, a track's notes in a band over its code, and knobs that write into the script.
+- The studio is laid out as the box: the script on its screen, and a row with Play, the clock and
+  a pad for each track. A pad is bright as its notes are hit, a click goes to its track in the
+  code, and its M mutes the track in the engine, by name, until it is pressed again. Under the
+  code, one at a time, are Mixer (levels, gains, synths and effects, to read; the gains are the
+  script's), Scope and Engine; Score is the code alone. Only the page shown taps the engine,
+  which has one tap (`EngineMonitor`). The window goes down to 960 × 600.
+- The script is a score (`Score`): a ruler of the loop's bars and chords, and over the code of
+  each `track("name")` a band with the notes of its whole loop, the playhead and what sounds. An
+  arrow folds the code away under the band, and View folds or unfolds all; an error or an edit in
+  folded code unfolds it. It is still one text in one editor: the room for the bands is made with
+  paragraph styles (`ScriptEditor.arrange`), which no undo sees. A track the script does not make
+  by name has its band under the ruler.
+- Beside the code of a track are knobs to its numbers, six at most (`ScriptKnobs`): those written
+  out in `params(…)`, `fx("…", …)`, `delay(…)`, `reverb(…)` and `gain = …`. One that is worked
+  out, an LFO or a `val`, has none. A turn changes the number in the script and, in the same
+  frame, the param in the engine (`LiveEngine.turn`, `KnobTurn`), in the middle of a loop and with
+  nothing compiled. When the knob is let go the script is compiled, only to see that it makes the
+  jam that plays; with other changes in it that waits for Ctrl+Enter. Where the lines are long the
+  knobs stand in two columns, or under the code.
+- `studioShot` takes `-Ppage`, `-Pmute`, `-Psize`, `-Pfold=<track>`, `-Pturn=<track>/<knob>` and
+  `-Pshot=<file name>` too.
 
 Still open: the master filter (a stand-in), the bench `live` preset and a heavy script,
 `packageApp` for the studio, the guard against a script that never ends, and the dropout
@@ -333,11 +352,12 @@ publishes through `live-engine`, and draws the real scope and engine. Done when,
 ## Phase 3: in parallel again
 
 - **Completion**: the spike from decision 6, then the winner in the editor.
-- **Knobs from code**: a `knob("cutoff", 200..4000)` in a script shows a knob in the studio;
-  turning it publishes a new param without recompiling.
+- **Knobs from code**: a `knob("cutoff", 200..4000)` in a script shows a knob in the studio, with
+  a range of its own or for a number used in many places. The numbers written out have knobs
+  already.
 - **Pattern view**: the notes of the jam on a timeline under the code, with the playhead (punkt
-  had this over a websocket). A bar of one track at a time is there already, in the box's
-  screen under the code; the whole jam at once is not.
+  had this over a websocket). The bands over the code show
+  this already; an editor of the notes themselves is what is left.
 - **MIDI**: external MIDI out through `ExternalMidiOutput`, MIDI in to audition and to drive
   `knob`s.
 - **Docs**: a user guide for the studio next to `docs/user-guide.md`.

@@ -35,7 +35,10 @@ tasks.named<JavaExec>("run") {
 // build/shots/studio.png at the root: -Pscript=<file> opens that script in place of the sample
 // (an absolute path, or one from the studio folder),
 // -Plight shows the code on light paper, -Pcompile runs it through the real compiler (still silent),
-// -Ptrack=<name> shows that track on the screen, and -Pafter=<ms> plays that long first.
+// -Ptrack=<name> goes to the code of that track, -Pfold=<name> folds it away, or all with "all",
+// -Pturn=<track>/<knob> drags that knob a little and holds it, -Pmute=<name> mutes one, -Ppage=<name> turns to
+// that page, -Psize=<width>x<height> sizes the window, -Pafter=<ms> plays that long first, and
+// -Pshot=<name> names the picture.
 val shot = sourceSets.create("shot") {
     compileClasspath += sourceSets.main.get().output + configurations.runtimeClasspath.get()
     runtimeClasspath += output + compileClasspath
@@ -53,10 +56,15 @@ tasks.register<JavaExec>("studioShot") {
     classpath = shot.runtimeClasspath
     mainClass = "io.groovebox.studio.StudioShot"
     jvmArgs("-XX:+UseZGC", "--enable-native-access=ALL-UNNAMED")
-    args(rootProject.layout.buildDirectory.file("shots/studio.png").get().asFile.path)
+    args(rootProject.layout.buildDirectory.file("shots/${providers.gradleProperty("shot").getOrElse("studio")}.png").get().asFile.path)
     providers.gradleProperty("script").orNull?.let { args(file(it).path) }
     if (providers.gradleProperty("light").isPresent) args("--light")
     if (providers.gradleProperty("compile").isPresent) args("--silent")
     providers.gradleProperty("track").orNull?.let { args("--track=$it") }
     providers.gradleProperty("after").orNull?.let { args("--after=$it") }
+    providers.gradleProperty("mute").orNull?.let { args("--mute=$it") }
+    providers.gradleProperty("page").orNull?.let { args("--page=$it") }
+    providers.gradleProperty("size").orNull?.let { args("--size=$it") }
+    providers.gradleProperty("fold").orNull?.let { args("--fold=$it") }
+    providers.gradleProperty("turn").orNull?.let { args("--turn=$it") }
 }

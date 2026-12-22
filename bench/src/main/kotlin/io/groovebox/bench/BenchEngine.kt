@@ -55,6 +55,9 @@ class BenchEngine(
         session = null
     }
 
+    // no params are mapped, so there is no knob to turn
+    override fun turn(change: (LiveJam) -> LiveJam) = Unit
+
     override fun publish(jam: LiveJam) {
         val tracks = base.song().tracks().toMutableList()
         val synthsOf = base.synths().toMutableList()

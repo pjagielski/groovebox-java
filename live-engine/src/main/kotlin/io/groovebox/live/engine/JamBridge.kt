@@ -66,24 +66,22 @@ class JamBridge {
         keptInstruments: MutableMap<PartKey, Played>, keptChannels: MutableMap<String, DrumChannel>,
     ): Lane {
         val parts = mutableListOf<LanePart>()
-        val samples = track.notes.filterIsInstance<Sample>().filter { inLoop(jam, it.beat) }
+        val samples = samples(jam, track)
         val loops = track.notes.filterIsInstance<Loop>()
         require(loops.isEmpty()) { "Loops are not played yet: \"${loops.first().name}\" on track \"${track.name}\"" }
         val others = track.notes.filter { it !is Sample && it !is Synth && it !is Loop }
         require(others.isEmpty()) { "The engine cannot play a ${others.first()::class.simpleName} on track \"${track.name}\"" }
 
         if (samples.isNotEmpty()) {
-            val fxs = merged(track.fxs, samples.map { it.fxs })
-            val channel = if (fxs.isEmpty()) null else drumChannels[track.name] ?: DrumChannel()
+            val channel = if (merged(track.fxs, samples.map { it.fxs }).isEmpty()) null else drumChannels[track.name] ?: DrumChannel()
             if (channel != null) keptChannels[track.name] = channel
             val notes = unrolled(jam, samples, repeats) { sample, beat, _ ->
                 Note(beat, DrumNames.drum(sample.name), positive(sample.duration, DRUM_BEATS), velocity(sample.amp))
             }
-            parts += LanePart(notes, SILENT, channel, channel?.let { DrumPart(it, fxs, jam.bpm) })
+            parts += LanePart(notes, SILENT, channel, channel?.let { DrumPart.of(it, jam, track) })
         }
 
-        val synths = track.notes.filterIsInstance<Synth>().filter { inLoop(jam, it.beat) }
-        for ((name, played) in synths.groupBy { it.name.lowercase(Locale.ROOT) }) {
+        for ((name, played) in synths(jam, track)) {
             val key = PartKey(track.name, name)
             val synth = instruments[key] ?: Played(Instrument.of(SynthNames.boxName(name)))
             keptInstruments[key] = synth
@@ -92,17 +90,13 @@ class JamBridge {
                 require(pitch in 0..127) { "Note $pitch of synth \"${note.name}\" on track \"${track.name}\" is not a MIDI note, 0 to 127" }
                 Note(beat, Voice.Pitch(pitch), positive(note.duration, SHORTEST_BEATS), velocity(note.amp))
             }
-            val params = ParamMap(played.flatMap { it.params.entries }.reversed().associate { it.key to it.value })
-            val fxs = merged(track.fxs, played.map { it.fxs })
-            parts += LanePart(notes, synth.instrument.synth(), null, SynthPart(synth, params, fxs, jam.bpm))
+            parts += LanePart(notes, synth.instrument.synth(), null, SynthPart.of(synth, name, jam, track))
         }
 
         // a track with nothing to play still has its lane, which is one silent track of the song
         if (parts.isEmpty()) parts += LanePart(emptyList(), SILENT, null, null)
-        return Lane(track.name, track.gain.coerceIn(0f, MixGain.MAX), track.muted, parts)
+        return Lane(track.name, level(track), track.muted, parts)
     }
-
-    private fun inLoop(jam: LiveJam, beat: Double) = beat >= 0.0 && beat < jam.lengthBeats
 
     /**
      * The notes of every pass of an unrolled loop, each made by [make] at its beat in the engine's
@@ -150,19 +144,31 @@ class JamBridge {
 
         fun lcm(a: Long, b: Long): Long = a / gcd(a, b) * b
         tailrec fun gcd(a: Long, b: Long): Long = if (b == 0L) a else gcd(b, a % b)
+    }
+}
 
-        /** The track's effects with those of its notes, the first to set a param keeping it. */
-        fun merged(track: FXMap, notes: List<FXMap>): FXMap {
-            var merged = track.fxMap
-            for (fxs in notes) {
-                for ((name, fx) in fxs) {
-                    val before = merged[name]
-                    merged = merged + (name to (before?.copy(params = ParamMap(fx.params.paramMap + before.params.paramMap)) ?: fx))
-                }
-            }
-            return FXMap(merged)
+/** The samples of [track] that are in the loop of [jam], which are the ones played. */
+private fun samples(jam: LiveJam, track: LiveTrack): List<Sample> =
+    track.notes.filterIsInstance<Sample>().filter { inLoop(jam, it.beat) }
+
+/** The notes of each of the synths of [track] in the loop of [jam], by the synth's name in lower case. */
+private fun synths(jam: LiveJam, track: LiveTrack): Map<String, List<Synth>> =
+    track.notes.filterIsInstance<Synth>().filter { inLoop(jam, it.beat) }.groupBy { it.name.lowercase(Locale.ROOT) }
+
+private fun inLoop(jam: LiveJam, beat: Double) = beat >= 0.0 && beat < jam.lengthBeats
+
+private fun level(track: LiveTrack) = track.gain.coerceIn(0f, MixGain.MAX)
+
+/** The track's effects with those of its notes, the first to set a param keeping it. */
+private fun merged(track: FXMap, notes: List<FXMap>): FXMap {
+    var merged = track.fxMap
+    for (fxs in notes) {
+        for ((name, fx) in fxs) {
+            val before = merged[name]
+            merged = merged + (name to (before?.copy(params = ParamMap(fx.params.paramMap + before.params.paramMap)) ?: fx))
         }
     }
+    return FXMap(merged)
 }
 
 /** A synth on a track: the track's name and the synth's name as the script wrote it. */
@@ -190,6 +196,10 @@ class Lane internal constructor(
 ) {
     /** How many of the engine's tracks, and so its channels, the lane plays on. */
     val channels: Int get() = parts.size
+
+    /** The lane with its level and its knobs as [track] of [jam] has them, playing what it played. */
+    internal fun turned(jam: LiveJam, track: LiveTrack) =
+        Lane(name, level(track), muted, parts.map { LanePart(it.notes, it.synth, it.channel, it.sound?.turned(jam, track)) })
 }
 
 /** One track of the song: its notes, the synth that plays them, and its knobs, if it has any. */
@@ -206,12 +216,11 @@ class CompiledJam internal constructor(
     val lengthBeats: Double,
     /** The tracks, in the script's order. */
     val lanes: List<Lane>,
-) {
-    internal val parts: List<Sound> = lanes.flatMap { lane -> lane.parts.mapNotNull { it.sound } }
-
     // every song this jam was handed to the engine as: each mute makes another, and the engine says
     // which one is heard by identity
-    private val songs: MutableSet<Song> = Collections.synchronizedSet(Collections.newSetFromMap(IdentityHashMap()))
+    private val songs: MutableSet<Song> = Collections.synchronizedSet(Collections.newSetFromMap(IdentityHashMap())),
+) {
+    internal val parts: List<Sound> = lanes.flatMap { lane -> lane.parts.mapNotNull { it.sound } }
 
     /** Whether a param moves as the jam plays, so it has to be set again on every step. */
     val moves: Boolean = parts.any { it.moves }
@@ -237,6 +246,14 @@ class CompiledJam internal constructor(
         return AudioEngine.Jam(song, synths, listOf(AudioEngine.Jam.HERE))
     }
 
+    /**
+     * This jam with its knobs as [turned] has them, which is its own source with nothing but knobs
+     * turned. It plays the same notes on the same synths, so the engine that is playing this one is
+     * playing that one too.
+     */
+    fun turned(turned: LiveJam) =
+        CompiledJam(turned, lengthBeats, lanes.zip(turned.tracks) { lane, track -> lane.turned(turned, track) }, songs)
+
     /** Whether [song] is one this jam was handed to the engine as. */
     fun plays(song: Song?): Boolean = song != null && song in songs
 
@@ -252,6 +269,9 @@ internal sealed class Sound(private val values: List<Value>) {
     abstract fun check()
 
     abstract fun applyAt(beat: Double)
+
+    /** The same knobs, set as [track] of [jam] has them. */
+    abstract fun turned(jam: LiveJam, track: LiveTrack): Sound
 
     protected fun ParamMap.at(beat: Double): Map<String, Float> = mapValues { (_, value) -> value.at(beat) }
 
@@ -269,8 +289,8 @@ internal sealed class Sound(private val values: List<Value>) {
  * and its channel's effects as the script's effects set them. A param the script stops giving goes
  * back to where the patch has it.
  */
-internal class SynthPart(
-    private val played: Played, private val params: ParamMap, private val fxs: FXMap, private val bpm: Double,
+internal class SynthPart private constructor(
+    private val played: Played, private val name: String, private val params: ParamMap, private val fxs: FXMap, private val bpm: Double,
 ) : Sound(params.values + fxs.values.flatMap { it.params.values }) {
     private val instrument = played.instrument
     private val patch = played.patch
@@ -290,10 +310,21 @@ internal class SynthPart(
         // a new record only when something moved, so a still param publishes nothing to the audio thread
         if (next != instrument.setting()) instrument.set(next)
     }
+
+    override fun turned(jam: LiveJam, track: LiveTrack) = of(played, name, jam, track)
+
+    companion object {
+        /** The knobs of the synth called [name] on [track], [played] by its instrument. */
+        fun of(played: Played, name: String, jam: LiveJam, track: LiveTrack): SynthPart {
+            val notes = synths(jam, track).getValue(name)
+            val params = ParamMap(notes.flatMap { it.params.entries }.reversed().associate { it.key to it.value })
+            return SynthPart(played, name, params, merged(track.fxs, notes.map { it.fxs }), jam.bpm)
+        }
+    }
 }
 
 /** A drum track's effects: dry but for what the script's effects turn up. */
-internal class DrumPart(private val channel: DrumChannel, private val fxs: FXMap, private val bpm: Double) :
+internal class DrumPart private constructor(private val channel: DrumChannel, private val fxs: FXMap, private val bpm: Double) :
     Sound(fxs.values.flatMap { it.params.values }) {
 
     override fun check() {
@@ -303,6 +334,14 @@ internal class DrumPart(private val channel: DrumChannel, private val fxs: FXMap
     override fun applyAt(beat: Double) {
         val next = fxs.effects(EffectParams.DRY, beat, bpm)
         if (next != channel.params) channel.params = next
+    }
+
+    override fun turned(jam: LiveJam, track: LiveTrack) = of(channel, jam, track)
+
+    companion object {
+        /** The effects of the drums of [track], heard through [channel]. */
+        fun of(channel: DrumChannel, jam: LiveJam, track: LiveTrack) =
+            DrumPart(channel, merged(track.fxs, samples(jam, track).map { it.fxs }), jam.bpm)
     }
 }
 
