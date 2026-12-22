@@ -150,7 +150,7 @@ public final class AudioEngine {
         byte[] pcm = new byte[blockSize * CHANNELS * 2];
         AudioFormat format = new AudioFormat(sampleRate, 16, CHANNELS, true, false);
 
-        try (SourceDataLine line = AudioSystem.getSourceDataLine(format)) {
+        try (SourceDataLine line = outputLine(format)) {
             line.open(format, blockSize * CHANNELS * 2 * 4);
             line.start();
             playing = line;
@@ -165,6 +165,21 @@ public final class AudioEngine {
                 heardFrames = line.getLongFramePosition();
                 playing = null;
             }
+        }
+    }
+
+    /**
+     * The line to the default audio device. A machine with no output at all is told from a busy one
+     * by an {@link IllegalArgumentException}, which nobody who opens a device expects: here both
+     * are a line that is unavailable, so the box opens without sound and Play says why.
+     */
+    static SourceDataLine outputLine(AudioFormat format) throws LineUnavailableException {
+        try {
+            return AudioSystem.getSourceDataLine(format);
+        } catch (IllegalArgumentException none) {
+            var unavailable = new LineUnavailableException("No audio output plays " + format);
+            unavailable.initCause(none);
+            throw unavailable;
         }
     }
 
@@ -1492,7 +1507,7 @@ public final class AudioEngine {
             this.outputBuffer = outputBuffer;
             this.renderer = new LiveRenderer(jams, externalMelody != null, scheduling);
             AudioFormat format = new AudioFormat(sampleRate, 16, CHANNELS, true, false);
-            this.line = AudioSystem.getSourceDataLine(format);
+            this.line = outputLine(format);
             // A loop that brings in a new synth can take longer to render. A larger queue gives it
             // more time before that delay reaches the speakers.
             line.open(format, blockSize * format.getFrameSize() * outputBuffer.blocks());
