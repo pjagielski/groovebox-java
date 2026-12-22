@@ -315,11 +315,16 @@ Done in phase 2 so far (the studio plays scripts):
   it is edited (`TextTrail`, `Glows`).
 
 - The studio is laid out as the box: the script on its screen, and a row with Play, the clock and
-  a pad for each track. A pad is bright as its notes are hit, a click goes to its track in the
-  code, and its M mutes the track in the engine, by name, until it is pressed again. Under the
-  code, one at a time, are Mixer (levels, gains, synths and effects, to read; the gains are the
-  script's), Scope and Engine; Score is the code alone. Only the page shown taps the engine,
-  which has one tap (`EngineMonitor`). The window goes down to 960 × 600.
+  a pad for each track. A pad is bright as its notes are hit, a click on its name goes to its
+  track in the code, and its M mutes the track in the engine, by name, until it is pressed again.
+  Under the code, one at a time, are Scope and Engine; Score is the code alone. Only the page
+  shown listens to the engine, which has one tap for each. The window goes down to 960 × 600.
+- The pads are the mixer (`TrackPads`, `PadFader`). Along the bottom of each are its level and the
+  handle of its gain, on one scale in decibels from −48 to +6 (`LevelScale`), and the last cell is
+  the master's level. The levels are the engine's own (`LiveSession.levels()`), after the gain and
+  before the effects, and need no tap, so they move whatever page is open. The handle turns
+  `gain = …` in the script as a knob beside the code does; a track with none is given a line for
+  it when its handle is first moved, and a gain that is worked out has a mark and no handle.
 - The script is a score (`Score`): a ruler of the loop's bars and chords, and over the code of
   each `track("name")` a band with the notes of its whole loop, the playhead and what sounds. An
   arrow folds the code away under the band, and View folds or unfolds all; an error or an edit in

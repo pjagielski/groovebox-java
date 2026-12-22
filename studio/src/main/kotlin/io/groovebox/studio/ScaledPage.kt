@@ -35,7 +35,7 @@ class ScaledPage(
     }
 
     private companion object {
-        // as tall as the mixer, below which the page is not read any more
-        const val LOWEST = MixerPanel.HEIGHT
+        // below which the page is not read any more
+        const val LOWEST = 230.0
     }
 }

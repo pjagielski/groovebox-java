@@ -1,10 +1,12 @@
 package io.groovebox.studio
 
 import io.groovebox.audio.AudioEngine
+import io.groovebox.audio.MixLevels
 import io.groovebox.controls.Glyph
 import io.groovebox.live.LiveJam
 import io.groovebox.live.engine.FakeLiveEngine
 import io.groovebox.live.engine.GrooveboxLiveEngine
+import io.groovebox.live.engine.Knob
 import io.groovebox.live.engine.KnobTurn
 import io.groovebox.live.engine.LiveEngine
 import io.groovebox.live.host.Diagnostic
@@ -54,10 +56,11 @@ import java.util.prefs.Preferences
 
 /**
  * The live-coding studio, laid out as the box is: the script on its screen, and at the bottom Play,
- * the clock and a pad for each track. The script is a score, with the notes of each track over its
- * code and knobs beside it; under it, one at a time and when asked for, are the mixer, the box's
- * master scope and its engine page. Ctrl+Enter evaluates the script and
- * the engine plays the jam it makes from the next loop; Ctrl+Shift+Enter plays it at once.
+ * the clock and a pad for each track, with its level and its fader on it. The script is a score, with
+ * the notes of each track over its code and knobs beside it; under it, one at a time and when asked
+ * for, are the box's master scope and its engine page.
+ * Ctrl+Enter evaluates the script and the engine plays the jam it makes from the next loop;
+ * Ctrl+Shift+Enter plays it at once.
  *
  * Scripts are compiled by the Kotlin compiler in this JVM and played by the groovebox's engine.
  * With `--fake` it runs on their fakes instead, as the pictures for the docs are taken: the host
@@ -80,7 +83,6 @@ class Studio : Application() {
     private val score = Score(editor)
     private val scope = ScopeView(VIEW_WIDTH, VIEW_HEIGHT)
     private lateinit var engineView: EngineView
-    private val mixer = MixerPanel()
     private val pads = TrackPads(editor::reveal)
     private val play = Button()
     private val playGlyph = Glyph.play(GLYPH, Color.WHITE)
@@ -152,6 +154,12 @@ class Studio : Application() {
             released = it
             settleAt = 0L
         }
+        pads.onRelease = { track ->
+            // a key moves the fader and lets go of it at once, before the frame that would take it
+            turnFader()
+            released = editor.gain(track)
+            settleAt = 0L
+        }
         stage.setOnCloseRequest { close() }
         stage.show()
         editor.area.requestFocus()
@@ -182,7 +190,6 @@ class Studio : Application() {
         VBox.setVgrow(code, Priority.ALWAYS)
         val scopePage = ScaledPage(scope.node(), VIEW_WIDTH, VIEW_HEIGHT) { if (scope.width != it) scope.width = it }
         pageNodes = mapOf(
-            Page.MIXER to rounded(mixer.node),
             Page.SCOPE to scopePage,
             Page.ENGINE to ScaledPage(engineView.node(), VIEW_WIDTH, VIEW_HEIGHT),
         )
@@ -214,7 +221,6 @@ class Studio : Application() {
     private fun observe(live: AudioEngine.LiveSession?) {
         when (page) {
             Page.SCORE -> {}
-            Page.MIXER -> mixer.observe(live)
             Page.SCOPE -> scope.observe(live)
             Page.ENGINE -> engineView.observe(live)
         }
@@ -263,17 +269,19 @@ class Studio : Application() {
         play.id = "studio-play"
         play.setPrefSize(72.0, 58.0)
         play.minWidth = 60.0
+        play.maxHeight = Double.MAX_VALUE
         play.setOnAction { if (engine.playing) engine.stop() else engine.play() }
         showPlaying(false)
-        bpm.styleClass += "digits"
+        bpm.styleClass += "tempo"
         barAndBeat.styleClass += "digits"
         // as wide as the longest it says, so the units after it stand still
-        bpm.minWidth = 44.0
+        bpm.minWidth = Region.USE_PREF_SIZE
         barAndBeat.minWidth = 44.0
-        barAndBeat.alignment = Pos.CENTER_RIGHT
-        val clock = HBox(8.0, bpm, Label("bpm"), barAndBeat, ofBars).apply {
+        // one over the other, as the width is the pads'
+        fun line(vararg parts: Node) = HBox(8.0, *parts).apply { alignment = Pos.BASELINE_LEFT }
+        val clock = VBox(line(barAndBeat, ofBars), line(bpm, Label("bpm"))).apply {
             styleClass += "clock"
-            alignment = Pos.CENTER
+            alignment = Pos.CENTER_LEFT
             minWidth = Region.USE_PREF_SIZE
         }
         pads.show(engine.engineSource)
@@ -368,9 +376,9 @@ class Studio : Application() {
         val evaluated = if (answer !is Evaluation.Success) answer else
             answer.copy(jam = turnsSince.fold(answer.jam) { jam, turn -> turn.on(jam) })
         if (turned != null && evaluated is Evaluation.Success && evaluated.jam == newest) {
-            mixer.show(newest, engine.engineSource)
             status.styleClass -= "failed"
-            val knob = editor.knobs.now(turned)
+            // the knobs shown do not know the gain of a track that is folded away
+            val knob = (if (turned.knob == Knob.Gain) editor.gain(turned.track) else null) ?: editor.knobs.now(turned)
             status.text = "${knob.range.label} of ${knob.track} is ${knob.range.read(knob.value.toDouble())}"
             return
         }
@@ -381,7 +389,6 @@ class Studio : Application() {
                 newest = result.jam
                 score.show(result.jam)
                 pads.show(engine.engineSource)
-                mixer.show(result.jam, engine.engineSource)
                 // the jam before it sounds until its loop is over, so both are kept
                 val sounding = engine.heard()
                 glowing = glowing.filter { it.first === sounding } + (result.jam to trail)
@@ -403,10 +410,26 @@ class Studio : Application() {
         val (knob, written) = editor.knobs.take() ?: return
         val value = ScriptKnobs.number(written) ?: return
         if (value.toDouble() == knob.value.toDouble()) return
-        val turn = KnobTurn(knob.track, knob.knob, knob.value, value)
         val settled = editor.text == sent
         editor.write(knob, written)
         if (settled) sent = editor.text
+        turned(KnobTurn(knob.track, knob.knob, knob.value, value))
+    }
+
+    // a fader moved since the last frame, which is the track's gain turned: a track the script gives
+    // none, and so plays at 1, is given one first
+    private fun turnFader() {
+        val (track, written) = pads.take() ?: return
+        val value = ScriptKnobs.number(written) ?: return
+        val settled = editor.text == sent
+        val knob = editor.gain(track, add = true) ?: return
+        if (value.toDouble() != knob.value.toDouble()) editor.write(knob, written)
+        if (settled) sent = editor.text
+        if (value.toDouble() != knob.value.toDouble()) turned(KnobTurn(track, Knob.Gain, knob.value, value))
+    }
+
+    // [turn] was made in the script, and is now in the jams made of it
+    private fun turned(turn: KnobTurn) {
         turnsSince += turn
         // the jams the engine has are known by identity, so each is turned once and given back as it is
         val turned = glowing.map { (jam, _) -> jam to turn.on(jam) }
@@ -432,6 +455,7 @@ class Studio : Application() {
         override fun handle(now: Long) {
             clock?.tick(now)
             turnKnob()
+            turnFader()
             settle(now)
             val live = engine.live()
             if (live !== observed) {
@@ -443,12 +467,11 @@ class Studio : Application() {
             val readings = live?.diagnostics()
             when (page) {
                 Page.SCORE -> {}
-                Page.MIXER -> mixer.refresh()
                 Page.SCOPE -> scope.refresh(beat)
                 Page.ENGINE -> engineView.refresh(now, beat, readings)
             }
             score.refresh(beat, engine.engineSource, editor.colours)
-            glow(beat)
+            glow(beat, now)
             val jam = engine.heard() ?: newest
             bpm.text = Readouts.bpm(position?.bpm() ?: jam.bpm)
             barAndBeat.text = Readouts.barAndBeat(jam, beat)
@@ -463,19 +486,25 @@ class Studio : Application() {
     }
 
     // the words of the script that sound, and the pads of their tracks
-    private fun glow(beat: Double) {
+    private fun glow(beat: Double, now: Long) {
         val heard = engine.heard()
         val sounding = glowing.firstOrNull { it.first === heard }
         if (sounding == null) {
-            editor.glow(emptyMap(), null)
-            pads.refresh(emptyMap())
+            editor.glow(emptyMap(), null, pads.pointedAt)
+            mix(emptyMap(), now)
             return
         }
         val (jam, trail) = sounding
         val lanes = engine.engineSource
         val silent = (0 until lanes.lanes()).filterNot(lanes::heard).map(lanes::laneName).toSet()
-        editor.glow(Glows.at(jam, beat, silent), trail)
-        pads.refresh(Glows.tracks(jam, beat, silent))
+        editor.glow(Glows.at(jam, beat, silent), trail, pads.pointedAt)
+        mix(Glows.tracks(jam, beat, silent), now)
+    }
+
+    // the pads as a mixer: the levels the engine makes, and the gains of the newest jam
+    private fun mix(glows: Map<String, Glow>, now: Long) {
+        val gains = newest.tracks.associate { it.name to it.gain.toDouble() }
+        pads.refresh(glows, observed?.levels() ?: MixLevels.SILENT, now, { gains[it] ?: 1.0 }, editor::hasGain)
     }
 
     private fun chooseAndOpen() {
@@ -558,7 +587,6 @@ class Studio : Application() {
     /** The pages under the code, by the name on the chip, and what the chip [tells] of them. */
     private enum class Page(val title: String, val tells: String) {
         SCORE("Score", "The script alone, with the notes of each track over its code"),
-        MIXER("Mixer", "How loud each track is, what plays it and its effects"),
         SCOPE("Scope", "The master as an oscilloscope"),
         ENGINE("Engine", "The signal from the tracks to the sound card"),
     }

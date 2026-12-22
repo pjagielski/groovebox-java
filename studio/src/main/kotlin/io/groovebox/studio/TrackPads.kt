@@ -1,10 +1,12 @@
 package io.groovebox.studio
 
+import io.groovebox.audio.MixLevels
 import io.groovebox.session.EngineSource
 import javafx.css.PseudoClass
 import javafx.geometry.Pos
 import javafx.scene.Node
 import javafx.scene.control.Button
+import javafx.scene.control.Label
 import javafx.scene.control.ToggleButton
 import javafx.scene.control.Tooltip
 import javafx.scene.layout.ColumnConstraints
@@ -13,17 +15,35 @@ import javafx.scene.layout.HBox
 import javafx.scene.layout.Priority
 import javafx.scene.layout.Region
 import javafx.scene.layout.RowConstraints
+import javafx.scene.layout.VBox
 
 /**
- * The jam's tracks as the box's pads: a pad for each, bright as its notes are hit, white while it
- * is muted. A click calls [pick], which shows the track's code, and the M on the pad mutes it at once, for as long as the script goes on making a track by that name.
+ * The jam's tracks as the box's pads, which are its mixer too: a pad for each, bright as its notes
+ * are hit, white while it is muted. A click on its name calls [pick], which shows the track's code;
+ * the M mutes it at once, for as long as the script goes on making a track by that name; and along
+ * its bottom are its level and the fader of its gain, which is a number in the script. The last of
+ * them, dark as the box's screens are, tells the level of the master.
  */
 class TrackPads(private val pick: (String) -> Unit) {
-    private class Pad(val name: String, val node: HBox, val mute: ToggleButton)
+    private class Pad(val name: String, val node: Region, val mute: ToggleButton, val gain: Label, val fader: PadFader,
+                      val hint: Tooltip)
 
     private val grid = GridPane()
     private var pads: List<Pad> = emptyList()
     private var source: EngineSource? = null
+    private var turned: Pair<String, String>? = null
+    private val masterLevel = PadFader(null)
+    private val masterPeak = Label().apply { styleClass += "track-pad-gain" }
+    private val master = VBox(HBox(Label("master").apply { styleClass += "track-pad-name" }, spring(), masterPeak), masterLevel)
+    // the loudest of late, held long enough to be read
+    private var peak = 0.0
+    private var peakUntil = 0L
+
+    /** Called with a track's name when the hand lets go of its fader. */
+    var onRelease: (String) -> Unit = {}
+
+    /** The track whose fader is in use or under the mouse, or null. */
+    val pointedAt: String? get() = pads.firstOrNull { it.fader.pointedAt }?.name
 
     /** The pads, to put in the transport bar; they share the width they are given. */
     val node: Node = grid.apply {
@@ -32,34 +52,75 @@ class TrackPads(private val pick: (String) -> Unit) {
         minWidth = 0.0
     }
 
+    init {
+        master.styleClass += "track-master"
+        (master.children.first() as HBox).alignment = Pos.CENTER_LEFT
+        framed(master, masterPeak)
+        Tooltip.install(master, Tooltip("The loudest the master has been in the last two seconds, in dB before the limiter.\n" +
+            "Over 0 the limiter holds it down: turn the tracks down for a cleaner sound"))
+    }
+
     /** Shows a pad for each of the tracks of [next], as they are now. */
     fun show(next: EngineSource) {
         source = next
         val names = (0 until next.lanes()).map(next::laneName)
-        if (names != pads.map { it.name }) build(names)
+        if (names != pads.map { it.name } || grid.children.isEmpty()) build(names)
     }
 
-    /** Lights the pads of the tracks that sound, as [glows] has them. */
-    fun refresh(glows: Map<String, Glow>) {
+    /**
+     * Lights the pads of the tracks that sound, as [glows] has them, and moves their meters on to
+     * [levels] at [now], in nanoseconds. [gain] tells the gain of a track, and [settable] whether the
+     * script has a place for another.
+     */
+    fun refresh(glows: Map<String, Glow>, levels: MixLevels, now: Long, gain: (String) -> Double, settable: (String) -> Boolean) {
         val lanes = source ?: return
+        var channel = 0
         pads.forEachIndexed { lane, pad ->
-            if (lane >= lanes.lanes()) return
+            if (lane >= lanes.lanes()) return@forEachIndexed
             val muted = lanes.muted(lane)
             pad.node.pseudoClassStateChanged(HIT, !muted && glows[pad.name] == Glow.HIT)
             pad.node.pseudoClassStateChanged(MUTED, muted)
             pad.mute.isSelected = muted
+            // a track may be several of the engine's, whose loudest is taken as near enough their sum
+            val channels = lanes.laneChannels(lane)
+            val loudest = (channel until channel + channels).maxOfOrNull(levels::track) ?: 0f
+            channel += channels
+            val level = gain(pad.name)
+            pad.fader.show(level, muted, settable(pad.name))
+            pad.fader.refresh(loudest.toDouble())
+            val told = LevelScale.decibels(level)
+            // a narrow pad has no room for the number, and tells it here
+            val hint = "Gain of ${pad.name}: $told dB. " + if (settable(pad.name)) "Drag to change it in the script, with Shift slowly"
+                else "It is worked out in the script, so it is changed there"
+            if (pad.hint.text != hint) {
+                pad.gain.text = told
+                pad.hint.text = hint
+                pad.fader.accessibleText = "Gain of ${pad.name}, $told dB"
+            }
+        }
+        masterLevel.refresh(levels.master().toDouble())
+        if (levels.master() >= peak || now > peakUntil) {
+            peak = levels.master().toDouble()
+            peakUntil = now + HOLD_NANOS
+            masterPeak.text = LevelScale.decibels(peak)
+            master.pseudoClassStateChanged(OVER, peak > 1)
         }
     }
 
+    /** The track whose fader was moved since the last call, with the gain it is to have; or null. */
+    fun take(): Pair<String, String>? = turned.also { turned = null }
+
     private fun build(names: List<String>) {
-        // more tracks than fit side by side go in two rows of lower pads
-        val rows = if (names.size > ONE_ROW) 2 else 1
-        val columns = (names.size + rows - 1) / rows
+        // more tracks than fit side by side go in two rows; the master comes last
+        val cells = names.size + 1
+        val rows = if (cells > ONE_ROW) 2 else 1
+        val columns = (cells + rows - 1) / rows
         pads = names.mapIndexed(::pad)
         grid.children.clear()
         grid.columnConstraints.setAll(List(columns) { ColumnConstraints().apply { percentWidth = 100.0 / columns } })
         grid.rowConstraints.setAll(List(rows) { RowConstraints().apply { percentHeight = 100.0 / rows } })
         pads.forEachIndexed { i, pad -> grid.add(pad.node, i % columns, i / columns) }
+        grid.add(master, columns - 1, rows - 1)
     }
 
     private fun pad(lane: Int, name: String): Pad {
@@ -79,20 +140,37 @@ class TrackPads(private val pick: (String) -> Unit) {
             maxHeight = Double.MAX_VALUE
             setOnAction { source?.setMuted(lane, isSelected) }
         }
+        val gain = Label().apply { styleClass += "track-pad-gain" }
+        val fader = PadFader({ turned = name to it }, { onRelease(name) })
+        val hint = Tooltip()
+        Tooltip.install(fader, hint)
         HBox.setHgrow(face, Priority.ALWAYS)
-        val node = HBox(face, mute).apply {
-            styleClass += "track-pad"
-            alignment = Pos.CENTER_LEFT
-            minWidth = 0.0
-        }
-        return Pad(name, node, mute)
+        val top = HBox(face, gain, mute).apply { alignment = Pos.CENTER_LEFT }
+        val node = framed(VBox(top, fader).apply { styleClass += "track-pad" }, gain)
+        return Pad(name, node, mute, gain, fader, hint)
     }
+
+    // a pad with [told] in its corner for as long as there is room for it by the name
+    private fun framed(pad: VBox, told: Label) = pad.apply {
+        alignment = Pos.CENTER
+        minWidth = 0.0
+        minHeight = USE_PREF
+        maxHeight = Double.MAX_VALUE
+        told.minWidth = USE_PREF
+        told.managedProperty().bind(told.visibleProperty())
+        told.visibleProperty().bind(widthProperty().greaterThan(ROOM_FOR_GAIN))
+    }
+
+    private fun spring() = Region().also { HBox.setHgrow(it, Priority.ALWAYS) }
 
     private companion object {
         const val GAP = 8.0
         const val ONE_ROW = 5
+        const val ROOM_FOR_GAIN = 124.0
+        const val HOLD_NANOS = 2_000_000_000L
         const val USE_PREF = Region.USE_PREF_SIZE
         val HIT: PseudoClass = PseudoClass.getPseudoClass("hit")
+        val OVER: PseudoClass = PseudoClass.getPseudoClass("over")
         val MUTED: PseudoClass = PseudoClass.getPseudoClass("muted")
     }
 }

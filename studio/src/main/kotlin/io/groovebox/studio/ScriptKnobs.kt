@@ -53,6 +53,46 @@ object ScriptKnobs {
      * twice only the first has one, as it is the first that the engine plays.
      */
     fun of(text: String, spans: List<Span>, section: TrackSection): List<ScriptKnob> {
+        val found = all(text, spans, section)
+        val shown = found.sortedBy { it.range.rank }.take(MOST).toSet()
+        return found.filter { it in shown }
+    }
+
+    /** The number of the track's gain, for the fader on its pad; null if it has none, or one worked out. */
+    fun gain(text: String, spans: List<Span>, section: TrackSection): ScriptKnob? =
+        all(text, spans, section).firstOrNull { it.knob == Knob.Gain }
+
+    /**
+     * Where a track with no gain of its own can be given one, and what to write there for it to be
+     * as loud as it is: on a line of its own at the top of the block, or in a block of one line after
+     * its brace. Null when the track has a gain already, or no block.
+     */
+    fun roomForGain(text: String, spans: List<Span>, section: TrackSection): Pair<Int, String>? {
+        val code = TrackSections.code(text, spans)
+        if (GAIN_SET.findAll(code.subSequence(0, section.end), section.start).any { open(code, it.range.first, section) == null }) return null
+        val brace = brace(code, section) ?: return null
+        val end = text.indexOf('\n', brace)
+        if (end < 0 || end >= section.end || code.substring(brace + 1, end).isNotBlank()) return brace + 1 to " gain = 1.0;"
+        fun indent(line: String) = line.takeWhile { it == ' ' || it == '\t' }
+        val next = text.substring(end + 1, section.end).lineSequence().firstOrNull { it.isNotBlank() && it.trim() != "}" }
+        val own = indent(text.substring(text.lastIndexOf('\n', section.start) + 1))
+        return end to "\n" + (next?.let(::indent) ?: "$own    ") + "gain = 1.0"
+    }
+
+    // the brace that opens the track's block, after the parentheses of its call
+    private fun brace(code: CharSequence, section: TrackSection): Int? {
+        var depth = 0
+        for (i in section.start until section.end) {
+            when (code[i]) {
+                '(' -> depth++
+                ')' -> depth--
+                '{' -> if (depth == 0) return i
+            }
+        }
+        return null
+    }
+
+    private fun all(text: String, spans: List<Span>, section: TrackSection): List<ScriptKnob> {
         val code = TrackSections.code(text, spans)
         val found = LinkedHashMap<Knob, ScriptKnob>()
         for (span in spans) {
@@ -64,8 +104,7 @@ object ScriptKnobs {
             val value = number(text.substring(start, span.end)) ?: continue
             found.putIfAbsent(knob, ScriptKnob(section.name, knob, range, start, span.end, value))
         }
-        val shown = found.values.sortedBy { it.range.rank }.take(MOST).toSet()
-        return found.values.filter { it in shown }
+        return found.values.toList()
     }
 
     /** The number [written] in the script, whole if it has no dot, as Kotlin reads it. */
@@ -125,12 +164,13 @@ object ScriptKnobs {
 
     private const val LONGEST_NAME = 60
     private val PAIR = Regex(""""(\w+)"\s+to\s+$""")
+    private val GAIN_SET = Regex("""\bgain\s*=(?!=)""")
     private val GIVEN = Regex("""\b(\w+)\s*=\s*$""")
     private val CALL = Regex("""(\w+)\s*$""")
     private val FIRST = Regex("""^\s*"(\w+)"""")
 
     // how far each turns is as on the box, whose knobs these are too
-    private val GAIN = KnobRange("gain", 0.0, 1.0, 2, 5)
+    private val GAIN = KnobRange("gain", 0.0, LevelScale.MOST, 2, 5)
     private val RESONANCE = KnobRange("resonance", 0.0, 0.95, 2, 2)
     private val CUTOFF = KnobRange("cutoff", 40.0, 18_000.0, 0, 1, exponential = true)
     private val ENVELOPE = KnobRange("envAmount", -4_000.0, 8_000.0, 0, 3)

@@ -54,6 +54,43 @@ class ScriptKnobsTest {
     }
 
     @Test
+    fun theGainIsFoundThoughSixOtherKnobsComeBeforeIt() {
+        val text = "track(\"a\") {\n gain = 0.5\n + x.params(\"cutoff\" to 200, \"resonance\" to 0.2, \"envAmount\" to 9, " +
+            "\"detune\" to 3)\n reverb(mix = 0.2)\n delay(mix = 0.2)\n lpf(cutoff = 300, res = 0.1)\n}"
+        val gain = TrackSections.of(text).firstNotNullOf { ScriptKnobs.gain(text, KotlinHighlighter.spans(text), it) }
+        assertEquals("0.5", text.substring(gain.start, gain.end))
+    }
+
+    @Test
+    fun aTrackWithNoGainHasRoomForOneAtTheTopOfItsBlock() {
+        assertEquals("track(\"a\") {\n    gain = 1.0\n    + x\n}", givenGain("track(\"a\") {\n    + x\n}"))
+        assertEquals("track(\"a\", muted = true) { // pads\n  gain = 1.0\n  + x\n}",
+            givenGain("track(\"a\", muted = true) { // pads\n  + x\n}"))
+        assertEquals("track(\"a\") { gain = 1.0; + x }", givenGain("track(\"a\") { + x }"))
+        assertEquals("  track(\"a\") {\n      gain = 1.0\n  }", givenGain("  track(\"a\") {\n  }"))
+        // the gain of a pattern is not the track's, nor is one commented out
+        assertEquals("track(\"a\") { gain = 1.0; + x.level(gain = 0.5) }", givenGain("track(\"a\") { + x.level(gain = 0.5) }"))
+        assertEquals("track(\"a\") {\n gain = 1.0\n // gain = 0.5\n}", givenGain("track(\"a\") {\n // gain = 0.5\n}"))
+    }
+
+    @Test
+    fun aGainThatIsWorkedOutIsLeftAlone() {
+        assertEquals(null, givenGain("track(\"a\") {\n gain = loud * 0.5\n + x\n}"))
+        assertEquals(null, givenGain("track(\"a\") { gain = loud }"))
+        assertEquals(null, givenGain("track(\"a\", muted = true)"), "and there is no block to write it in")
+    }
+
+    // the script once the gain is written where there is room for it, and it is a number to turn then
+    private fun givenGain(text: String): String? {
+        val section = TrackSections.of(text).single()
+        val (at, line) = ScriptKnobs.roomForGain(text, KotlinHighlighter.spans(text), section) ?: return null
+        val given = text.substring(0, at) + line + text.substring(at)
+        val gain = ScriptKnobs.gain(given, KotlinHighlighter.spans(given), TrackSections.of(given).single())
+        assertEquals(1.0, gain?.value, given)
+        return given
+    }
+
+    @Test
     fun aKnobTurnsFromEndToEndAndWritesAsManyPlacesAsItReads() {
         val cutoff = knobs("track(\"a\") { + x.params(\"cutoff\" to 200) }").single().range
         assertEquals(0.0, cutoff.position(40.0))
@@ -62,7 +99,8 @@ class ScriptKnobsTest {
         assertEquals("18000", cutoff.written(2.0))
 
         val gain = knobs("track(\"a\") { gain = 1 }").single().range
-        assertEquals("0.50", gain.written(0.5))
+        assertEquals("1.99", gain.written(1.0), "as far as the fader on the pad goes")
+        assertEquals(0.5, gain.position(0.995), 1e-9)
         val envelope = knobs("track(\"a\") { + x.params(\"envAmount\" to 0) }").single().range
         assertEquals("0", envelope.written(1.0 / 3 - 1e-9), "and nothing is not minus nothing")
         val wave = knobs("track(\"a\") { + x.params(\"wave\" to 1) }").single().range

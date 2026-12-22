@@ -98,6 +98,12 @@
     -fx-font-weight: bold;
 }
 
+.clock .tempo {
+    -fx-text-fill: -look-screen-text;
+    -fx-font-size: 15px;
+    -fx-font-weight: bold;
+}
+
 /* a pad is amber, brighter while its track is hit; a muted one is an empty pad */
 .track-pad {
     -fx-background-color: -look-pad-hit;
@@ -105,6 +111,7 @@
     -fx-border-color: transparent;
     -fx-border-radius: 12;
     -fx-border-width: 2;
+    -fx-padding: 1 2 3 2;
 }
 
 .track-pad:hit {
@@ -122,6 +129,40 @@
     -fx-background-radius: 9;
     -fx-text-fill: -look-pad-text;
     -fx-cursor: hand;
+}
+
+/* the level of the master, on a screen among the pads */
+.track-master {
+    -fx-background-color: -look-screen;
+    -fx-background-radius: 12;
+    -fx-padding: 3 4 5 4;
+}
+
+.track-master .label {
+    -fx-text-fill: -look-screen-text;
+}
+
+.track-pad-gain {
+    -fx-text-fill: -look-pad-text;
+    -fx-font-family: "Consolas", monospace;
+    -fx-font-size: 12px;
+}
+
+.track-pad:muted .track-pad-gain {
+    -fx-text-fill: #6f6a5f;
+}
+
+.track-master .track-pad-gain {
+    -fx-padding: 0 8 0 0;
+}
+
+/* more than the limiter lets through as it is */
+.track-master:over .track-pad-gain {
+    -fx-text-fill: -look-pad-strong;
+}
+
+.track-pad-fader {
+    -fx-cursor: h-resize;
 }
 
 .track-pad-name {
@@ -191,39 +232,6 @@
     -fx-border-color: -look-pad-strong;
     -fx-border-width: 2;
     -fx-border-radius: 12;
-}
-
-/* the mixer, on the same screen as the score */
-.mixer, .mixer > .viewport, .mixer-rows {
-    -fx-background-color: -look-screen;
-}
-
-.mixer {
-    -fx-padding: 0;
-    -fx-background-insets: 0;
-}
-
-.mixer-rows {
-    -fx-padding: 12 16 12 16;
-    -fx-vgap: 14;
-}
-
-.mixer .label {
-    -fx-text-fill: #d8e6df;
-}
-
-.mixer .mixer-title {
-    -fx-text-fill: #86a094;
-    -fx-font-size: 12px;
-}
-
-.mixer .mixer-name {
-    -fx-font-weight: bold;
-}
-
-.mixer .mixer-value {
-    -fx-text-fill: -look-screen-text;
-    -fx-font-family: "Consolas", monospace;
 }
 
 /* the code, on a screen of its own */

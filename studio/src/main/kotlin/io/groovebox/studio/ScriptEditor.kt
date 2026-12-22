@@ -66,6 +66,10 @@ class ScriptEditor {
     private val lineNumbers = LineNumberFactory.get(area)
 
     private var sections: List<TrackSection> = emptyList()
+    private var gains: Map<String, ScriptKnob> = emptyMap()
+    private var roomForGain: Map<String, Pair<Int, String>> = emptyMap()
+    // a number written by a hand on a fader does not unfold the code it is in
+    private var writing = false
     private var bands: Map<String, TrackBand> = emptyMap()
     private val foldedTracks = mutableSetOf<String>()
     // what the gutter was made of, to make it again only when that changes
@@ -98,6 +102,7 @@ class ScriptEditor {
                 if (end <= span.start) span.copy(start = span.start + by, end = span.end + by) else span.takeIf { change.position >= it.end }
             }
             restyle()
+            if (writing) return@subscribe
             // code that is changed is shown, as when an undo reaches into a track folded since
             val line = area.offsetToPosition(change.position, TwoDimensional.Bias.Forward).major
             sections.filter { it.name in foldedTracks && line in it.first..it.last }.forEach { fold(it.name, false) }
@@ -175,13 +180,29 @@ class ScriptEditor {
     fun foldAll(away: Boolean) = sections.forEach { fold(it.name, away) }
 
     /** Writes [number] where the script has the number of [knob], and leaves the caret where it was. */
-    fun write(knob: ScriptKnob, number: String) {
-        val longer = number.length - (knob.end - knob.start)
-        fun moved(at: Int) = if (at >= knob.end) at + longer else minOf(at, knob.start + number.length)
+    fun write(knob: ScriptKnob, number: String) = replace(knob.start, knob.end, number)
+
+    /** Whether the script has a number for the gain of [track], or room for one. */
+    fun hasGain(track: String): Boolean = track in gains || track in roomForGain
+
+    /** The number of the gain of [track] in the script; if there is none but [add], 1 is written for it. */
+    fun gain(track: String, add: Boolean = false): ScriptKnob? {
+        if (add && track !in gains) roomForGain[track]?.let { (at, line) -> replace(at, at, line) }
+        return gains[track]
+    }
+
+    private fun replace(start: Int, end: Int, with: String) {
+        val longer = with.length - (end - start)
+        fun moved(at: Int) = if (at >= end) at + longer else minOf(at, start + with.length)
         val anchor = moved(area.anchor)
         val caret = moved(area.caretPosition)
-        area.replaceText(knob.start, knob.end, number)
-        area.selectRange(anchor, caret)
+        writing = true
+        try {
+            area.replaceText(start, end, with)
+            area.selectRange(anchor, caret)
+        } finally {
+            writing = false
+        }
     }
 
     /** Follows the text from as it stands now, so a place in it can be found after it is edited. */
@@ -189,14 +210,15 @@ class ScriptEditor {
 
     /**
      * Lights up the places in [next], as [trail] says they are now, until the next call. It is
-     * called on every frame, and only the words that changed are styled again.
+     * called on every frame, and only the words that changed are styled again. The gain of [fader],
+     * the track whose fader is in hand, is lit as the number of a knob is.
      */
-    fun glow(next: Map<Place, Glow>, trail: TextTrail?) {
+    fun glow(next: Map<Place, Glow>, trail: TextTrail?, fader: String? = null) {
         val sounding = if (trail == null) emptyList() else next.entries.sortedBy { it.value }.mapNotNull { (place, glow) ->
             trail.now(place)?.let { Span(it.start, it.end, glow.style) }
         }
         // and the number of the knob in hand
-        val lit = sounding + listOfNotNull(knobs.pointedAt?.let { Span(it.start, it.end, TURNED) })
+        val lit = sounding + listOfNotNull((knobs.pointedAt ?: gains[fader])?.let { Span(it.start, it.end, TURNED) })
         if (lit == glows) return
         val changed = (lit - glows.toSet()) + (glows - lit.toSet())
         glows = lit
@@ -225,6 +247,9 @@ class ScriptEditor {
             start = end + 1
         }
         sections = TrackSections.of(text, spans)
+        gains = sections.mapNotNull { ScriptKnobs.gain(text, spans, it) }.associateBy { it.track }
+        roomForGain = sections.filter { it.name !in gains }
+            .mapNotNull { section -> ScriptKnobs.roomForGain(text, spans, section)?.let { section.name to it } }.toMap()
         arrange()
     }
 
