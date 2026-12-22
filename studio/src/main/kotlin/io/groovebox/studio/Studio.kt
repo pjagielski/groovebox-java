@@ -17,7 +17,6 @@ import io.groovebox.live.host.ScriptHost
 import io.groovebox.ui.EngineView
 import io.groovebox.ui.Look
 import io.groovebox.ui.MasterFilter
-import io.groovebox.ui.ScopeView
 import javafx.animation.AnimationTimer
 import javafx.application.Application
 import javafx.application.Platform
@@ -58,7 +57,7 @@ import java.util.prefs.Preferences
  * The live-coding studio, laid out as the box is: the script on its screen, and at the bottom Play,
  * the clock and a pad for each track, with its level and its fader on it. The script is a score, with
  * the notes of each track over its code and knobs beside it; under it, one at a time and when asked
- * for, are the box's master scope and its engine page.
+ * for, are the box's master scope, with the spectrum of each track behind it, and its engine page.
  * Ctrl+Enter evaluates the script and the engine plays the jam it makes from the next loop;
  * Ctrl+Shift+Enter plays it at once.
  *
@@ -81,7 +80,7 @@ class Studio : Application() {
 
     private val editor = ScriptEditor()
     private val score = Score(editor)
-    private val scope = ScopeView(VIEW_WIDTH, VIEW_HEIGHT)
+    private lateinit var scope: ScopePage
     private lateinit var engineView: EngineView
     private val pads = TrackPads(editor::reveal)
     private val play = Button()
@@ -134,6 +133,7 @@ class Studio : Application() {
             host = KotlinScriptHost()
         }
         engineView = EngineView(VIEW_WIDTH, VIEW_HEIGHT, engine.engineSource, NoMasterFilter, {}, { turnTo(Page.SCOPE) })
+        scope = ScopePage(VIEW_WIDTH, VIEW_HEIGHT, engine.engineSource)
         root = BorderPane(screens(), header(), null, VBox(transportBar(), statusLine()), null)
         root.styleClass += "studio"
         root.style = palette()
@@ -188,9 +188,8 @@ class Studio : Application() {
             prefHeight = 160.0
         }
         VBox.setVgrow(code, Priority.ALWAYS)
-        val scopePage = ScaledPage(scope.node(), VIEW_WIDTH, VIEW_HEIGHT) { if (scope.width != it) scope.width = it }
         pageNodes = mapOf(
-            Page.SCOPE to scopePage,
+            Page.SCOPE to scope.node,
             Page.ENGINE to ScaledPage(engineView.node(), VIEW_WIDTH, VIEW_HEIGHT),
         )
         turnTo(Page.SCORE)
@@ -467,7 +466,7 @@ class Studio : Application() {
             val readings = live?.diagnostics()
             when (page) {
                 Page.SCORE -> {}
-                Page.SCOPE -> scope.refresh(beat)
+                Page.SCOPE -> scope.refresh(now, beat)
                 Page.ENGINE -> engineView.refresh(now, beat, readings)
             }
             score.refresh(beat, engine.engineSource, editor.colours)
@@ -587,7 +586,7 @@ class Studio : Application() {
     /** The pages under the code, by the name on the chip, and what the chip [tells] of them. */
     private enum class Page(val title: String, val tells: String) {
         SCORE("Score", "The script alone, with the notes of each track over its code"),
-        SCOPE("Scope", "The master as an oscilloscope"),
+        SCOPE("Scope", "The master as waves, or each track by pitch"),
         ENGINE("Engine", "The signal from the tracks to the sound card"),
     }
 

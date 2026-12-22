@@ -27,6 +27,16 @@ final class LevelMeters {
             }
         }
     }
+    /** The tracks from {@code first} to {@code end} summed to mono into {@code ring}, from {@code at} and round. */
+    void mono(int first, int end, float[] ring, int at) {
+        for (int frame = 0; frame < frames; frame++) {
+            float sum = 0;
+            for (int track = first; track < Math.min(end, tracks.length); track++) {
+                sum += tracks[track][frame * 2] + tracks[track][frame * 2 + 1];
+            }
+            ring[(at + frame) % ring.length] = sum * .5f;
+        }
+    }
     MixLevels finish(float[] output) {
         float[] peaks = new float[tracks.length];
         for (int i = 0; i < peaks.length; i++) peaks[i] = peak(tracks[i]);

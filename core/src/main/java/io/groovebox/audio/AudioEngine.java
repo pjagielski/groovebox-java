@@ -352,14 +352,17 @@ public final class AudioEngine {
      */
     private static void renderVoices(VoiceSlot[] voices, float[] mix, TrackGains gains,
                                      long blockStart, long fromFrame, long toFrame) {
-        renderVoices(voices, mix, gains, blockStart, fromFrame, toFrame, null);
+        renderVoices(voices, mix, gains, blockStart, fromFrame, toFrame, null, null);
     }
 
     private static void renderVoices(VoiceSlot[] voices, float[] mix, TrackGains gains,
-                                     long blockStart, long fromFrame, long toFrame, LevelMeters meters) {
+                                     long blockStart, long fromFrame, long toFrame, LevelMeters meters,
+                                     LevelMeters heard) {
         for (VoiceSlot voice : voices) {
             if (voice.active) {
                 voice.meter = meters;
+                // one with a channel is heard as it leaves the channel
+                voice.heard = voice.out == null ? heard : null;
                 voice.render(voice.out != null ? voice.out : mix, gains, blockStart, fromFrame, toFrame);
             }
         }
@@ -514,6 +517,8 @@ public final class AudioEngine {
         // how many blocks in a row it has put out nothing: a bus the jam has let go of goes once
         // its tail has died away
         int quietBlocks;
+        // the track that played into it last, whose sound it is
+        int track = -1;
 
         SynthBus(EffectSource source) {
             this.effects = source.effects(sampleRate);
@@ -691,10 +696,15 @@ public final class AudioEngine {
         // each track's gain, read from the jam every block and applied to its voices as they play
         private final TrackGains gains = new TrackGains(blockSize);
         private final LevelMeters meters = new LevelMeters(blockSize);
+        // the tracks after their effects, summed only while a scope is there to show them
+        private final LevelMeters heard = new LevelMeters(blockSize);
+        private volatile TrackScope trackScope;
         private volatile MixLevels levels = MixLevels.SILENT;
         private float lastMaster = -1;
 
         MixLevels levels() { return levels; }
+
+        void captureTracks(TrackScope next) { trackScope = next; }
 
         void publishBlock(EngineMonitor monitor, byte[] pcm, Limiter limiter) {
             int active = 0;
@@ -862,6 +872,9 @@ public final class AudioEngine {
         void renderNext(float[] mix) {
             Jam current = jams.get();
             meters.begin(current.song().tracks().size());
+            TrackScope showing = trackScope;
+            LevelMeters heard = showing == null ? null : this.heard;
+            if (heard != null) heard.begin(current.song().tracks().size());
             Arrays.fill(mix, 0.0f);
             for (SynthBus bus : buses.values()) {
                 Arrays.fill(bus.frames, 0.0f);
@@ -930,12 +943,12 @@ public final class AudioEngine {
             LiveHit hit;
             while ((hit = pollNext(blockEnd)) != null) {
                 long frame = Math.max(segmentStart, tempo.frameAt(hit.beat()));
-                renderVoices(voices, mix, gains, position, segmentStart, frame, meters);
+                renderVoices(voices, mix, gains, position, segmentStart, frame, meters, heard);
                 segmentStart = frame;
                 play(hit, frame);
             }
-            renderVoices(voices, mix, gains, position, segmentStart, blockEnd, meters);
-            mixInBuses(mix);
+            renderVoices(voices, mix, gains, position, segmentStart, blockEnd, meters, heard);
+            mixInBuses(mix, heard);
             mixStutter.process(mix, position, tempo);
             scatter.process(mix, position, tempo);
             performance.process(mix, blockSize, tempo.bpm());
@@ -947,6 +960,7 @@ public final class AudioEngine {
             }
             lastMaster = target;
             levels = meters.finish(mix);
+            if (showing != null) showing.accept(heard, mix);
             position = blockEnd;
         }
 
@@ -1020,6 +1034,7 @@ public final class AudioEngine {
                 if (hit.channel() != null) {
                     SynthBus bus = busFor(hit.channel());
                     slot.out = bus.frames;
+                    bus.track = hit.track();
                     strike(bus, frame);
                 }
                 return;
@@ -1033,12 +1048,14 @@ public final class AudioEngine {
                         hit.gain());
                 SynthBus bus = busFor(hit.synth());
                 slot.out = bus.frames;
+                bus.track = hit.track();
                 strike(bus, frame);
             } else {
                 slot.trigger(hit.sample(), frame, hit.gain());
                 if (hit.channel() != null) {
                     SynthBus bus = busFor(hit.channel());
                     slot.out = bus.frames;
+                    bus.track = hit.track();
                     strike(bus, frame);
                 }
             }
@@ -1168,7 +1185,7 @@ public final class AudioEngine {
          * under the kick. They run on every block, silence included, or a delay's repeats and a
          * reverb's tail would stop with the last note.
          */
-        private void mixInBuses(float[] mix) {
+        private void mixInBuses(float[] mix, LevelMeters heard) {
             // a second of silence, time enough for a tail to be over
             int longQuiet = Math.max(1, sampleRate / blockSize);
             var each = buses.entrySet().iterator();
@@ -1196,6 +1213,7 @@ public final class AudioEngine {
                     }
                     mix[frame * CHANNELS] += left;
                     mix[frame * CHANNELS + 1] += right;
+                    if (heard != null) heard.add(bus.track, frame, left, right);
                     loudest = Math.max(loudest, Math.max(Math.abs(left), Math.abs(right)));
                 }
                 bus.quietBlocks = loudest < 1e-5f ? bus.quietBlocks + 1 : 0;
@@ -1851,6 +1869,11 @@ public final class AudioEngine {
             monitor = next;
         }
 
+        /** Sends what each track sounds like to a scope while it is visible. Pass null to detach it. */
+        public void captureTracks(TrackScope next) {
+            renderer.captureTracks(next);
+        }
+
         /** Reads the output line on demand. Render time is NaN until the first block is ready. */
         public AudioDiagnostics diagnostics() {
             int bufferBytes = line.getBufferSize();
@@ -2031,6 +2054,8 @@ public final class AudioEngine {
     /** One sounding note: either a rendered {@link Sample} played back, or a live {@link VoiceSource}. */
     private static final class VoiceSlot {
         private LevelMeters meter;
+        // where it is told again if it goes straight to the mix
+        private LevelMeters heard;
         private Sample sample;
         private VoiceSource source;
         private long startFrame;
@@ -2090,6 +2115,7 @@ public final class AudioEngine {
                 mix[outputFrame * CHANNELS] += value;
                 mix[outputFrame * CHANNELS + 1] += value;
                 if (meter != null) meter.add(track, outputFrame, value, value);
+                if (heard != null) heard.add(track, outputFrame, value, value);
             }
             if (sampleFrame >= sample.frameCount()) {
                 active = false;
@@ -2110,6 +2136,7 @@ public final class AudioEngine {
                 mix[outputFrame * CHANNELS] += stereo[0] * level;
                 mix[outputFrame * CHANNELS + 1] += stereo[1] * level;
                 if (meter != null) meter.add(track, outputFrame, stereo[0] * level, stereo[1] * level);
+                if (heard != null) heard.add(track, outputFrame, stereo[0] * level, stereo[1] * level);
             }
         }
 

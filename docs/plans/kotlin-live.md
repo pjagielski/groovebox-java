@@ -325,6 +325,12 @@ Done in phase 2 so far (the studio plays scripts):
   before the effects, and need no tap, so they move whatever page is open. The handle turns
   `gain = …` in the script as a knob beside the code does; a track with none is given a line for
   it when its handle is first moved, and a gain that is worked out has a mark and no handle.
+- Scope shows the sound in one of two ways (`ScopePage`): Waves, the box's oscilloscope of the
+  master, or Spectrum (`SpectrumView`), the tracks over one another by pitch with the mix as a line
+  over them, to see where two of them meet. The tracks come through `TrackScope` as they are
+  heard, after their gain and effects and before the limiter, and only while they are shown.
+  `Spectrum` measures them on the window's thread: a sixth of an octave to each side of a pitch,
+  over the last 186 ms.
 - The script is a score (`Score`): a ruler of the loop's bars and chords, and over the code of
   each `track("name")` a band with the notes of its whole loop, the playhead and what sounds. An
   arrow folds the code away under the band, and View folds or unfolds all; an error or an edit in
