@@ -7,14 +7,25 @@ import io.groovebox.model.DrumTrack;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
+import javax.sound.sampled.AudioFormat;
 import javax.sound.sampled.AudioSystem;
+import javax.sound.sampled.LineUnavailableException;
 import java.nio.file.Path;
 import java.util.List;
 import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 
 class AudioEngineTest {
+
+    @Test
+    void aMachineWithNothingToPlayOnHasAnUnavailableLine() {
+        // no device has 77 channels, so this asks for a line the way a machine with no output does
+        AudioFormat format = new AudioFormat(44_100, 16, 77, true, false);
+
+        assertThrows(LineUnavailableException.class, () -> AudioEngine.outputLine(format));
+    }
 
     @Test
     void rendersHitAtItsExactAbsoluteFrame() {

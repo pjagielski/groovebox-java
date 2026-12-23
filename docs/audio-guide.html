@@ -45,8 +45,10 @@
     .stage { overflow: hidden; }
     .hud > span:first-child { white-space: nowrap; }
     @media (max-width: 30rem) { .dots button { width: 1.05rem; } .present-btn { display: none; } }
-    .present-btn { pointer-events: auto; font: inherit; color: var(--ink); background: none; border: 1px solid var(--line); border-radius: 2rem; padding: .35rem .7rem; cursor: pointer; white-space: nowrap; }
-    .present-btn:hover, .present-btn:focus-visible { border-color: var(--signal); outline: none; }
+    .hud-btns { display: flex; gap: .4rem; }
+    .hud-btn { pointer-events: auto; font: inherit; color: var(--ink); background: none; border: 1px solid var(--line); border-radius: 2rem; padding: .35rem .7rem; cursor: pointer; white-space: nowrap; }
+    .hud-btn:hover, .hud-btn:focus-visible { border-color: var(--signal); outline: none; }
+    #sound[aria-pressed="true"] { color: var(--signal); border-color: var(--signal); }
 
     /* Presenter mode: the stage takes the screen and each step shrinks to one caption. */
     .caption { padding: 1.1rem clamp(1.2rem, 4vw, 4rem) 3.4rem; border-top: 1px solid var(--line); }
@@ -97,7 +99,7 @@
   <p class="eyebrow">Groovebox Java · audio engineering for Java developers</p>
   <h1>A Java groovebox,<br>zoomed in <em>7,000×</em></h1>
   <p class="lede">Put two notes a quarter of a second apart and you expect to hear them a quarter of a second apart. Press a pad and you expect to hear it right away. Those are two different timing problems, and one timeline is enough to see both.</p>
-  <p>We start with one bar of a pattern, two seconds long, and follow a single note down to the four bytes that describe one instant of it. Then we zoom back out to your speaker, press a pad, and let the whole pattern run. Scroll, or step with the arrow keys.</p>
+  <p>We start with one bar of a pattern, two seconds long, and follow a single note down to the four bytes that describe one instant of it. Then we zoom back out to your speaker, press a pad, and let the whole pattern run. Scroll, or step with the arrow keys. Turn on Sound to hear each note when the play head reaches it.</p>
 </header>
 
 <div class="scrolly">
@@ -106,7 +108,10 @@
     <div class="caption" id="caption" hidden aria-live="polite"><span class="n"></span><h2></h2><p></p></div>
     <div class="hud">
       <span>window <b id="hud-window">2.14 s</b><span class="keys"> · ← → to step</span></span>
-      <button type="button" class="present-btn" id="present" aria-pressed="false">Present<span class="keys"> · P</span></button>
+      <span class="hud-btns">
+        <button type="button" class="hud-btn" id="sound" aria-pressed="false">Sound<span class="keys"> · S</span></button>
+        <button type="button" class="hud-btn present-btn" id="present" aria-pressed="false">Present<span class="keys"> · P</span></button>
+      </span>
       <span class="dots" id="dots"></span>
     </div>
   </div>
@@ -263,7 +268,7 @@ for (Audition asked = auditions.poll();
     <li class="beat" data-say="The device drains a block, the renderer makes the next one. That loop is the whole engine.">
       <span class="n">10 · THE WHOLE PATTERN</span>
       <h2>Now let it run</h2>
-      <p>So far the tape stood still for one note and one pad hit. Here the pattern loops, about seventeen times slower than real time. The play head stays put and the audio flows past it.</p>
+      <p>So far the tape stood still for one note and one pad hit. Here the pattern loops, about seventeen times slower than real time. The play head stays put and the audio flows past it. With Sound on, each kick and each C4 plays as it reaches the play head: the rhythm is slowed down, the sounds are not.</p>
       <p>Watch the write head. Each time the device has played a block, <code>write()</code> returns and the renderer makes exactly one more. A kick or a synth note shows up only when the block that holds its frame is rendered. It is already at the right frame, and it reaches the play head one queue later.</p>
       <p>No timer starts any of these sounds. The queue draining is the clock, and this loop is all the engine does for as long as you play.</p>
     </li>
@@ -315,13 +320,21 @@ for (Audition asked = auditions.poll();
   let scene = 0, present = false;
   const cur = {c: 44100, lw: Math.log(94200)};
 
+  // One of each sound, t frames after it starts. The canvas draws these curves, and the
+  // Sound button fills its buffers from the same functions, so what you hear is what is drawn.
+  const tone = (t, decay, ch = 0) => {
+    const ph = 2 * Math.PI * 261.63 * t / SR;
+    return Math.min(1, t / 8) * Math.exp(-t / decay) * (0.62 * Math.sin(ph + (ch ? 0.45 : 0)) + 0.26 * Math.sin(2 * ph));
+  };
+  const kick = t => Math.min(1, t / 6) * Math.exp(-t / 1600) * Math.sin(2 * Math.PI * 58 * t / SR + 7 * (1 - Math.exp(-t / 260)));
+  const padHit = t => .9 * Math.exp(-t / 700) * Math.sin(2 * Math.PI * 190 * t / SR);
+  // In the pad scene a press is pinned to the frame that was playing when it happened, and its
+  // sound lands on the first frame of the next block.
+  const PRESS = 1720, HIT = 5632;
+
   function wave(f, ch) {
     let v = 0;
-    for (const s of starts) {
-      if (f < s) continue;
-      const t = f - s, env = Math.min(1, t / 8) * Math.exp(-t / 7000), ph = 2 * Math.PI * 261.63 * t / SR;
-      v += env * (0.62 * Math.sin(ph + (ch ? 0.45 : 0)) + 0.26 * Math.sin(2 * ph));
-    }
+    for (const s of starts) if (f >= s) v += tone(f - s, 7000, ch);
     return v * (ch ? 0.85 : 1);
   }
   // The looping pattern of the last scene: the synth notes again, and a kick on every beat.
@@ -329,16 +342,10 @@ for (Audition asked = auditions.poll();
   const flowHead = now => reduce ? 30000 : now / 1000 * FLOW_SPEED;
   function synthLoop(f) {
     let v = 0;
-    for (const step of SYNTH) {
-      const t = (((f - step * STEP) % BAR) + BAR) % BAR, ph = 2 * Math.PI * 261.63 * t / SR;
-      v += Math.min(1, t / 8) * Math.exp(-t / 5000) * (0.62 * Math.sin(ph) + 0.26 * Math.sin(2 * ph));
-    }
+    for (const step of SYNTH) v += tone((((f - step * STEP) % BAR) + BAR) % BAR, 5000);
     return v;
   }
-  function kickLoop(f) {
-    const t = ((f % (BAR / 4)) + BAR / 4) % (BAR / 4);
-    return Math.min(1, t / 6) * Math.exp(-t / 1600) * Math.sin(2 * Math.PI * 58 * t / SR + 7 * (1 - Math.exp(-t / 260)));
-  }
+  const kickLoop = f => kick(((f % (BAR / 4)) + BAR / 4) % (BAR / 4));
   const hex = v => {
     const n = Math.round(v * 32767) & 0xffff, h = x => x.toString(16).toUpperCase().padStart(2, '0');
     return h(n & 255) + ' ' + h(n >> 8);
@@ -401,6 +408,7 @@ for (Audition asked = auditions.poll();
     const t = reduce ? 4 : (now / 1000) % 11;
     const flowing = al.flow > .5;
     const P = flowing ? flowHead(now) : 1200 + Math.min(t, 9.6) * 520, WH = Math.ceil((P + 7 * BLOCK) / BLOCK) * BLOCK;
+    hear(P);
 
     if (al.blocks > .01 && BLOCK * ppf > 5) {
       for (let k = Math.floor(a / BLOCK); k * BLOCK < b; k++) {
@@ -554,10 +562,10 @@ for (Audition asked = auditions.poll();
     }
 
     if (al.pad > .01) {
-      // A press is pinned to the frame that was playing when it happened. Its sound can only go
-      // into the next block the renderer makes, which starts at the write head.
-      const PRESS = 1720, HIT = 5632, pressed = P >= PRESS, rendered = WH > HIT, heard = P >= HIT;
-      const hit = f => f < HIT ? 0 : .9 * Math.exp(-(f - HIT) / 700) * Math.sin(2 * Math.PI * 190 * (f - HIT) / SR);
+      // The press's sound can only go into the next block the renderer makes, which starts at
+      // the write head.
+      const pressed = P >= PRESS, rendered = WH > HIT, heard = P >= HIT;
+      const hit = f => f < HIT ? 0 : padHit(f - HIT);
       if (rendered) curve(0, C.signal, al.pad, mid, 2, WH, hit);
       if (pressed) {
         const xa = X(PRESS), xb = X(HIT), y = top + 42, gap = Math.round((HIT - PRESS) / 44.1);
@@ -587,6 +595,58 @@ for (Audition asked = auditions.poll();
     document.getElementById('hud-window').textContent =
       sec >= 1 ? sec.toFixed(2) + ' s' : sec >= .001 ? (sec * 1000).toFixed(sec < .01 ? 2 : 1) + ' ms' : Math.round(sec * 1e6) + ' µs';
   }
+
+  // Sound follows the play head: a note plays when the play head reaches its first frame. The
+  // tape runs far slower than real time, but each note keeps its real pitch and length.
+  // Browsers start audio only after a click, so the sound is off until the button is pressed.
+  let audio = null, sounds = null, listening = false, lastP = null, lastScene = -1;
+  function buffer(seconds, left, right = left) {
+    const b = audio.createBuffer(2, Math.round(seconds * SR), SR), l = b.getChannelData(0), r = b.getChannelData(1);
+    for (let t = 0; t < l.length; t++) { l[t] = left(t); r[t] = right(t); }
+    return b;
+  }
+  function play(name) {
+    const source = audio.createBufferSource();
+    source.buffer = sounds[name];
+    source.connect(sounds.out);
+    source.start();
+  }
+  function hear(P) {
+    const L = scenes[scene].L, prev = lastP, same = scene === lastScene;
+    lastP = P; lastScene = scene;
+    // A jump backwards is the loop starting over, and a long jump forwards is a tab that was
+    // hidden: neither passes any notes.
+    if (!listening || !same || prev === null || P <= prev || P - prev > SR) return;
+    const reached = f => prev < f && f <= P;
+    if (L.flow) {
+      for (let st = Math.floor(prev / STEP) + 1; st * STEP <= P; st++) {
+        if (SYNTH.includes(st % 16)) play('loopNote');
+        if (st % 4 === 0) play('kick');
+      }
+    } else if (L.pad) {
+      if (reached(HIT)) play('hit');
+    } else if (L.heads && L.wave && reached(NOTE)) play('note');
+  }
+  const soundButton = document.getElementById('sound');
+  function setSound(on) {
+    if (on && !audio) {
+      audio = new AudioContext();
+      const out = audio.createGain();
+      out.gain.value = .35;
+      out.connect(audio.destination);
+      sounds = {
+        out,
+        note: buffer(1, t => tone(t, 7000), t => .85 * tone(t, 7000, 1)),
+        loopNote: buffer(.8, t => tone(t, 5000)),
+        kick: buffer(.5, kick),
+        hit: buffer(.15, padHit)
+      };
+    }
+    if (audio) on ? audio.resume() : audio.suspend();
+    listening = on;
+    soundButton.setAttribute('aria-pressed', on);
+  }
+  soundButton.addEventListener('click', () => { setSound(!listening); soundButton.blur(); });
 
   const dots = document.getElementById('dots');
   const caption = document.getElementById('caption'), presentButton = document.getElementById('present');
@@ -651,6 +711,7 @@ for (Audition asked = auditions.poll();
     if (forward) { e.preventDefault(); go(!present && beforeStory() ? 0 : want + 1); }
     if (back) { e.preventDefault(); go(want - 1); }
     if (e.key === 'p' || e.key === 'P') setPresent(!present);
+    if (e.key === 's' || e.key === 'S') setSound(!listening);
     if (e.key === 'Escape' && present) setPresent(false);
   });
   presentButton.addEventListener('click', () => { setPresent(!present); presentButton.blur(); });
