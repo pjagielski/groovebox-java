@@ -114,6 +114,8 @@ class Studio : Application() {
     private val turnsSince = mutableListOf<KnobTurn>()
     private var released: ScriptKnob? = null
     private var settleAt = 0L
+    // where a hand has put the filter since the last frame
+    private var filterTurned: Double? = null
     // the jams the engine may be playing, each with where its script's words have gone since
     private var glowing: List<Pair<LiveJam, TextTrail>> = emptyList()
 
@@ -131,8 +133,11 @@ class Studio : Application() {
             // warms the compiler up at once, while the window opens, so the first Ctrl+Enter is quick
             host = KotlinScriptHost()
         }
-        val filter = EngineFilter(engine)
-        pads.onFilter(filter::toggle) { engine.filter = it }
+        val filter = EngineFilter(engine) {
+            filterTurned = it
+            releaseFilter()
+        }
+        pads.onFilter(filter::toggle, { filterTurned = it }, ::releaseFilter)
         engineView = EngineView(VIEW_WIDTH, VIEW_HEIGHT, engine.engineSource, filter, {}, { turnTo(Page.SCOPE) })
         scope = ScopePage(VIEW_WIDTH, VIEW_HEIGHT, engine.engineSource)
         root = BorderPane(screens(), header(), null, VBox(transportBar(), statusLine()), null)
@@ -378,7 +383,11 @@ class Studio : Application() {
         if (turned != null && evaluated is Evaluation.Success && evaluated.jam == newest) {
             status.styleClass -= "failed"
             // the knobs shown do not know the gain of a track that is folded away
-            val knob = (if (turned.knob == Knob.Gain) editor.gain(turned.track) else null) ?: editor.knobs.now(turned)
+            val knob = when (turned.knob) {
+                Knob.Gain -> editor.gain(turned.track)
+                KnobTurn.FILTER -> editor.filter()
+                else -> null
+            } ?: editor.knobs.now(turned)
             status.text = "${knob.range.label} of ${knob.track} is ${knob.range.read(knob.value.toDouble())}"
             return
         }
@@ -416,6 +425,26 @@ class Studio : Application() {
         turned(KnobTurn(knob.track, knob.knob, knob.value, value))
     }
 
+    private fun releaseFilter() {
+        // a key or a click lets go before the frame that would take it
+        turnFilter()
+        released = editor.filter() ?: return
+        settleAt = 0L
+    }
+
+    // the filter moved since the last frame, which a script with none over its mix is given first
+    private fun turnFilter() {
+        val position = filterTurned ?: return
+        filterTurned = null
+        val settled = editor.text == sent
+        val knob = editor.filter(add = position != FilterScale.OFF) ?: return
+        val written = knob.range.written(position)
+        val value = ScriptKnobs.number(written) ?: return
+        if (value.toDouble() != knob.value.toDouble()) editor.write(knob, written)
+        if (settled) sent = editor.text
+        if (value.toDouble() != knob.value.toDouble()) turned(KnobTurn(knob.track, knob.knob, knob.value, value))
+    }
+
     // a fader moved since the last frame, which is the track's gain turned: a track the script gives
     // none, and so plays at 1, is given one first
     private fun turnFader() {
@@ -435,7 +464,10 @@ class Studio : Application() {
         val turned = glowing.map { (jam, _) -> jam to turn.on(jam) }
         fun of(jam: LiveJam) = turned.firstOrNull { it.first === jam }?.second ?: turn.on(jam)
         glowing = glowing.map { (jam, trail) -> of(jam) to trail }
+        val before = TrackNotes.master(newest)
         newest = of(newest)
+        // an effect turned on or off, or a repeat moved, looks otherwise in the score
+        if (turn.knob is Knob.Master && TrackNotes.master(newest) != before) score.show(newest)
         engine.turn(::of)
     }
 
@@ -456,6 +488,7 @@ class Studio : Application() {
             clock?.tick(now)
             turnKnob()
             turnFader()
+            turnFilter()
             settle(now)
             val live = engine.live()
             if (live !== observed) {
@@ -490,22 +523,24 @@ class Studio : Application() {
         val heard = engine.heard()
         val sounding = glowing.firstOrNull { it.first === heard }
         if (sounding == null) {
-            editor.glow(emptyMap(), null, pads.pointedAt)
+            editor.glow(emptyMap(), null, inHand())
             mix(emptyMap(), now)
             return
         }
         val (jam, trail) = sounding
         val lanes = engine.engineSource
         val silent = (0 until lanes.lanes()).filterNot(lanes::heard).map(lanes::laneName).toSet()
-        editor.glow(Glows.at(jam, beat, silent), trail, pads.pointedAt)
+        editor.glow(Glows.at(jam, beat, silent), trail, inHand())
         mix(Glows.tracks(jam, beat, silent), now)
     }
+
+    private fun inHand(): ScriptKnob? = pads.pointedAt?.let(editor::gain) ?: if (pads.filterPointedAt) editor.filter() else null
 
     // the pads as a mixer: the levels the engine makes, and the gains of the newest jam
     private fun mix(glows: Map<String, Glow>, now: Long) {
         val gains = newest.tracks.associate { it.name to it.gain.toDouble() }
         pads.refresh(glows, observed?.levels() ?: MixLevels.SILENT, now, { gains[it] ?: 1.0 }, editor::hasGain)
-        pads.showFilter(engine.filter)
+        pads.showFilter(engine.filter, editor.hasFilter)
     }
 
     private fun chooseAndOpen() {

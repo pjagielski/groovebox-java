@@ -12,9 +12,10 @@ import javafx.scene.paint.Color
 /**
  * The strip along the bottom of the filter's pad, lit from its middle to the handle by as much as
  * the filter takes away. The hand drags it from anywhere, slowly with Shift held, as it does a
- * [PadFader]; a double click or Escape turns the filter off. [turned] is given each position.
+ * [PadFader]; a double click or Escape turns the filter off. [turned] is given each position, and
+ * [released] is called when the hand lets go. A filter the script works out only shows where it is.
  */
-class FilterFader(private val turned: (Double) -> Unit) : Region() {
+class FilterFader(private val turned: (Double) -> Unit, private val released: () -> Unit) : Region() {
     private val canvas = Canvas()
     // where the hand has it, which the middle catches only what is heard of
     private var hand = FilterScale.OFF
@@ -22,6 +23,10 @@ class FilterFader(private val turned: (Double) -> Unit) : Region() {
     private var held = false
     private var dragFrom = 0.0
     private var painted: List<Any>? = null
+    private var settable = true
+
+    /** Whether the fader is in use or under the mouse, and its number in the script should show. */
+    val pointedAt: Boolean get() = held || isHover || isFocused
 
     init {
         children += canvas
@@ -48,6 +53,7 @@ class FilterFader(private val turned: (Double) -> Unit) : Region() {
             event.consume()
         }
         setOnMouseReleased { event ->
+            if (held) released()
             held = false
             event.consume()
         }
@@ -59,20 +65,23 @@ class FilterFader(private val turned: (Double) -> Unit) : Region() {
                 KeyCode.ESCAPE -> moveTo(FilterScale.OFF)
                 else -> return@addEventHandler
             }
+            released()
             event.consume()
         }
     }
 
-    /** Shows the filter at [now], which the engine page may have switched. */
-    fun show(now: Double) {
+    /** Shows the filter at [now]; while it is held, the hand knows better where it is than the script's number. */
+    fun show(now: Double, settable: Boolean) {
+        this.settable = settable
         if (now != position) {
             position = now
-            hand = now
+            if (!held) hand = now
         }
         paint()
     }
 
     private fun moveTo(next: Double) {
+        if (!settable) return
         hand = next.coerceIn(0.0, 1.0)
         position = FilterScale.caught(hand)
         turned(position)
@@ -90,7 +99,7 @@ class FilterFader(private val turned: (Double) -> Unit) : Region() {
     private fun span() = maxOf(1.0, width - HANDLE)
 
     private fun paint() {
-        val now = listOf(position, isFocused)
+        val now = listOf(position, isFocused, settable)
         if (now == painted) return
         painted = now
         val g = canvas.graphicsContext2D
@@ -103,7 +112,7 @@ class FilterFader(private val turned: (Double) -> Unit) : Region() {
         g.fill = ON
         g.fillRect(x(minOf(position, FilterScale.OFF)), middle - BAR / 2, x(maxOf(position, FilterScale.OFF)) - x(minOf(position, FilterScale.OFF)), BAR)
         val at = Math.round(x(position)).toDouble()
-        g.fill = if (isFocused) FOCUS else if (position == FilterScale.OFF) Look.SCREEN_DIM else Look.SCREEN_TEXT
+        g.fill = if (isFocused) FOCUS else if (position == FilterScale.OFF || !settable) Look.SCREEN_DIM else Look.SCREEN_TEXT
         g.fillRoundRect(at - HANDLE / 2, 0.0, HANDLE, height, 6.0, 6.0)
     }
 

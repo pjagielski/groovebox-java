@@ -1,7 +1,10 @@
 package io.groovebox.studio
 
+import io.groovebox.live.JamBuilder
 import io.groovebox.live.engine.Knob
+import io.groovebox.live.engine.KnobTurn
 import java.util.Locale
+import kotlin.math.abs
 import kotlin.math.ln
 import kotlin.math.pow
 import kotlin.math.roundToInt
@@ -9,11 +12,14 @@ import kotlin.math.roundToInt
 /**
  * How a knob of the score turns: from [min] to [max], evenly or, for what is heard in ratios,
  * [exponential]ly, and how many [decimals] of its number go into the script. One with [names] stops
- * at whole numbers and is read by the name of each. Of a track's knobs the lowest [rank]s are shown.
+ * at whole numbers and is read by the name of each, and one that [tells] is read as that says. One
+ * with a [centre] does nothing there, and catches the hand near it. Of a track's knobs the lowest
+ * [rank]s are shown.
  */
 data class KnobRange(
     val label: String, val min: Double, val max: Double, val decimals: Int, val rank: Int,
     val exponential: Boolean = false, val steps: Boolean = false, val names: List<String> = emptyList(),
+    val centre: Double? = null, val tells: ((Double) -> String)? = null,
 ) {
     /** Where the knob stands for [value], from 0 to 1. */
     fun position(value: Double): Double {
@@ -24,13 +30,19 @@ data class KnobRange(
     /** The number the script is given for the knob at [position], as it is written there. */
     fun written(position: Double): String {
         val at = position.coerceIn(0.0, 1.0)
-        val value = if (exponential) min * (max / min).pow(at) else min + at * (max - min)
+        val turned = if (exponential) min * (max / min).pow(at) else min + at * (max - min)
+        val value = if (centre != null && abs(turned - centre) < CATCH * (max - min)) centre else turned
         return "%.${decimals}f".format(Locale.ROOT, value).let { if (it.trim('-', '0', '.').isEmpty()) it.removePrefix("-") else it }
     }
 
     /** What the knob says under its dial for [value]. */
     fun read(value: Double): String =
-        names.getOrNull(value.roundToInt()) ?: "%.${decimals}f".format(Locale.ROOT, value)
+        tells?.invoke(value) ?: names.getOrNull(value.roundToInt()) ?: "%.${decimals}f".format(Locale.ROOT, value)
+
+    private companion object {
+        // how much of the whole turn a centre reaches to either side
+        const val CATCH = 0.02
+    }
 }
 
 /**
@@ -48,13 +60,16 @@ object ScriptKnobs {
     /** The most knobs a track has beside its code. */
     const val MOST = 6
 
+    /** The most the whole mix has: one for each of its effects, and another for where one is. */
+    const val MOST_MASTER = 9
+
     /**
      * The knobs of the track in [section] of [text], in the order they are written. Of a param given
      * twice only the first has one, as it is the first that the engine plays.
      */
     fun of(text: String, spans: List<Span>, section: TrackSection): List<ScriptKnob> {
         val found = all(text, spans, section)
-        val shown = found.sortedBy { it.range.rank }.take(MOST).toSet()
+        val shown = found.sortedBy { it.range.rank }.take(if (section.master) MOST_MASTER else MOST).toSet()
         return found.filter { it in shown }
     }
 
@@ -70,13 +85,38 @@ object ScriptKnobs {
     fun roomForGain(text: String, spans: List<Span>, section: TrackSection): Pair<Int, String>? {
         val code = TrackSections.code(text, spans)
         if (GAIN_SET.findAll(code.subSequence(0, section.end), section.start).any { open(code, it.range.first, section) == null }) return null
+        return roomFor("gain = 1.0", text, code, section)
+    }
+
+    /** The number of the filter over the whole mix, for its pad; null if the script has none, or one worked out. */
+    fun filter(text: String, spans: List<Span>, sections: List<TrackSection>): ScriptKnob? =
+        sections.firstOrNull { it.master }?.let { all(text, spans, it) }?.firstOrNull { it.knob == KnobTurn.FILTER }
+
+    /**
+     * Where a script with no filter over the mix can be given one, and what to write there for it to be
+     * open: in its `master { }`, or in one of its own at the end, as the mix comes after all the tracks.
+     * Null when there is a filter already.
+     */
+    fun roomForFilter(text: String, spans: List<Span>, sections: List<TrackSection>): Pair<Int, String>? {
+        val code = TrackSections.code(text, spans)
+        val section = sections.firstOrNull { it.master }
+        if (section == null) {
+            val blank = "\n".repeat((2 - text.takeLastWhile { it == '\n' }.length).coerceAtLeast(0))
+            return text.length to (if (text.isBlank()) "" else blank) + "${JamBuilder.MASTER} {\n    $OPEN_FILTER\n}\n"
+        }
+        if (FILTER_SET.containsMatchIn(code.subSequence(section.start, section.end))) return null
+        return roomFor(OPEN_FILTER, text, code, section)
+    }
+
+    // the top of the section's block, and [statement] as it is written there
+    private fun roomFor(statement: String, text: String, code: CharSequence, section: TrackSection): Pair<Int, String>? {
         val brace = brace(code, section) ?: return null
         val end = text.indexOf('\n', brace)
-        if (end < 0 || end >= section.end || code.substring(brace + 1, end).isNotBlank()) return brace + 1 to " gain = 1.0;"
+        if (end < 0 || end >= section.end || code.substring(brace + 1, end).isNotBlank()) return brace + 1 to " $statement;"
         fun indent(line: String) = line.takeWhile { it == ' ' || it == '\t' }
         val next = text.substring(end + 1, section.end).lineSequence().firstOrNull { it.isNotBlank() && it.trim() != "}" }
         val own = indent(text.substring(text.lastIndexOf('\n', section.start) + 1))
-        return end to "\n" + (next?.let(::indent) ?: "$own    ") + "gain = 1.0"
+        return end to "\n" + (next?.let(::indent) ?: "$own    ") + statement
     }
 
     // the brace that opens the track's block, after the parentheses of its call
@@ -134,6 +174,11 @@ object ScriptKnobs {
         val open = open(code, start, section)
         if (open == null) return if (given == "gain") Knob.Gain else null
         val function = CALL.find(text.substring(section.start, open))?.groupValues?.get(1) ?: return null
+        if (section.master) {
+            // the first of an effect's params is as often given with no name
+            val param = given ?: MASTER[function]?.keys?.first()?.takeIf { text.substring(open + 1, start).isBlank() }
+            return param?.let { Knob.Master(function, it) }
+        }
         return when {
             function == "params" && named != null -> Knob.Param(named)
             function == "fx" && named != null ->
@@ -160,11 +205,14 @@ object ScriptKnobs {
         Knob.Gain -> GAIN
         is Knob.Param -> PARAMS[knob.name]
         is Knob.Effect -> EFFECTS[knob.effect]?.get(knob.param)
+        is Knob.Master -> MASTER[knob.effect]?.get(knob.param)
     }
 
     private const val LONGEST_NAME = 60
     private val PAIR = Regex(""""(\w+)"\s+to\s+$""")
     private val GAIN_SET = Regex("""\bgain\s*=(?!=)""")
+    private const val OPEN_FILTER = "djf(cutoff = 0.5)"
+    private val FILTER_SET = Regex("""\bdjf\s*\(""")
     private val GIVEN = Regex("""\b(\w+)\s*=\s*$""")
     private val CALL = Regex("""(\w+)\s*$""")
     private val FIRST = Regex("""^\s*"(\w+)"""")
@@ -215,5 +263,22 @@ object ScriptKnobs {
         "duck" to mapOf("depth" to KnobRange("duck", 0.0, 1.0, 2, 10), "millis" to KnobRange("duck ms", 20.0, 1_000.0, 0, 27, exponential = true)),
         "crush" to mapOf("crush" to KnobRange("crush", 0.0, 1.0, 2, 11)),
         "krush" to mapOf("bits" to KnobRange("bits", 1.0, 16.0, 0, 11, steps = true), "crush" to KnobRange("krush", 1.0, 16.0, 1, 11)),
+    )
+
+    // the effects over the whole mix, by the params of each with the one it is all about first
+    private fun amount(label: String, rank: Int) = mapOf("amount" to KnobRange(label, 0.0, 1.0, 2, rank))
+    private fun repeats(label: String, rank: Int) = linkedMapOf(
+        "times" to KnobRange(label, 1.0, 16.0, 0, rank, steps = true),
+        "at" to KnobRange("$label at", 0.0, 31.0, 0, rank + 10, steps = true),
+        "length" to KnobRange("$label for", 1.0, 8.0, 0, rank + 20, steps = true))
+    private val VOWELS = listOf("a", "e", "i", "o", "u")
+    private val MASTER = mapOf(
+        // finer than a track's, as the pad's hand sweeps it too
+        "djf" to mapOf("cutoff" to KnobRange("filter", 0.0, 1.0, 3, 1, centre = FilterScale.OFF, tells = FilterScale::tells)),
+        "dub" to amount("dub", 2), "crush" to amount("crush", 3), "dirty" to amount("dirty", 4),
+        "talkbox" to mapOf("vowel" to KnobRange("talkbox", 0.0, 1.0, 2, 5,
+            tells = { VOWELS[(it.coerceIn(0.0, 1.0) * (VOWELS.size - 1)).roundToInt()] })),
+        "stutter" to repeats("stutter", 6), "beatRepeat" to repeats("repeat", 7),
+        "scatter" to mapOf("chance" to KnobRange("scatter", 0.0, 1.0, 2, 8)),
     )
 }

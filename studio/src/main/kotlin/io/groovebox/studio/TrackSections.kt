@@ -1,17 +1,20 @@
 package io.groovebox.studio
 
+import io.groovebox.live.JamBuilder
+
 /**
  * Where a script makes a track: from the [start] of its `track("name")` to the [end] of its block,
- * on the lines [first] to [last], counted from 0.
+ * on the lines [first] to [last], counted from 0. The script's `master { }` is one too, a [master]
+ * and not a track, as it has its effects, its knobs and its place in the score as a track does.
  */
-data class TrackSection(val name: String, val start: Int, val end: Int, val first: Int, val last: Int) {
+data class TrackSection(val name: String, val start: Int, val end: Int, val first: Int, val last: Int, val master: Boolean = false) {
     /** How many lines the track's code is. */
     val lines: Int get() = last - first + 1
 }
 
 /** Finds the tracks in a script, so that the editor can put a band over each and fold its code. */
 object TrackSections {
-    private val TRACK = Regex("""\btrack\(\s*"([^"\\$\n]+)"""")
+    private val TRACK = Regex("""\btrack\(\s*"([^"\\$\n]+)"|\bmaster\s*\{""")
 
     /**
      * The tracks [text] makes outright, by name in a string, in order. [spans] are the text's
@@ -22,15 +25,16 @@ object TrackSections {
      */
     fun of(text: String, spans: List<Span> = KotlinHighlighter.spans(text)): List<TrackSection> {
         val code = code(text, spans)
-        val starts = TRACK.findAll(text).filter { code[it.range.first] == 't' }.toList()
+        val starts = TRACK.findAll(text).filter { !code[it.range.first].isWhitespace() }.toList()
         val sections = mutableListOf<TrackSection>()
         starts.forEachIndexed { i, match ->
             val limit = starts.getOrNull(i + 1)?.range?.first ?: text.length
-            val name = match.groupValues[1]
+            val master = match.groupValues[1].isEmpty()
+            val name = if (master) JamBuilder.MASTER else match.groupValues[1]
             val start = match.range.first
-            val end = end(code, text.indexOf('(', start), limit)
+            val end = if (master) closing(code, match.range.last, limit) ?: trimmed(code, limit) else end(code, text.indexOf('(', start), limit)
             val first = line(text, start)
-            val section = TrackSection(name, start, end, first, maxOf(first, line(text, end)))
+            val section = TrackSection(name, start, end, first, maxOf(first, line(text, end)), master)
             if (sections.none { it.name == name || it.last >= first }) sections += section
         }
         return sections

@@ -1,6 +1,7 @@
 package io.groovebox.studio
 
 import io.groovebox.audio.MixLevels
+import io.groovebox.live.JamBuilder
 import io.groovebox.session.EngineSource
 import javafx.css.PseudoClass
 import javafx.geometry.Pos
@@ -22,8 +23,8 @@ import javafx.scene.layout.VBox
  * are hit, white while it is muted. A click on its name calls [pick], which shows the track's code;
  * the M mutes it at once, for as long as the script goes on making a track by that name; and along
  * its bottom are its level and the fader of its gain, which is a number in the script. The last two,
- * dark as the box's screens are, are of the whole mix: the filter over it, which is turned by hand
- * and is not in the script, and the level of the master.
+ * dark as the box's screens are, are of the whole mix: the filter over it, which is a number of the
+ * script's `master { }`, and the level of the master.
  */
 class TrackPads(private val pick: (String) -> Unit) {
     private class Pad(val name: String, val node: Region, val mute: ToggleButton, val gain: Label, val fader: PadFader,
@@ -35,9 +36,19 @@ class TrackPads(private val pick: (String) -> Unit) {
     private var turned: Pair<String, String>? = null
     private val masterLevel = PadFader(null)
     private val masterPeak = Label().apply { styleClass += "track-pad-gain" }
-    private val master = VBox(HBox(Label("master").apply { styleClass += "track-pad-name" }, spring(), masterPeak), masterLevel)
+    private val masterFace = Button(JamBuilder.MASTER).apply {
+        styleClass += "track-pad-name"
+        tooltip = Tooltip("Go to the code of the master { }")
+        minWidth = 0.0
+        maxWidth = Double.MAX_VALUE
+        maxHeight = Double.MAX_VALUE
+        setOnAction { pick(JamBuilder.MASTER) }
+        HBox.setHgrow(this, Priority.ALWAYS)
+    }
+    private val master = VBox(HBox(masterFace, masterPeak), masterLevel)
     private var toggleFilter = {}
     private var turnFilter: (Double) -> Unit = {}
+    private var releaseFilter = {}
     private val filterFace = Button("filter").apply {
         styleClass += "track-pad-name"
         minWidth = 0.0
@@ -48,7 +59,7 @@ class TrackPads(private val pick: (String) -> Unit) {
         HBox.setHgrow(this, Priority.ALWAYS)
     }
     private val filterTells = Label().apply { styleClass += "track-pad-gain" }
-    private val filterFader = FilterFader { turnFilter(it) }
+    private val filterFader = FilterFader({ turnFilter(it) }, { releaseFilter() })
     private val filterHint = Tooltip()
     private val filter = VBox(HBox(filterFace, filterTells), filterFader)
     // the loudest of late, held long enough to be read
@@ -60,6 +71,9 @@ class TrackPads(private val pick: (String) -> Unit) {
 
     /** The track whose fader is in use or under the mouse, or null. */
     val pointedAt: String? get() = pads.firstOrNull { it.fader.pointedAt }?.name
+
+    /** Whether the filter's fader is in use or under the mouse. */
+    val filterPointedAt: Boolean get() = filterFader.pointedAt
 
     /** The pads, to put in the transport bar; they share the width they are given. */
     val node: Node = grid.apply {
@@ -76,7 +90,7 @@ class TrackPads(private val pick: (String) -> Unit) {
         (filter.children.first() as HBox).alignment = Pos.CENTER_LEFT
         framed(filter, filterTells)
         Tooltip.install(filterFader, filterHint)
-        showFilter(FilterScale.OFF)
+        showFilter(FilterScale.OFF, true)
         Tooltip.install(master, Tooltip("The loudest the master has been in the last two seconds, in dB before the limiter.\n" +
             "Over 0 the limiter holds it down: turn the tracks down for a cleaner sound"))
     }
@@ -128,21 +142,27 @@ class TrackPads(private val pick: (String) -> Unit) {
         }
     }
 
-    /** Has the filter's name call [toggle], and its fader [turn] with each position the hand gives it. */
-    fun onFilter(toggle: () -> Unit, turn: (Double) -> Unit) {
+    /**
+     * Has the filter's name call [toggle], and its fader [turn] with each position the hand gives it
+     * and [release] when the hand lets go.
+     */
+    fun onFilter(toggle: () -> Unit, turn: (Double) -> Unit, release: () -> Unit) {
         toggleFilter = toggle
         turnFilter = turn
+        releaseFilter = release
     }
 
-    /** Shows the filter at [position]. */
-    fun showFilter(position: Double) {
-        filterFader.show(position)
+    /** Shows the filter at [position]; it is [settable] if the script has a number for it, or a place for one. */
+    fun showFilter(position: Double, settable: Boolean) {
+        filterFader.show(position, settable)
         val told = FilterScale.tells(position)
-        if (filterTells.text == told) return
+        if (filterTells.text == told && filterFace.isDisabled == !settable) return
+        filterFace.isDisable = !settable
         filterTells.text = told
         filterFader.accessibleText = "Master filter, $told"
-        filterHint.text = "The filter over the whole mix: $told. Drag left to take off the top, right the bottom, " +
-            "with Shift slowly. A double click turns it off"
+        filterHint.text = "The filter over the whole mix: $told. " + if (settable) "Drag left to take off the top, right the bottom, " +
+            "with Shift slowly, and the script's master { } has the number. A double click turns it off"
+            else "It is worked out in the script, so it is changed there"
         filter.pseudoClassStateChanged(ON, position != FilterScale.OFF)
     }
 
@@ -201,8 +221,6 @@ class TrackPads(private val pick: (String) -> Unit) {
         told.managedProperty().bind(told.visibleProperty())
         told.visibleProperty().bind(widthProperty().greaterThan(ROOM_FOR_GAIN))
     }
-
-    private fun spring() = Region().also { HBox.setHgrow(it, Priority.ALWAYS) }
 
     private companion object {
         const val GAP = 8.0

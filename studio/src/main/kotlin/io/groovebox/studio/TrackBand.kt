@@ -110,7 +110,7 @@ class TrackBand(val name: String, toggle: (() -> Unit)?) : Region() {
         if (clean) return
         val now = beat - pass * notes.loop
         if (!muted) each(notes, pass) { drawn, y, height ->
-            if (drawn.sounds(now, notes.loop, beat)) bar(g, notes, drawn, y, height, colours.lit)
+            if (drawn.lights && drawn.sounds(now, notes.loop, beat)) bar(g, notes, drawn, y, height, colours.lit)
         }
         g.fill = colours.playhead
         g.fillRect((now / notes.loop * moving.width).coerceAtMost(moving.width - 2), 0.0, 2.0, HEIGHT)

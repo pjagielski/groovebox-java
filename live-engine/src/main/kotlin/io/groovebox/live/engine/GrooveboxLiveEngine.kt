@@ -25,7 +25,13 @@ class GrooveboxLiveEngine(
     outputBuffer: AudioEngine.OutputBuffer = AudioEngine.DEFAULT_OUTPUT_BUFFER,
     masterGain: Float = 1f,
 ) : LiveEngine {
-    private val follower = JamFollower(masterGain = masterGain)
+    // where the script has the effects over the mix, which stopping lets go of and playing puts back
+    @Volatile
+    private var master = MasterSettings()
+    private val follower = JamFollower(masterGain = masterGain) { next ->
+        master = next
+        session?.let(next::set)
+    }
     private val playback = Playback(engine, follower.jams).also { it.setOutputBuffer(outputBuffer) }
     private val timer = Executors.newSingleThreadScheduledExecutor(
         Thread.ofPlatform().name("live-params").daemon().factory())
@@ -43,15 +49,8 @@ class GrooveboxLiveEngine(
     var paramFailure: Throwable? = null
         private set
 
-    override var filter = LiveEngine.FILTER_OFF
-        set(position) {
-            field = position.coerceIn(0.0, 1.0)
-            session?.let(::filterOn)
-        }
-
-    // off is off, and not a filter open all the way
-    private fun filterOn(session: AudioEngine.LiveSession) =
-        session.performance().filter(if (filter == LiveEngine.FILTER_OFF) -1.0 else filter)
+    override val filter: Double
+        get() = (if (playing) master else follower.masterAtStart()).filter.let { if (it == MasterSettings.OFF) LiveEngine.FILTER_OFF else it }
 
     override val playing: Boolean get() = playback.playing()
 
@@ -64,8 +63,8 @@ class GrooveboxLiveEngine(
     override fun play() {
         if (playing) return
         follower.started()
-        // before the first beat, which would be heard without it
-        filterOn(playback.listening())
+        // before the first beat, which would be heard without them
+        master.set(playback.listening())
         playback.play()
         val started = playback.live()
         session = started
@@ -87,7 +86,7 @@ class GrooveboxLiveEngine(
         session = null
         playback.stop()
         // stopping lets go of every effect, and the last notes would ring out bright under a closed filter
-        stopped?.let(::filterOn)
+        stopped?.let(master.stopped()::set)
     }
 
     override fun publish(jam: LiveJam) = follower.publish(jam)

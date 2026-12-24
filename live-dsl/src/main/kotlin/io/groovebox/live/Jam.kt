@@ -47,6 +47,7 @@ class JamBuilder(var bpm: Number = 120, beats: Number = 8, var beatsPerBar: Int 
 
     private val tracks = LinkedHashMap<String, TrackBuilder>()
     private val sounds = mutableListOf<String>()
+    private val master = MasterBuilder()
 
     /**
      * Takes samples and loops from [folder] too, from its `samples` and `loops`: `sounds("../punkt-work")`.
@@ -67,19 +68,26 @@ class JamBuilder(var bpm: Number = 120, beats: Number = 8, var beatsPerBar: Int 
     /** Track [index], where the notes put on it with `.track(index)` go: punkt's `tracks[1]`. */
     fun track(index: Int, body: TrackBuilder.() -> Unit = {}): TrackBuilder = track(index.toString(), body)
 
+    /** The effects over the whole mix, set in [body]; a second block adds to the first. */
+    fun master(body: MasterBuilder.() -> Unit) {
+        master.body()
+    }
+
     /** The jam: the tracks declared, in order, then the ones the top's patterns made. */
     fun toJam(): LiveJam {
         // a track is as long as the jam, whatever the jam's length was when it was declared
         tracks.values.forEach { it.beats = beats }
         val loose = build().groupBy(::trackOf)
         val names = (tracks.keys + loose.keys).distinct()
+        val overMix = master.toFXMap()
+        require(overMix.isEmpty() || MASTER !in names) { "A track cannot be called $MASTER beside a $MASTER { }: they would be one name for two things" }
         val liveTracks = names.map { name ->
             val declared = tracks[name]
             val notes = ((declared?.build() ?: emptyList()) + (loose[name] ?: emptyList()))
                 .sortedWith(compareBy(Note::beat, { it.midinote?.first() ?: 0 }))
             declared?.toTrack(notes) ?: LiveTrack(name, notes)
         }
-        return LiveJam(bpm.toDouble(), beats.toDouble(), liveTracks, beatsPerBar, sounds.toList())
+        return LiveJam(bpm.toDouble(), beats.toDouble(), liveTracks, beatsPerBar, sounds.toList(), overMix)
     }
 
     private fun trackOf(note: Note): String = note.track?.toString() ?: when (note) {
@@ -92,6 +100,9 @@ class JamBuilder(var bpm: Number = 120, beats: Number = 8, var beatsPerBar: Int 
     companion object {
         /** The track the top's samples and drum voices go to. */
         const val DRUMS = "drums"
+
+        /** What the effects over the whole mix are called where the tracks are called by their names. */
+        const val MASTER = "master"
     }
 }
 

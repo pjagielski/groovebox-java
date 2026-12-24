@@ -1,6 +1,7 @@
 package io.groovebox.studio
 
 import io.groovebox.live.engine.FakeLiveEngine
+import io.groovebox.live.jam
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Test
 
@@ -25,15 +26,15 @@ class FilterScaleTest {
     }
 
     @Test
-    fun theEnginePagesSwitchTurnsThePadsFilterOnAndOff() {
+    fun theEnginePagesSwitchAsksForTheFilterOnOrOff() {
         val engine = FakeLiveEngine()
-        val switch = EngineFilter(engine)
+        val asked = mutableListOf<Double>()
+        val switch = EngineFilter(engine, asked::add)
         switch.toggle()
-        assertEquals(FilterScale.SWITCHED_ON, engine.filter)
-        // off from wherever the hand has left it, a high-pass too
-        engine.filter = 0.8
+        engine.publish(jam { master { djf(0.8) } })
         assertEquals(0.8, switch.position())
+        // off from wherever the hand has left it, a high-pass too
         switch.toggle()
-        assertEquals(FilterScale.OFF, engine.filter)
+        assertEquals(listOf(FilterScale.SWITCHED_ON, FilterScale.OFF), asked)
     }
 }

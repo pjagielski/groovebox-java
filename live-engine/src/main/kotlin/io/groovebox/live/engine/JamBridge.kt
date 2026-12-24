@@ -63,6 +63,7 @@ class JamBridge(private val recordings: Recordings = Recordings()) {
         val compiled = CompiledJam(jam, jam.lengthBeats * repeats, lanes)
         // every param and effect worked out once, so a name that is wrong fails now, not on a beat
         compiled.parts.forEach { it.check() }
+        compiled.master.at(0.0)
         instruments = keptInstruments
         drumChannels = keptChannels
         players = keptPlayers
@@ -353,6 +354,7 @@ class CompiledJam internal constructor(
     // every song this jam was handed to the engine as: each mute makes another, and the engine says
     // which one is heard by identity
     private val songs: MutableSet<Song> = Collections.synchronizedSet(Collections.newSetFromMap(IdentityHashMap())),
+    internal val master: MasterPart = MasterPart(source),
 ) {
     internal val parts: List<Sound> = lanes.flatMap { lane -> lane.parts.mapNotNull { it.sound } }
 
@@ -377,7 +379,7 @@ class CompiledJam internal constructor(
         }
         val song = Song(source.bpm, source.beatsPerBar, tracks.toList())
         songs += song
-        return AudioEngine.Jam(song, synths, listOf(AudioEngine.Jam.HERE))
+        return AudioEngine.Jam(song, synths, listOf(AudioEngine.Jam.HERE), 1f, master.fills)
     }
 
     /**
@@ -386,7 +388,7 @@ class CompiledJam internal constructor(
      * playing that one too.
      */
     fun turned(turned: LiveJam) =
-        CompiledJam(turned, lengthBeats, lanes.zip(turned.tracks) { lane, track -> lane.turned(turned, track) }, songs)
+        CompiledJam(turned, lengthBeats, lanes.zip(turned.tracks) { lane, track -> lane.turned(turned, track) }, songs, MasterPart(turned, master.fills))
 
     /** Whether [song] is one this jam was handed to the engine as. */
     fun plays(song: Song?): Boolean = song != null && song in songs

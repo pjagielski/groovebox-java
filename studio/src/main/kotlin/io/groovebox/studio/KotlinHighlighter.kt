@@ -48,10 +48,11 @@ object KotlinHighlighter {
         "kick", "snare", "closedHat", "openHat", "clap", "fatKick",
         "bpm", "beats", "beatsPerBar", "gain", "jam",
         "lpf", "hpf", "dist", "krush", "djf", "waveDist", "reverb", "delay", "pan", "chop", "sounds",
+        "master", "talkbox", "stutter", "beatRepeat",
     )
 
     /** The DSL's names that are everyday words or letters too: they are its own only where they are called. */
-    val calledNames = setOf("s", "loop", "line", "over", "length", "bars", "of", "then")
+    val calledNames = setOf("s", "loop", "line", "over", "length", "bars", "of", "then", "dub", "crush", "dirty", "scatter")
 
     /** The spans of [text] worth a colour, in order and never overlapping. */
     fun spans(text: String): List<Span> {

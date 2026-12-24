@@ -12,10 +12,11 @@ final class MixStutter {
     // One quarter note at 30 BPM, with room below the tempo control's 40 BPM minimum.
     private static final int HISTORY_MILLIS = 2_000;
     private static final int FADE_MILLIS = 2;
-    private static final Command RELEASE = new Command(0, false, true);
-    private static final Command CANCEL = new Command(0, false, false);
+    private static final Command RELEASE = new Command(0, false, true, Double.POSITIVE_INFINITY);
+    private static final Command CANCEL = new Command(0, false, false, Double.POSITIVE_INFINITY);
 
-    private record Command(double length, boolean synced, boolean released) {
+    // held until a hand lets go, or until a beat known when it is taken up
+    private record Command(double length, boolean synced, boolean released, double until) {
     }
 
     private final int sampleRate;
@@ -43,14 +44,19 @@ final class MixStutter {
     }
 
     void trigger(int millis) {
-        request.set(new Command(Math.clamp(millis, 1, MAX_MILLIS), false, false));
+        request.set(new Command(Math.clamp(millis, 1, MAX_MILLIS), false, false, Double.POSITIVE_INFINITY));
     }
 
     void triggerBeats(double beats) {
+        triggerUntil(beats, Double.POSITIVE_INFINITY);
+    }
+
+    /** Repeats the last {@code beats} until the beat {@code until}, where the mix is back as it is. */
+    void triggerUntil(double beats, double until) {
         if (!Double.isFinite(beats) || beats <= 0 || beats > 1) {
             throw new IllegalArgumentException("Stutter slice must be longer than zero and at most one beat");
         }
-        request.set(new Command(beats, true, false));
+        request.set(new Command(beats, true, false, until));
     }
 
     void release() {
@@ -58,7 +64,7 @@ final class MixStutter {
         request.updateAndGet(pending -> {
             if (pending == null) return RELEASE;
             if (pending == CANCEL || pending.released()) return pending;
-            return new Command(pending.length(), pending.synced(), true);
+            return new Command(pending.length(), pending.synced(), true, pending.until());
         });
     }
 
@@ -67,6 +73,11 @@ final class MixStutter {
     }
 
     void process(float[] mix, long position, TempoMap tempo) {
+        process(mix, 0, mix.length / CHANNELS, position, tempo);
+    }
+
+    /** The frames {@code from} to {@code to} of {@code mix}, the first of which is at {@code position}. */
+    void process(float[] mix, int from, int to, long position, TempoMap tempo) {
         Command command = request.getAndSet(null);
         if (command == CANCEL) {
             releaseBeat = Double.NaN;
@@ -76,7 +87,7 @@ final class MixStutter {
             // Milliseconds set the capture length. Its duration in beats stays fixed as the tempo moves.
             sliceBeats = command.synced() ? command.length() : sliceFrames * tempo.bpm() / 60 / sampleRate;
             releaseOnBeat = command.synced();
-            releaseBeat = Double.POSITIVE_INFINITY;
+            releaseBeat = command.until();
         }
         // Change the speed of the frozen slice without jumping to a different point in it.
         double step = sliceBeats > 0 ? sliceFrames / (double) Math.max(1, tempo.frames(sliceBeats)) : 1;
@@ -95,8 +106,8 @@ final class MixStutter {
         if (Double.isNaN(releaseBeat)) untilRelease = 0;
         else if (Double.isFinite(releaseBeat)) untilRelease = tempo.frameAt(releaseBeat) - position;
         // Keep the source mix in the history even when the audience is hearing the frozen slice.
-        remember(mix);
-        int blockFrames = mix.length / CHANNELS;
+        remember(mix, from * CHANNELS, to * CHANNELS);
+        int blockFrames = to - from;
         for (int frame = 0; frame < blockFrames && (frame < untilRelease || wetFrames > 0); frame++) {
             if (frame < untilRelease) {
                 // Finish the fade before the beat, even when it falls in the middle of the block.
@@ -114,7 +125,7 @@ final class MixStutter {
             lastLeft = blend(seamLeft, blend(slice[read], slice[next], fraction), seam);
             lastRight = blend(seamRight, blend(slice[read + 1], slice[next + 1], fraction), seam);
             float wet = (float) wetFrames / fadeFrames;
-            int i = frame * CHANNELS;
+            int i = (from + frame) * CHANNELS;
             mix[i] = blend(mix[i], lastLeft, wet);
             mix[i + 1] = blend(mix[i + 1], lastRight, wet);
 
@@ -145,16 +156,17 @@ final class MixStutter {
         seamRight = wetFrames == 0 ? slice[1] : lastRight;
     }
 
-    private void remember(float[] mix) {
-        if (mix.length >= history.length) {
-            System.arraycopy(mix, mix.length - history.length, history, 0, history.length);
+    private void remember(float[] mix, int from, int to) {
+        int count = to - from;
+        if (count >= history.length) {
+            System.arraycopy(mix, to - history.length, history, 0, history.length);
             historyWrite = 0;
             return;
         }
-        int first = Math.min(mix.length, history.length - historyWrite);
-        System.arraycopy(mix, 0, history, historyWrite, first);
-        System.arraycopy(mix, first, history, 0, mix.length - first);
-        historyWrite = (historyWrite + mix.length) % history.length;
+        int first = Math.min(count, history.length - historyWrite);
+        System.arraycopy(mix, from, history, historyWrite, first);
+        System.arraycopy(mix, from + first, history, 0, count - first);
+        historyWrite = (historyWrite + count) % history.length;
     }
 
     private int frames(int millis) {

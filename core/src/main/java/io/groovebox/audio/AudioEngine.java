@@ -456,8 +456,14 @@ public final class AudioEngine {
      * messages do, and the session has somewhere to send it; {@link #HERE} plays it here. Its
      * notes are routed as a loop is queued, so a track sent out or brought back is heard so from
      * the next loop on.
+     *
+     * <p>{@code fills} are the repeats over the whole mix that come round with its loop.
      */
-    public record Jam(Song song, List<PitchSynth> synths, List<Integer> channels, float masterGain) {
+    public record Jam(Song song, List<PitchSynth> synths, List<Integer> channels, float masterGain, Fills fills) {
+
+        public Jam(Song song, List<PitchSynth> synths, List<Integer> channels, float masterGain) {
+            this(song, synths, channels, masterGain, Fills.NONE);
+        }
 
         public Jam(Song song, List<PitchSynth> synths, List<Integer> channels) {
             this(song, synths, channels, 1);
@@ -469,6 +475,7 @@ public final class AudioEngine {
         public Jam {
             MixGain.requireValid(masterGain);
             Objects.requireNonNull(song, "song");
+            Objects.requireNonNull(fills, "fills");
             synths = List.copyOf(synths);
             channels = List.copyOf(channels);
             if (synths.isEmpty() || channels.isEmpty()) {
@@ -609,7 +616,7 @@ public final class AudioEngine {
     }
 
     /** A loop, from the beat of the jam it starts on; {@code lengthBeats} is how long it will actually run. */
-    private record LoopMark(double startBeat, Song song, double lengthBeats) {
+    private record LoopMark(double startBeat, Song song, double lengthBeats, Fills fills) {
     }
 
     private record Loops(LoopMark previous, LoopMark current) {
@@ -949,7 +956,7 @@ public final class AudioEngine {
             }
             renderVoices(voices, mix, gains, position, segmentStart, blockEnd, meters, heard);
             mixInBuses(mix, heard);
-            mixStutter.process(mix, position, tempo);
+            stutterMix(mix, blockEnd);
             scatter.process(mix, position, tempo);
             performance.process(mix, blockSize, tempo.bpm());
             float target = current.masterGain();
@@ -1119,6 +1126,60 @@ public final class AudioEngine {
         }
 
         /**
+         * The slice of the fill that repeats the notes at {@code now}, in beats, or 0. It lets go in the
+         * block its end is in, before what comes there is passed over as part of the repeat.
+         */
+        private double filledRepeat(double now, long blockEnd) {
+            LoopMark loop = markAt(now);
+            if (loop == null || scheduling.get() != PLAYING) {
+                return 0;
+            }
+            for (Fill fill : loop.fills().now()) {
+                if (fill.kind() != Fill.Kind.BEAT_REPEAT) {
+                    continue;
+                }
+                double pass = passAt(loop, fill, now);
+                if (now >= pass + fill.at() && tempo.frameAt(pass + fill.end()) >= blockEnd) {
+                    return fill.slice();
+                }
+            }
+            return 0;
+        }
+
+        /** The beat that the pass of {@code fill}'s beats {@code now} falls in began at. */
+        private static double passAt(LoopMark loop, Fill fill, double now) {
+            return loop.startBeat() + Math.floor((now - loop.startBeat()) / fill.every()) * fill.every();
+        }
+
+        /**
+         * The mix through the stutter, and any fill that stutters taken up at its own frame: the first
+         * slice of it has played by then, and is what repeats, so the repeats stay in time.
+         */
+        private void stutterMix(float[] mix, long blockEnd) {
+            int from = 0;
+            double now = tempo.beatAt(position);
+            LoopMark loop = markAt(now);
+            if (loop != null && scheduling.get() == PLAYING) {
+                for (Fill fill : loop.fills().now()) {
+                    if (fill.kind() != Fill.Kind.STUTTER) {
+                        continue;
+                    }
+                    double pass = passAt(loop, fill, now);
+                    double first = pass + fill.at() + fill.slice();
+                    long frame = tempo.frameAt(first);
+                    if (first >= pass + fill.end() || frame < position + from || frame >= blockEnd) {
+                        continue;
+                    }
+                    int at = (int) (frame - position);
+                    mixStutter.process(mix, from, at, position + from, tempo);
+                    mixStutter.triggerUntil(fill.slice(), pass + fill.end());
+                    from = at;
+                }
+            }
+            mixStutter.process(mix, from, blockSize, position + from, tempo);
+        }
+
+        /**
          * Takes up a beat repeat asked for since the last block, or lets it go, and lines up the repeats
          * due in this block. The slice is the one of the grid this block starts in, so the repeat is
          * in time from its first pass; the rest of that slice plays as it happens, and only then does
@@ -1127,7 +1188,8 @@ public final class AudioEngine {
          */
         private void updateBeatRepeat(long blockEnd) {
             double now = tempo.beatAt(position);
-            double wanted = beatRepeatRequested;
+            // a hand on the pad comes before a fill
+            double wanted = beatRepeatRequested > 0 ? beatRepeatRequested : filledRepeat(now, blockEnd);
             if (wanted != beatRepeatBeats) {
                 boolean held = beatRepeatBeats > 0;
                 repeats.clear();
@@ -1276,7 +1338,7 @@ public final class AudioEngine {
                     return;
                 }
                 queue(jam, loop.startBeat(), length, wanted);
-                setLength(loop, jam.song(), wanted);
+                setLength(loop, jam, wanted);
                 return;
             }
             double end = Math.max(1.0, Math.ceil(into / wanted)) * wanted;
@@ -1288,7 +1350,7 @@ public final class AudioEngine {
             if (externalMelody != null) {
                 externalMelody.removeIf(note -> note.startBeat() >= cut);
             }
-            setLength(loop, jam.song(), end);
+            setLength(loop, jam, end);
         }
 
         /**
@@ -1315,6 +1377,8 @@ public final class AudioEngine {
             double end = loop.startBeat() + loop.lengthBeats();
             hits.removeIf(hit -> hit.beat() >= now && hit.beat() < end);
             queue(jam, loop.startBeat(), into, loop.lengthBeats(), true);
+            // the loop is still the one that began, but with the fills of the jam taken
+            loops = new Loops(loops.previous(), new LoopMark(loop.startBeat(), loop.song(), loop.lengthBeats(), jam.fills()));
             Song song = jam.song();
             Set<Object> kept = new HashSet<>();
             for (int track = 0; track < song.tracks().size(); track++) {
@@ -1354,9 +1418,9 @@ public final class AudioEngine {
             return channel != null ? channel : track;
         }
 
-        private void setLength(LoopMark loop, Song song, double lengthBeats) {
+        private void setLength(LoopMark loop, Jam jam, double lengthBeats) {
             nextLoopBeat = loop.startBeat() + lengthBeats;
-            loops = new Loops(loops.previous(), new LoopMark(loop.startBeat(), song, lengthBeats));
+            loops = new Loops(loops.previous(), new LoopMark(loop.startBeat(), jam.song(), lengthBeats, jam.fills()));
         }
 
         private void compileNextLoop(Jam jam) {
@@ -1364,7 +1428,7 @@ public final class AudioEngine {
             double lengthBeats = lengthOf(jam.song());
             queue(jam, loopStart, 0.0, lengthBeats);
             nextLoopBeat = loopStart + lengthBeats;
-            loops = new Loops(loops.current(), new LoopMark(loopStart, jam.song(), lengthBeats));
+            loops = new Loops(loops.current(), new LoopMark(loopStart, jam.song(), lengthBeats, jam.fills()));
         }
 
         /** A loop's length in beats, never less than a frame at the tempo now, so a loop always moves on. */

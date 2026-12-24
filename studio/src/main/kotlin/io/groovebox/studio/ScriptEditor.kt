@@ -68,6 +68,8 @@ class ScriptEditor {
     private var sections: List<TrackSection> = emptyList()
     private var gains: Map<String, ScriptKnob> = emptyMap()
     private var roomForGain: Map<String, Pair<Int, String>> = emptyMap()
+    private var filter: ScriptKnob? = null
+    private var roomForFilter: Pair<Int, String>? = null
     // a number written by a hand on a fader does not unfold the code it is in
     private var writing = false
     private var bands: Map<String, TrackBand> = emptyMap()
@@ -84,7 +86,7 @@ class ScriptEditor {
             arrange()
         }
 
-    /** The names of the tracks the script makes, as it stands. */
+    /** The names of the tracks the script makes, as it stands, and of its master if it has one. */
     val tracks: Set<String> get() = sections.map { it.name }.toSet()
 
     /** The names of the tracks whose code is folded away. */
@@ -191,6 +193,15 @@ class ScriptEditor {
         return gains[track]
     }
 
+    /** Whether the script has a number for the filter over the mix, or room for one. */
+    val hasFilter: Boolean get() = filter != null || roomForFilter != null
+
+    /** The number of the filter over the mix in the script; if there is none but [add], an open one is written. */
+    fun filter(add: Boolean = false): ScriptKnob? {
+        if (add && filter == null) roomForFilter?.let { (at, code) -> replace(at, at, code) }
+        return filter
+    }
+
     private fun replace(start: Int, end: Int, with: String) {
         val longer = with.length - (end - start)
         fun moved(at: Int) = if (at >= end) at + longer else minOf(at, start + with.length)
@@ -210,15 +221,15 @@ class ScriptEditor {
 
     /**
      * Lights up the places in [next], as [trail] says they are now, until the next call. It is
-     * called on every frame, and only the words that changed are styled again. The gain of [fader],
-     * the track whose fader is in hand, is lit as the number of a knob is.
+     * called on every frame, and only the words that changed are styled again. The number of [fader],
+     * the one in hand on the pads, is lit as the number of a knob is.
      */
-    fun glow(next: Map<Place, Glow>, trail: TextTrail?, fader: String? = null) {
+    fun glow(next: Map<Place, Glow>, trail: TextTrail?, fader: ScriptKnob? = null) {
         val sounding = if (trail == null) emptyList() else next.entries.sortedBy { it.value }.mapNotNull { (place, glow) ->
             trail.now(place)?.let { Span(it.start, it.end, glow.style) }
         }
         // and the number of the knob in hand
-        val lit = sounding + listOfNotNull((knobs.pointedAt ?: gains[fader])?.let { Span(it.start, it.end, TURNED) })
+        val lit = sounding + listOfNotNull((knobs.pointedAt ?: fader)?.let { Span(it.start, it.end, TURNED) })
         if (lit == glows) return
         val changed = (lit - glows.toSet()) + (glows - lit.toSet())
         glows = lit
@@ -247,8 +258,10 @@ class ScriptEditor {
             start = end + 1
         }
         sections = TrackSections.of(text, spans)
-        gains = sections.mapNotNull { ScriptKnobs.gain(text, spans, it) }.associateBy { it.track }
-        roomForGain = sections.filter { it.name !in gains }
+        filter = ScriptKnobs.filter(text, spans, sections)
+        roomForFilter = if (filter == null) ScriptKnobs.roomForFilter(text, spans, sections) else null
+        gains = sections.filterNot { it.master }.mapNotNull { ScriptKnobs.gain(text, spans, it) }.associateBy { it.track }
+        roomForGain = sections.filter { !it.master && it.name !in gains }
             .mapNotNull { section -> ScriptKnobs.roomForGain(text, spans, section)?.let { section.name to it } }.toMap()
         arrange()
     }

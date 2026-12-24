@@ -1,6 +1,7 @@
 package io.groovebox.live
 
 import io.groovebox.live.fx.FX
+import io.groovebox.live.fx.FXMap
 import io.groovebox.live.melody.C
 import io.groovebox.live.melody.Intervals.minor
 import io.groovebox.live.melody.Scale
@@ -16,6 +17,7 @@ import io.groovebox.live.pattern.sample
 import io.groovebox.live.pattern.synth
 import io.groovebox.live.pattern.track
 import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertThrows
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 
@@ -96,5 +98,26 @@ class JamTest {
         assertEquals(0.8f, jam.tracks[0].gain)
         assertEquals(2, jam.tracks[0].notes.size)
         assertEquals(emptyList<Note>(), jam.tracks[1].notes)
+    }
+
+    @Test
+    fun theMasterHasTheEffectsOverTheWholeMixAndASecondBlockAddsToIt() {
+        val sweep = LFO(0.2, 0.5, 8)
+        val jam = jam(beats = 16) {
+            master { djf(sweep); stutter(times = 4, at = 15) }
+            master { dub(0.3) }
+        }
+        assertEquals(FXMap(
+            "djf" to FX("djf", "cutoff" to Value.Dynamic(sweep)),
+            "stutter" to FX("stutter", "times" to Value.Fixed(4), "length" to Value.Fixed(1), "at" to Value.Fixed(15)),
+            "dub" to FX("dub", "amount" to Value.Fixed(0.3)),
+        ), jam.master)
+        assertTrue(jam(beats = 16) { }.master.isEmpty())
+    }
+
+    @Test
+    fun aTrackIsNotCalledMasterBesideTheMaster() {
+        assertEquals("master", jam { track("master") }.tracks.single().name)
+        assertThrows(IllegalArgumentException::class.java) { jam { track("master"); master { dub(0.3) } } }
     }
 }

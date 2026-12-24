@@ -1,6 +1,7 @@
 package io.groovebox.studio
 
 import io.groovebox.live.engine.Knob
+import io.groovebox.live.engine.KnobTurn
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertTrue
@@ -117,6 +118,46 @@ class ScriptKnobsTest {
         // a line further down than the knobs may be as long as it likes
         assertTrue(KnobPlan.of(6, short + 200, 900.0, 17.0, 8.0).beside)
         assertFalse(KnobPlan.of(6, listOf(200) + short, 900.0, 17.0, 8.0).beside)
+    }
+
+    @Test
+    fun theMasterHasAKnobToEachOfItsEffectsNamedOrNot() {
+        val text = """
+            master {
+                djf(0.3)
+                dub(amount = 0.2)
+                crush(LFO(0.1, 0.4, 8))
+                talkbox(0.25)
+                scatter(chance = 0.1 + 0.2)
+                stutter(4, at = 15)
+            }
+        """.trimIndent()
+        val knobs = knobs(text)
+        assertEquals(listOf(
+            KnobTurn.FILTER to "0.3", Knob.Master("dub", "amount") to "0.2", Knob.Master("talkbox", "vowel") to "0.25",
+            Knob.Master("stutter", "times") to "4", Knob.Master("stutter", "at") to "15",
+        ), knobs.map { it.knob to text.substring(it.start, it.end) })
+        assertEquals(listOf("LP 2.7 kHz", "0.20", "e", "4", "15"), knobs.map { it.range.read(it.value.toDouble()) })
+        assertEquals("0.500", knobs.first().range.written(0.49), "the middle catches the hand")
+        assertEquals(Knob.Effect("djf", "cutoff"), knobs("track(\"master\") { djf(cutoff = 0.3) }").single().knob, "a track is a track")
+    }
+
+    @Test
+    fun aScriptWithNoFilterOverItsMixHasRoomForAnOpenOne() {
+        assertEquals("x\n\nmaster {\n    djf(cutoff = 0.5)\n}\n", given("x"))
+        assertEquals("x\n\nmaster {\n    djf(cutoff = 0.5)\n}\n", given("x\n"))
+        assertEquals("master {\n    djf(cutoff = 0.5)\n  dub(0.2)\n}".replace("    djf", "  djf"), given("master {\n  dub(0.2)\n}"))
+        assertEquals("master { djf(cutoff = 0.5); dub(0.2) }", given("master { dub(0.2) }"))
+        assertEquals(null, given("master { djf(LFO(0.1, 0.5, 8)) }"), "it is worked out, so it is not the hand's")
+        assertEquals("// master { djf(0.2) }\n\nmaster {\n    djf(cutoff = 0.5)\n}\n", given("// master { djf(0.2) }"))
+        // and once it is there it is the pad's
+        val text = given("track(\"a\") { djf(0.1) }")!!
+        assertEquals(0.5, ScriptKnobs.filter(text, KotlinHighlighter.spans(text), TrackSections.of(text))!!.value)
+    }
+
+    private fun given(text: String): String? {
+        val (at, code) = ScriptKnobs.roomForFilter(text, KotlinHighlighter.spans(text), TrackSections.of(text)) ?: return null
+        return text.substring(0, at) + code + text.substring(at)
     }
 
     private fun knobs(text: String) = ScriptKnobs.of(text, KotlinHighlighter.spans(text), TrackSections.of(text).single())

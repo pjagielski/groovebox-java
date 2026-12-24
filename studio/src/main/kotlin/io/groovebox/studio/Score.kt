@@ -1,5 +1,6 @@
 package io.groovebox.studio
 
+import io.groovebox.live.JamBuilder
 import io.groovebox.live.LiveJam
 import io.groovebox.session.EngineSource
 import javafx.scene.control.ScrollPane
@@ -10,7 +11,8 @@ import kotlin.math.floor
 /**
  * The script as a score: the bars of the loop along the top, and over the code of each track a band
  * with its notes. A track the script does not make by name, such as the drums of a pattern at the
- * top of the script, has no code of its own to be over, and its band stands under the ruler.
+ * top of the script, has no code of its own to be over, and its band stands under the ruler. The
+ * script's `master { }` has a band as a track has, with its effects in place of notes.
  */
 class Score(private val editor: ScriptEditor) {
     private val ruler = BarRuler()
@@ -40,7 +42,7 @@ class Score(private val editor: ScriptEditor) {
         jam = next
         chords = BarChords.of(next)
         val made = editor.tracks
-        val notes = TrackNotes.of(next)
+        val notes = TrackNotes.of(next) + listOfNotNull(TrackNotes.master(next))
         val before = bands
         bands = notes.associate { track ->
             val inCode = track.name in made
@@ -58,6 +60,8 @@ class Score(private val editor: ScriptEditor) {
         val now = beat - floor(beat / jam.lengthBeats) * jam.lengthBeats
         ruler.show(chords, if (beat < 0) -1 else floor(now / jam.beatsPerBar).toInt(), colours)
         for (lane in 0 until lanes.lanes()) bands[lanes.laneName(lane)]?.refresh(beat, chords, lanes.muted(lane), colours)
+        // the mix is no lane of the engine's, and has no mute
+        if (jam.master.isNotEmpty()) bands[JamBuilder.MASTER]?.refresh(beat, chords, false, colours)
     }
 
     private fun looseBands(next: List<TrackBand>) {

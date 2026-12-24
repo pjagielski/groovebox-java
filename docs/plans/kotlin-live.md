@@ -378,10 +378,17 @@ Done in phase 2 so far (the studio plays scripts):
   everything else until the studio closes. A pattern of steps with no length, `repeat(0)`, fails
   at once.
 
-- The master filter is the box's (`PerformanceFx`), on a pad of its own beside the master's: a
-  low-pass to the left of the middle, a high-pass to the right. It is played by hand and is not in
-  the script, and unlike the box's it stays where it is through a stop. The engine page's switch
-  turns the same one.
+- The effects over the whole mix are the box's performance pads, in a `master { }` of the script:
+  `djf`, `dub`, `crush`, `dirty`, `talkbox` and `scatter`, each a number from 0 to 1 or an `LFO`, and
+  `stutter(times, at, length)` and `beatRepeat(times, at, length)`, which come round with the loop
+  and are its last beat unless told where. The block has a band and knobs as a track has, and its
+  numbers are heard at once when turned.
+- The two repeats start and end on their beats in the engine itself (`Fill`), as a studio that told
+  it when would be late by the audio buffer. The first slice plays, and is what repeats.
+- The filter has a pad of its own beside the master's, which turns the number of `djf`, and writes a
+  `master { }` at the end of a script that has none. The engine page's switch turns the same one.
+  A filter that an `LFO` moves is only shown there.
+- There is one stutter and one beat repeat to a script.
 
 Still open: `packageApp` for the studio, put off for now. Its runtime needs `jdk.management` too,
 for what a script allocates.
@@ -436,5 +443,5 @@ publishes through `live-engine`, and draws the real scope and engine. Done when,
 | F. Loop lookahead | merged (50649e1): the next loop's jam is settled 300 ms before its boundary; a late jam with notes to render plays a loop later, one without plays on time |
 | E. Bench | merged (48db271): `:bench:bench`, `:bench:benchAll`, `-Ppunkt`; 93 ms buffer with ZGC, no heap cap |
 | Phase 1 | done; all six merged into `kotlin-live` |
-| Phase 2 | in progress: the studio plays scripts on the real host and engine; the bench shows no dropout; a script that never ends is stopped; the master filter is the box's; packaging left, put off |
+| Phase 2 | in progress: the studio plays scripts on the real host and engine; the bench shows no dropout; a script that never ends is stopped; the effects over the mix are in the script; packaging left, put off |
 | Phase 3 | not started |

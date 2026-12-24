@@ -22,6 +22,9 @@ import kotlin.math.floor
  * The whole jam is played at [masterGain], which is 1 but where nothing is to be heard, as when the
  * engine is measured on a real device: at 0 everything is rendered all the same.
  *
+ * Where the effects over the whole mix stand is told to [master], as they are the session's and not
+ * a synth's: each time they change, which for a computed one is as often as [follow] is called.
+ *
  * [follow] is called from a timer while playing, everything else from the studio; both may run
  * at once.
  */
@@ -29,6 +32,7 @@ class JamFollower(
     private val stepsPerBeat: Int = STEPS_PER_BEAT,
     recordings: Recordings = Recordings(),
     private val masterGain: Float = 1f,
+    private val master: (MasterSettings) -> Unit = {},
 ) {
     private val lock = Any()
     private val bridge = JamBridge(recordings)
@@ -42,6 +46,7 @@ class JamFollower(
     private var heard: CompiledJam = newest
     private var appliedJam: CompiledJam? = null
     private var appliedStep = Long.MIN_VALUE
+    private var appliedMaster: MasterSettings? = null
 
     // the beat counted from the start of playing: the engine's position is within its loop
     private var loopsBefore = 0.0
@@ -53,13 +58,16 @@ class JamFollower(
     }
 
     private fun jamOf(compiled: CompiledJam) =
-        compiled.jam(::pageMutes).let { AudioEngine.Jam(it.song(), it.synths(), it.channels(), masterGain) }
+        compiled.jam(::pageMutes).let { AudioEngine.Jam(it.song(), it.synths(), it.channels(), masterGain, it.fills()) }
 
     /** The engine's jam as it is now, read by the engine on every block. */
     val jams: Supplier<AudioEngine.Jam> = Supplier { current.get() }
 
     /** The jam that is heard, or was last. */
     val sounding: LiveJam get() = heard.source
+
+    /** Where the effects over the mix would stand if the newest jam began now. */
+    fun masterAtStart(): MasterSettings = newest.master.at(0.0)
 
     /** The newest jam, compiled. */
     val compiled: CompiledJam get() = newest
@@ -124,6 +132,12 @@ class JamFollower(
 
     private fun apply(beat: Double) {
         val step = floor(beat * stepsPerBeat).toLong()
+        // the mix's effects glide, and a filter swept in steps of a sixteenth is heard as steps
+        if (heard !== appliedJam || heard.master.moves) {
+            val now = heard.master.at(beat)
+            if (now != appliedMaster) master(now)
+            appliedMaster = now
+        }
         val moved = heard !== appliedJam || (heard.moves && step != appliedStep)
         if (!moved) return
         heard.applyAt(beat)

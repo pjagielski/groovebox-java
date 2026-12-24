@@ -18,7 +18,8 @@ class FakeLiveEngine : LiveEngine {
     var takenNow = 0
         private set
 
-    override var filter = LiveEngine.FILTER_OFF
+    override val filter: Double
+        get() = MasterPart(newest()).at(beat).filter.let { if (it == MasterSettings.OFF) LiveEngine.FILTER_OFF else it }
 
     private var beat = 0.0
     private val muted = mutableSetOf<Int>()

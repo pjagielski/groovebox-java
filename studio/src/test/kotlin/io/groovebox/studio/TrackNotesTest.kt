@@ -2,6 +2,7 @@ package io.groovebox.studio
 
 import io.groovebox.live.jam
 import io.groovebox.live.melody.C
+import io.groovebox.live.param.LFO
 import io.groovebox.live.pattern.Synth
 import io.groovebox.live.pattern.TimeVarMidiNote
 import io.groovebox.live.pattern.clap
@@ -81,5 +82,14 @@ class TrackNotesTest {
         assertFalse(note.sounds(0.4, 4.0, 0.4))
         assertTrue(note.sounds(0.4, 4.0, 4.4))
         assertFalse(note.sounds(0.5, 4.0, 4.5))
+    }
+
+    @Test
+    fun theMastersBandHasARowToEachEffectThatIsOnForAsLongAsItIs() {
+        val jam = jam(beats = 16) { master { djf(0.5); dub(0.2); crush(LFO(0, 0.4, 8)); dirty(0); stutter(4); beatRepeat(2, at = 7, length = 2) } }
+        val rows = TrackNotes.master(jam)!!.drums.associate { row -> row.name to row.hits.single().let { it.beat to it.length } }
+        assertEquals(mapOf("dub" to (0.0 to 16.0), "crush" to (0.0 to 16.0), "stutter" to (15.0 to 1.0), "beatRepeat" to (7.0 to 2.0)), rows)
+        assertEquals("beatRepeat", TrackNotes.master(jam)!!.sounding(24.0, listOf("", "", "", "")))
+        assertEquals(null, TrackNotes.master(jam(beats = 16) { }))
     }
 }

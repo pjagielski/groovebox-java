@@ -119,8 +119,8 @@ class KnobNode(private val turned: (String) -> Unit, private val released: () ->
         g.strokeArc(INSET, INSET, DIAL - 2 * INSET, DIAL - 2 * INSET, START, -SWEEP, ArcType.OPEN)
         g.stroke = ARC
         // from nothing, which for a range below zero too is not its lower end
-        val from = if (range.min < 0) range.position(0.0) else 0.0
-        g.strokeArc(INSET, INSET, DIAL - 2 * INSET, DIAL - 2 * INSET, START - SWEEP * from, -SWEEP * (at - from), ArcType.OPEN)
+        val from = range.centre?.let(range::position) ?: if (range.min < 0) range.position(0.0) else 0.0
+        if (at != from || range.centre == null) g.strokeArc(INSET, INSET, DIAL - 2 * INSET, DIAL - 2 * INSET, START - SWEEP * from, -SWEEP * (at - from), ArcType.OPEN)
         g.fill = colours.dial
         g.fillOval(middle - FACE, middle - FACE, 2 * FACE, 2 * FACE)
         if (isFocused) {

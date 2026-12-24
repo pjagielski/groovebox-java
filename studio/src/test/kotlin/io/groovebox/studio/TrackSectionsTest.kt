@@ -48,5 +48,13 @@ class TrackSectionsTest {
         assertEquals(emptyList<Any>(), lines(""))
     }
 
+    @Test
+    fun theMasterIsASectionAmongTheTracksAndEndsAsTheyDo() {
+        val text = "track(\"a\") {\n  // master {\n}\n\nmaster {\n  dub(0.2)\n}\ntrack(\"b\") { }"
+        assertEquals(listOf(Triple("a", 0, 2), Triple("master", 4, 6), Triple("b", 7, 7)), lines(text))
+        assertEquals(listOf(false, true, false), TrackSections.of(text).map { it.master })
+        assertEquals(listOf(Triple("master", 0, 1), Triple("b", 3, 3)), lines("master {\n  dub(0.2)\n\ntrack(\"b\") { }"))
+    }
+
     private fun lines(text: String) = TrackSections.of(text).map { Triple(it.name, it.first, it.last) }
 }

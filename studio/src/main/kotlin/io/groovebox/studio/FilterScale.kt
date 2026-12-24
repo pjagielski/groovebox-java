@@ -31,13 +31,11 @@ object FilterScale {
     }
 }
 
-/** The filter of [engine] as the engine page switches it: the same one the pad turns. */
-class EngineFilter(private val engine: LiveEngine) : MasterFilter {
+/** The filter of [engine] as the engine page switches it: it is the script's, so [turn] is to change it there. */
+class EngineFilter(private val engine: LiveEngine, private val turn: (Double) -> Unit) : MasterFilter {
     override fun position() = engine.filter
 
-    override fun toggle() {
-        engine.filter = if (engine.filter == FilterScale.OFF) FilterScale.SWITCHED_ON else FilterScale.OFF
-    }
+    override fun toggle() = turn(if (engine.filter == FilterScale.OFF) FilterScale.SWITCHED_ON else FilterScale.OFF)
 
-    override fun tells() = "Toggle a 600 Hz low-pass over everything. The filter pad turns it"
+    override fun tells() = "Toggle a 600 Hz low-pass over everything, in the script's master { }. The filter pad turns it"
 }
