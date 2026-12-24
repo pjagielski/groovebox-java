@@ -150,6 +150,9 @@ object EffectNames {
     /** Every effect a script may use, in order. */
     fun known(): List<String> = (effects.keys + CHOP).sorted()
 
+    /** Every param of the effect [name], in order, or none for one there is not. */
+    fun params(name: String): List<String> = if (name == CHOP) listOf(CHOP) else effects[name]?.params.orEmpty().sorted()
+
     /** How many times a beat the [values] of a `chop` gate a note, checked. */
     fun chop(values: Map<String, Float>): Float {
         val unknown = values.keys - CHOP

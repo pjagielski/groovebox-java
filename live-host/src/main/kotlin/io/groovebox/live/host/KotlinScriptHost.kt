@@ -39,7 +39,8 @@ import kotlin.time.Duration.Companion.seconds
  *
  * The first compile in a JVM loads and JITs the compiler and takes seconds; with [warmUp] the
  * host compiles a small script at once, on its thread, so that the first one a person asks for
- * is a warm one. A request made during the warm-up waits for it.
+ * is a warm one. A request made during the warm-up waits for it. What can be written where is worked
+ * out beside all that, by a [Completer].
  */
 class KotlinScriptHost(warmUp: Boolean = true, private val limit: Duration = 2.seconds) : ScriptHost {
     private val host = BasicJvmScriptingHost()
@@ -49,6 +50,8 @@ class KotlinScriptHost(warmUp: Boolean = true, private val limit: Duration = 2.s
     private val thread: ExecutorService = Executors.newSingleThreadExecutor { runnable ->
         Thread(runnable, "live-script-host").apply { isDaemon = true }
     }
+
+    private val completer = Completer()
 
     // the one request waiting for the thread, if any; the thread takes whatever is here when it
     // gets to it, so a request replaced before then is never compiled
@@ -61,6 +64,8 @@ class KotlinScriptHost(warmUp: Boolean = true, private val limit: Duration = 2.s
         if (warmUp) {
             thread.execute {
                 val result = run(WARM_UP)
+                // the completion's part of the compiler is another, and as cold
+                completer.warmUp(WARM_UP)
                 warmedUp.complete((result as? Evaluation.Success)?.timings)
             }
         } else {
@@ -82,7 +87,10 @@ class KotlinScriptHost(warmUp: Boolean = true, private val limit: Duration = 2.s
         return request.result
     }
 
+    override fun complete(source: String, offset: Int): CompletableFuture<List<Suggestion>> = completer.ask(source, offset)
+
     override fun close() {
+        completer.close()
         // Not shutdownNow: an interrupt that lands while the compiler reads a jar closes the
         // channel the compiler shares across the JVM, and every host after that fails to find even
         // the standard library. The compile in hand finishes on its daemon thread, and nothing

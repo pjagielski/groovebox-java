@@ -633,3 +633,37 @@
 .studio.light .loose-bands, .studio.light .loose-bands > .viewport {
     -fx-background-color: #fbfaf7;
 }
+
+.completion {
+    -fx-background-color: -look-ink;
+    -fx-background-radius: 6;
+    -fx-border-color: -look-quiet-ink;
+    -fx-border-radius: 6;
+    -fx-padding: 4;
+}
+
+.completion-row {
+    -fx-padding: 0 9 0 9;
+    -fx-background-radius: 4;
+    -fx-cursor: hand;
+}
+
+.completion-row.picked {
+    -fx-background-color: -look-play;
+}
+
+.completion-name {
+    -fx-text-fill: #f1efe8;
+    -fx-font-family: "Consolas", monospace;
+    -fx-font-size: 14px;
+}
+
+.completion-signature {
+    -fx-text-fill: #a9a79e;
+    -fx-font-family: "Consolas", monospace;
+    -fx-font-size: 12px;
+}
+
+.completion-row.picked .completion-signature {
+    -fx-text-fill: #f1efe8;
+}

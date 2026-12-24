@@ -167,6 +167,8 @@ class Studio : Application() {
         val path = parameters.unnamed.firstOrNull { it !in setOf(FAKE, SILENT, LIGHT) }?.let { Path.of(it) }
         if (path != null) open(path) else show(ScriptFiles.sample(), null)
         editor.area.textProperty().addListener { _, _, _ -> title() }
+        editor.completion.suggest = host::complete
+        editor.completion.names = KnownNames()::of
         editor.knobs.onRelease = {
             released = it
             settleAt = 0L
@@ -266,7 +268,8 @@ class Studio : Application() {
             Menu("File", null, item("Open…", OPEN, ::chooseAndOpen), item("Save", SAVE) { save(saveAs = false) },
                 item("Save as…", SAVE_AS) { save(saveAs = true) }),
             Menu("Edit", null, item("Undo", UNDO) { editor.area.undo() }, item("Redo", REDO) { editor.area.redo() },
-                SeparatorMenuItem(), item("Comment lines", COMMENT) { editor.toggleComments() }),
+                SeparatorMenuItem(), item("Comment lines", COMMENT) { editor.toggleComments() },
+                item("Complete", CompletionPopup.OPEN) { editor.completion.open() }),
             Menu("Playback", null, item("Play or stop", PLAY, ::playOrStop), SeparatorMenuItem(),
                 item("Evaluate", EVALUATE) { evaluate(takeNow = false) }, item("Take now", TAKE_NOW) { evaluate(takeNow = true) }),
             Menu("Examples", null, *ScriptFiles.EXAMPLES.map { (name, title) ->
@@ -398,6 +401,7 @@ class Studio : Application() {
      * is playing already, and nothing is said of it unless it does not.
      */
     private fun evaluate(takeNow: Boolean, turned: ScriptKnob? = null) {
+        if (turned == null) editor.completion.close()
         val evaluation = ++evaluations
         if (turned == null) status.text = "Evaluating…"
         sent = editor.text

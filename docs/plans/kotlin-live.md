@@ -344,7 +344,7 @@ Done in phase 2 so far (the studio plays scripts):
   their numbers are on, in as many groups as that takes (`KnobPlan`). Where the lines are long they
   stand in two columns, by the top of the track, or under the code.
 - Ctrl+. plays and stops, and so does Space when the script is not what is typed into. There is no
-  pause: the engine starts a jam from its first beat. Ctrl+Space is left for completion.
+  pause: the engine starts a jam from its first beat.
 - `studioShot` takes `-Ppage`, `-Pmute`, `-Psize`, `-Pfold=<track>`, `-Pturn=<track>/<knob>` and
   `-Pshot=<file name>` too.
 
@@ -408,7 +408,20 @@ publishes through `live-engine`, and draws the real scope and engine. Done when,
 
 ## Phase 3: in parallel again
 
-- **Completion**: the spike from decision 6, then the winner in the editor.
+- **Completion**: done, with `kotlin-scripting-ide-services`. In the spike it knew the scripts'
+  receiver, imports and types as it is, read past errors, and answered in 0.1 to 0.5 s in this JVM,
+  beside a compile and with no more memory after sixty questions; it needs a new compiler object for each
+  question, as one asked twice fails. JetBrains' LSP was not tried after that: it is a process of its
+  own that would have to be taught the script definition. The library stands on Kotlin's old front
+  end (K1), so a later Kotlin may drop it.
+  - `ScriptHost.complete` asks it on a thread of its own (`Completer`), so an evaluation never waits.
+    The editor sends the script without the word and without the other tracks, which halves the time,
+    and narrows the answer itself as the word is typed (`CompletionPopup`, `Suggestions`).
+  - The list opens after a dot and with Ctrl+Space, the DSL's names and the script's own first. In a
+    string that names a synth, a sample, a loop, an effect or a param it lists the engine's names and
+    the recordings in the script's folders (`KnownNames`), which the compiler knows nothing of.
+  - In the bench thirty evaluations with a question every third of a second beside them left the same 63 of
+    93 ms queued as with nothing compiling.
 - **Knobs from code**: a `knob("cutoff", 200..4000)` in a script shows a knob in the studio, with
   a range of its own or for a number used in many places. The numbers written out have knobs
   already.
@@ -447,4 +460,4 @@ publishes through `live-engine`, and draws the real scope and engine. Done when,
 | E. Bench | merged (48db271): `:bench:bench`, `:bench:benchAll`, `-Ppunkt`; 93 ms buffer with ZGC, no heap cap |
 | Phase 1 | done; all six merged into `kotlin-live` |
 | Phase 2 | in progress: the studio plays scripts on the real host and engine; the bench shows no dropout; a script that never ends is stopped; the effects over the mix are in the script; packaging left, put off |
-| Phase 3 | not started |
+| Phase 3 | started: completion is in the editor |

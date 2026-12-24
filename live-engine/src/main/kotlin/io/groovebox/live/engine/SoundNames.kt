@@ -45,6 +45,8 @@ object DrumNames {
     // by the name with case, dashes and underscores gone, so every way of writing it is one
     private val box = Drum.entries.associateBy { normal(it.name) } + mapOf("hat" to Drum.CLOSED_HAT)
 
+    private val VOICES = listOf("kick", "fatKick", "snare", "clap", "closedHat", "openHat")
+
     // the part of a sample's file name before its first underscore
     private val stems = mapOf(
         "bd" to Drum.KICK, "kick" to Drum.KICK,
@@ -55,9 +57,12 @@ object DrumNames {
         "oh" to Drum.OPEN_HAT,
     )
 
+    /** The names that are whole ones: the box's, then punkt's stems, each a drum with nothing after it. */
+    fun names(): List<String> = (VOICES + stems.keys.sorted()).distinct()
+
     /** What an error lists: the box's names, then punkt's stems. */
     fun known(): List<String> =
-        listOf("kick", "fatKick", "snare", "clap", "closedHat", "openHat") + stems.keys.sorted().map { "${it}_*" }
+        VOICES + stems.keys.sorted().map { "${it}_*" }
 
     /** The drum [name] plays; an unknown name fails with the names there are. */
     fun drum(name: String): Drum =

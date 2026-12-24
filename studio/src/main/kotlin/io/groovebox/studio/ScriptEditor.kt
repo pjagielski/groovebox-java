@@ -37,7 +37,8 @@ import kotlin.math.abs
  * The code: a RichTextFX [CodeArea] with Kotlin colours, line numbers, and the diagnostics of the
  * last evaluation underlined in the text, marked in the gutter and told under the mouse. Ctrl+/
  * comments out the line or the selected lines, and takes the comments off again. While a jam plays,
- * the words its notes are written at glow as they sound.
+ * the words its notes are written at glow as they sound. What can be written next is offered in a
+ * [CompletionPopup].
  *
  * It is laid out as a score: over the code of each track is room for the track's band, given with
  * [showBands], and the code under a band can be folded away; beside the code are knobs to its
@@ -68,6 +69,10 @@ class ScriptEditor {
     private val lineNumbers = LineNumberFactory.get(area)
 
     private var sections: List<TrackSection> = emptyList()
+
+    /** The list of what can be written at the caret. */
+    val completion = CompletionPopup(area, { spans }, { sections })
+
     private var gains: Map<String, ScriptKnob> = emptyMap()
     private var roomForGain: Map<String, Pair<Int, String>> = emptyMap()
     private var filter: ScriptKnob? = null
@@ -411,7 +416,8 @@ class ScriptEditor {
 
     // Tab puts in four spaces, and Enter keeps the indent of the line it breaks
     private fun indent(event: KeyEvent) {
-        if (event.isShortcutDown || event.isAltDown) return
+        // a filter of the same area gets what another has consumed: the key that picked a completion
+        if (event.isConsumed || event.isShortcutDown || event.isAltDown) return
         when (event.code) {
             KeyCode.TAB -> if (!event.isShiftDown) {
                 area.replaceSelection("    ")
@@ -430,7 +436,7 @@ class ScriptEditor {
         }
     }
 
-    private companion object {
+    internal companion object {
         /** The CSS class of the number of the knob in hand. */
         const val TURNED = "turned"
 

@@ -95,6 +95,14 @@ pace of a device and is not one.
   and are not to be offered in the studio.
 - A frame is late now and then as a script comes in, and the sound is not.
 
+### 2026-12-24, with completion beside it
+
+`zgc-8`, the studio's own host and engine on `live.live.kts`, thirty evaluations a second apart, and
+the host asked what follows a dot every 300 ms all the while: 95 questions, no failure. The queue was 62.9 ms at
+its lowest, the longest block 8.4 ms, and there was no dropout. The host for it was a throwaway.
+
+In the first seconds, while the completion warms up, the queue went down to 26.4 ms, with no dropout either.
+
 ### 2026-12-21, the harness outside the build
 
 Windows 11, JDK 25 (IntelliJ's JBR), raw synths, 30 recompiles every two seconds:

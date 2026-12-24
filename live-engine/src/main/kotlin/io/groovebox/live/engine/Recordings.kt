@@ -84,6 +84,12 @@ class Recordings(private val home: Path = Path.of("")) {
     class Shelf internal constructor(
         private val samples: Map<String, Recording>, private val home: Map<String, Recording>, private val loops: Map<String, Recording>,
     ) {
+        /** The names of the one-shots there are files for, in order. */
+        val sampleNames: List<String> get() = (samples.keys + home.keys).sorted()
+
+        /** The names of the loops, in order. */
+        val loopNames: List<String> get() = loops.keys.sorted()
+
         /**
          * The file the sample [name] is played from, or null for one the kit plays: a file in the
          * script's folders comes before a drum of that name, and one at home after it, as the kit
