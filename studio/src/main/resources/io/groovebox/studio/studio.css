@@ -410,7 +410,7 @@
     -fx-background-color: transparent;
     -fx-background-radius: 0;
     -fx-alignment: center-left;
-    -fx-padding: 0 4 0 12;
+    -fx-padding: 0 2 0 6;
     -fx-cursor: hand;
     -fx-opacity: 1;
 }
@@ -429,6 +429,21 @@
 }
 
 .band-arrow {
+    -fx-fill: #f1efe8;
+}
+
+.band-roll {
+    -fx-background-color: transparent;
+    -fx-background-radius: 4;
+    -fx-padding: 0;
+    -fx-cursor: hand;
+}
+
+.band-roll:hover, .band-roll:focused {
+    -fx-background-color: #47604f;
+}
+
+.band-roll-note {
     -fx-fill: #f1efe8;
 }
 
@@ -604,6 +619,14 @@
 
 .studio.light .band-header:hover, .studio.light .band-header:focused {
     -fx-background-color: -look-chip-off;
+}
+
+.studio.light .band-roll:hover, .studio.light .band-roll:focused {
+    -fx-background-color: #bdb9ab;
+}
+
+.studio.light .band-roll-note {
+    -fx-fill: -look-ink;
 }
 
 .studio.light .band-arrow {

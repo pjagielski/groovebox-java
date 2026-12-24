@@ -99,6 +99,7 @@ class Studio : Application() {
     private val status = Label("Ctrl+. plays and stops, Ctrl+Enter plays a change from the next loop, Ctrl+Shift+Enter at once")
     private val fileLabel = Label()
     private val light = CheckMenuItem("Light paper")
+    private val rolls = CheckMenuItem("Piano rolls").apply { accelerator = ROLLS }
     private val chips = Page.entries.associateWith { ToggleButton(it.title) }
     private val pages = StackPane()
     private var page = Page.SCORE
@@ -153,6 +154,8 @@ class Studio : Application() {
         if (!fake) preferences = Preferences.userNodeForPackage(Studio::class.java)
         light.isSelected = preferences?.getBoolean(LIGHT_KEY, false) ?: (LIGHT in parameters.unnamed)
         theme()
+        rolls.isSelected = preferences?.getBoolean(ROLLS_KEY, true) ?: true
+        score.rolls.all(rolls.isSelected)
         val scene = Scene(root, 1220.0, 860.0)
         scene.stylesheets += Studio::class.java.getResource("studio.css")!!.toExternalForm()
         scene.addEventFilter(KeyEvent.KEY_PRESSED, ::shortcut)
@@ -264,6 +267,11 @@ class Studio : Application() {
             theme()
             preferences?.putBoolean(LIGHT_KEY, light.isSelected)
         }
+        rolls.setOnAction {
+            score.rolls.all(rolls.isSelected)
+            score.layRolls()
+            preferences?.putBoolean(ROLLS_KEY, rolls.isSelected)
+        }
         val menus = MenuBar(
             Menu("File", null, item("Open…", OPEN, ::chooseAndOpen), item("Save", SAVE) { save(saveAs = false) },
                 item("Save as…", SAVE_AS) { save(saveAs = true) }),
@@ -276,7 +284,7 @@ class Studio : Application() {
                 item(title, null) { openExample(name) }
             }.toTypedArray()),
             Menu("View", null, item("Fold all tracks", FOLD) { editor.foldAll(true) },
-                item("Unfold all tracks", UNFOLD) { editor.foldAll(false) }, SeparatorMenuItem(), light),
+                item("Unfold all tracks", UNFOLD) { editor.foldAll(false) }, SeparatorMenuItem(), rolls, light),
         )
         menus.minWidth = Region.USE_PREF_SIZE
         fileLabel.styleClass += "file"
@@ -613,6 +621,7 @@ class Studio : Application() {
     private fun show(text: String, path: Path?) {
         file = path
         savedText = text
+        score.rolls.forget()
         editor.text = text
         title()
     }
@@ -678,6 +687,7 @@ class Studio : Application() {
 
         // the key the theme is kept under between starts
         private const val LIGHT_KEY = "light"
+        private const val ROLLS_KEY = "rolls"
 
         /**
          * [evaluation] as it came out once its jam was given to [publish]: a script can compile and
@@ -725,6 +735,7 @@ class Studio : Application() {
         val REDO = KeyCodeCombination(KeyCode.Z, KeyCombination.SHORTCUT_DOWN, KeyCombination.SHIFT_DOWN)
         // as in IntelliJ
         val FOLD = KeyCodeCombination(KeyCode.MINUS, KeyCombination.SHORTCUT_DOWN, KeyCombination.SHIFT_DOWN)
+        val ROLLS = KeyCodeCombination(KeyCode.P, KeyCombination.SHORTCUT_DOWN, KeyCombination.SHIFT_DOWN)
         val UNFOLD = KeyCodeCombination(KeyCode.EQUALS, KeyCombination.SHORTCUT_DOWN, KeyCombination.SHIFT_DOWN)
         val COMMENT = KeyCodeCombination(KeyCode.SLASH, KeyCombination.SHORTCUT_DOWN)
     }

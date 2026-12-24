@@ -3,7 +3,9 @@ package io.groovebox.studio
 import javafx.application.Application
 import javafx.application.Platform
 import javafx.scene.control.Button
+import javafx.scene.control.CheckMenuItem
 import javafx.scene.control.Label
+import javafx.scene.control.MenuBar
 import javafx.scene.control.ToggleButton
 import javafx.scene.image.PixelFormat
 import javafx.event.EventType
@@ -26,7 +28,8 @@ import kotlin.system.exitProcess
 object StudioShot {
     /**
      * Writes the picture to the PNG named first in [args], of the script named after it, if any,
-     * with the track `--track=<name>` gone to, `--fold=<name>` folded away, or `all`, `--mute=<name>`
+     * with the track `--track=<name>` gone to, `--fold=<name>` folded away, or `all`, the notes of
+     * `--unroll=<name>` hidden, or of `all`, `--mute=<name>`
      * muted, the knob `--turn=<track>/<name>` dragged up a little and still held, and the page `--page=<name>`
      * under the code, `--after=<ms>` of playing, in a window of `--size=<width>x<height>`.
      */
@@ -37,6 +40,7 @@ object StudioShot {
         val track = option(TRACK)
         val mute = option(MUTE)
         val fold = option(FOLD)
+        val unroll = option(UNROLL)
         val turn = option(TURN)
         val page = option(PAGE)
         val size = option(SIZE)?.split('x')?.map { it.toDouble() }
@@ -70,10 +74,17 @@ object StudioShot {
                 mute?.let { name ->
                     root.lookupAll(".track-pad-mute").map { it as ToggleButton }.first { it.accessibleText == "Mute $name" }.fire()
                 }
-                fold?.let { name ->
-                    root.lookupAll(".band-header").map { it as Button }.filter { name == "all" || it.accessibleText == name }.forEach { it.fire() }
-                }
+                // all of them by the menu, as those out of sight have no band to press
+                val view = (root.lookup(".menu-bar") as MenuBar).menus.first { it.text == "View" }.items
+                if (fold == "all") view.first { it.text == "Fold all tracks" }.fire()
+                if (unroll == "all") view.filterIsInstance<CheckMenuItem>().first { it.text == "Piano rolls" }.apply { isSelected = false }.fire()
+                fold?.let { name -> root.lookupAll(".band-header").map { it as Button }.firstOrNull { it.accessibleText == name }?.fire() }
                 page?.let { name -> root.lookupAll(".page-chip").map { it as ToggleButton }.first { it.text == name }.fire() }
+            }
+            unroll?.let { name ->
+                // once the track gone to is in sight, and its band with it
+                Thread.sleep(400)
+                Platform.runLater { (studio().root.lookup("#studio-roll-$name") as Button?)?.fire() }
             }
             turn?.let {
                 Thread.sleep(400)
@@ -106,9 +117,10 @@ object StudioShot {
     private const val MUTE = "--mute="
     private const val PAGE = "--page="
     private const val FOLD = "--fold="
+    private const val UNROLL = "--unroll="
     private const val TURN = "--turn="
     private const val SIZE = "--size="
-    private val OPTIONS = listOf(TRACK, AFTER, MUTE, PAGE, SIZE, FOLD, TURN)
+    private val OPTIONS = listOf(TRACK, AFTER, MUTE, PAGE, SIZE, FOLD, UNROLL, TURN)
 
     private fun mouse(type: EventType<MouseEvent>, y: Double) = MouseEvent(type, 0.0, y, 0.0, y, MouseButton.PRIMARY, 1,
         false, false, false, false, true, false, false, true, false, false, null)

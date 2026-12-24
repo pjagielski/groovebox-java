@@ -24,6 +24,9 @@ class Score(private val editor: ScriptEditor) {
         minHeight = 0.0
     }
     private var bands: Map<String, TrackBand> = emptyMap()
+
+    /** Which bands have their notes; [layRolls] shows a change of it. */
+    val rolls = Rolls()
     private var jam = LiveJam.silent()
     private var chords = listOf("")
 
@@ -47,10 +50,20 @@ class Score(private val editor: ScriptEditor) {
         bands = notes.associate { track ->
             val inCode = track.name in made
             val band = before[track.name]?.takeIf { (it.parent !== loose) == inCode }
-                ?: TrackBand(track.name, if (inCode) ({ editor.fold(track.name, track.name !in editor.folded) }) else null)
+                ?: TrackBand(track.name, if (inCode) ({ editor.fold(track.name, track.name !in editor.folded) }) else null) {
+                    rolls.toggle(track.name)
+                    layRolls()
+                }
             band.show(track)
             track.name to band
         }
+        layRolls()
+    }
+
+    /** Gives every band its notes or takes them, as [rolls] say, and the room it then needs. */
+    fun layRolls() {
+        bands.values.forEach { if (it.rolled != rolls.shown(it.name)) it.rolled = !it.rolled }
+        val made = editor.tracks
         looseBands(bands.values.filter { it.name !in made })
         editor.showBands(bands.filterKeys { it in made })
     }
@@ -67,7 +80,7 @@ class Score(private val editor: ScriptEditor) {
     private fun looseBands(next: List<TrackBand>) {
         loose.children.setAll(next)
         // a script with no track of its own may have many: two or three show, and the rest scroll
-        val height = next.size * (TrackBand.HEIGHT + 1)
+        val height = next.sumOf { it.tall + 1 }
         looseScroll.isManaged = next.isNotEmpty()
         looseScroll.isVisible = next.isNotEmpty()
         looseScroll.prefHeight = height

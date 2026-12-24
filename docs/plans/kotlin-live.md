@@ -332,7 +332,9 @@ Done in phase 2 so far (the studio plays scripts):
 - The script is a score (`Score`): a ruler of the loop's bars and chords, and over the code of
   each `track("name")` a band with the notes of its whole loop, the playhead and what sounds. An
   arrow folds the code away under the band, and View folds or unfolds all; an error or an edit in
-  folded code unfolds it. It is still one text in one editor: the room for the bands is made with
+  folded code unfolds it. The notes of a band are hidden by the button beside its name, or all of them
+  with View, Piano rolls (Ctrl+Shift+P), which is kept for the next start; the band is then a strip
+  with the name, and still folds (`Rolls`). It is still one text in one editor: the room for the bands is made with
   paragraph styles (`ScriptEditor.arrange`), which no undo sees. A track the script does not make
   by name has its band under the ruler.
 - Beside the code of a track are knobs to its numbers, six at most (`ScriptKnobs`): those written
@@ -345,7 +347,7 @@ Done in phase 2 so far (the studio plays scripts):
   stand in two columns, by the top of the track, or under the code.
 - Ctrl+. plays and stops, and so does Space when the script is not what is typed into. There is no
   pause: the engine starts a jam from its first beat.
-- `studioShot` takes `-Ppage`, `-Pmute`, `-Psize`, `-Pfold=<track>`, `-Pturn=<track>/<knob>` and
+- `studioShot` takes `-Ppage`, `-Pmute`, `-Psize`, `-Pfold=<track>`, `-Punroll=<track>`, `-Pturn=<track>/<knob>` and
   `-Pshot=<file name>` too.
 
 - A script plays its own recordings: `sounds("../punkt-work")` names a folder laid out as punkt's,

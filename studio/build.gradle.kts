@@ -36,7 +36,7 @@ tasks.named<JavaExec>("run") {
 // (an absolute path, or one from the studio folder),
 // -Plight shows the code on light paper, -Pcompile runs it through the real compiler (still silent),
 // -Ptrack=<name> goes to the code of that track, -Pfold=<name> folds it away, or all with "all",
-// -Pturn=<track>/<knob> drags that knob a little and holds it, -Pmute=<name> mutes one, -Ppage=<name> turns to
+// -Punroll=<name> hides the notes over it, or over all, -Pturn=<track>/<knob> drags that knob a little and holds it, -Pmute=<name> mutes one, -Ppage=<name> turns to
 // that page, -Psize=<width>x<height> sizes the window, -Pafter=<ms> plays that long first, and
 // -Pshot=<name> names the picture.
 val shot = sourceSets.create("shot") {
@@ -66,5 +66,6 @@ tasks.register<JavaExec>("studioShot") {
     providers.gradleProperty("page").orNull?.let { args("--page=$it") }
     providers.gradleProperty("size").orNull?.let { args("--size=$it") }
     providers.gradleProperty("fold").orNull?.let { args("--fold=$it") }
+    providers.gradleProperty("unroll").orNull?.let { args("--unroll=$it") }
     providers.gradleProperty("turn").orNull?.let { args("--turn=$it") }
 }

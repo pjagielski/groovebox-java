@@ -4,6 +4,7 @@ import io.groovebox.studio.BarRuler.Companion.LEFT
 import io.groovebox.studio.BarRuler.Companion.RIGHT
 import javafx.geometry.Insets
 import javafx.geometry.Pos
+import javafx.scene.Group
 import javafx.scene.canvas.Canvas
 import javafx.scene.canvas.GraphicsContext
 import javafx.scene.control.Button
@@ -14,6 +15,7 @@ import javafx.scene.layout.HBox
 import javafx.scene.layout.Region
 import javafx.scene.layout.VBox
 import javafx.scene.shape.Polygon
+import javafx.scene.shape.Rectangle
 import javafx.scene.paint.Color
 import kotlin.math.floor
 
@@ -23,9 +25,10 @@ import kotlin.math.floor
  * sounds is lit, as the words it is written at are lit in the code under the band.
  *
  * A click on the name calls [toggle], which folds the track's code away; a band with none is a track
- * the script does not make by name, and there is nothing to fold.
+ * the script does not make by name, and there is nothing to fold. The button beside the name calls
+ * [roll], which hides the notes or shows them; without them the band is a strip with the name.
  */
-class TrackBand(val name: String, toggle: (() -> Unit)?) : Region() {
+class TrackBand(val name: String, toggle: (() -> Unit)?, roll: () -> Unit) : Region() {
     private val arrow = Polygon()
     private val playing = Label().apply { styleClass += "band-playing" }
     private val header = Button().apply {
@@ -38,12 +41,21 @@ class TrackBand(val name: String, toggle: (() -> Unit)?) : Region() {
             minWidth = 12.0
             alignment = Pos.CENTER
         }
-        val named = HBox(8.0, hold, title).apply { alignment = Pos.CENTER_LEFT }
+        val named = HBox(6.0, hold, title).apply { alignment = Pos.CENTER_LEFT }
         graphic = VBox(named, playing).apply { alignment = Pos.CENTER_LEFT }
-        VBox.setMargin(playing, Insets(0.0, 0.0, 0.0, 20.0))
+        VBox.setMargin(playing, Insets(0.0, 0.0, 0.0, 18.0))
         // the band is as wide as the numbers and the letters are not, so what does not fit ends in dots
         listOf(title, playing).forEach { it.maxWidth = LEFT - 44 }
         if (toggle == null) isDisable = true else setOnAction { toggle() }
+    }
+
+    // three notes of a roll, dim while there are none to see
+    private val rollButton = Button().apply {
+        styleClass += "band-roll"
+        id = "studio-roll-$name"
+        graphic = Group(Rectangle(0.0, 6.0, 5.0, 2.5), Rectangle(4.0, 0.0, 5.0, 2.5), Rectangle(8.0, 3.0, 5.0, 2.5))
+            .apply { children.forEach { it.styleClass += "band-roll-note" } }
+        setOnAction { roll() }
     }
 
     // the notes are drawn when they change, and what moves is drawn over them on every frame
@@ -62,20 +74,37 @@ class TrackBand(val name: String, toggle: (() -> Unit)?) : Region() {
             header.tooltip = Tooltip(if (value) "Show the code of $name" else "Fold the code of $name away")
         }
 
+    /** Whether the notes are drawn; without them the band is only as tall as its name. */
+    var rolled = true
+        set(value) {
+            field = value
+            listOf(still, moving, playing).forEach { it.isVisible = value }
+            playing.isManaged = value
+            minHeight = tall
+            prefHeight = tall
+            maxHeight = tall
+            rollButton.accessibleText = if (value) "Hide the notes of $name" else "Show the notes of $name"
+            rollButton.tooltip = Tooltip(rollButton.accessibleText)
+            rollButton.opacity = if (value) 1.0 else 0.45
+            requestLayout()
+        }
+
+    /** How tall the band is as it stands. */
+    val tall: Double get() = if (rolled) HEIGHT else STRIP
+
     init {
         styleClass += "band"
-        children.addAll(still, moving, header)
+        children.addAll(still, moving, header, rollButton)
         arrow.isVisible = toggle != null
         folded = false
-        minHeight = HEIGHT
-        prefHeight = HEIGHT
-        maxHeight = HEIGHT
+        rolled = true
         // a press on a band is not one on the code it lies over
         addEventHandler(MouseEvent.ANY) { it.consume() }
     }
 
     override fun layoutChildren() {
-        header.resizeRelocate(0.0, 0.0, LEFT, HEIGHT)
+        header.resizeRelocate(0.0, 0.0, LEFT, tall)
+        rollButton.resizeRelocate(LEFT - ROLL - 4, 1.0, ROLL, STRIP - 2)
         for (canvas in listOf(still, moving)) {
             canvas.layoutX = LEFT
             canvas.width = (width - LEFT - RIGHT).coerceAtLeast(0.0)
@@ -93,7 +122,8 @@ class TrackBand(val name: String, toggle: (() -> Unit)?) : Region() {
      */
     fun refresh(beat: Double, chords: List<String>, muted: Boolean, colours: ScoreColours) {
         val notes = notes ?: return
-        if (still.width <= 0) return
+        opacity = if (muted) MUTED else 1.0
+        if (still.width <= 0 || !rolled) return
         val pass = if (beat < 0) 0 else floor(beat / notes.loop).toInt()
         // pitches that change from bar to bar make another picture of each pass, and no others do
         val picture = listOf(notes, colours, still.width, if (notes.melody.any { it.pitches.size > 1 }) pass else 0)
@@ -101,7 +131,6 @@ class TrackBand(val name: String, toggle: (() -> Unit)?) : Region() {
             drawn = picture
             drawStill(notes, pass, colours)
         }
-        opacity = if (muted) MUTED else 1.0
         playing.text = if (muted) "muted" else notes.sounding(beat, chords)
         if (beat < 0 && clean) return
         val g = moving.graphicsContext2D
@@ -158,8 +187,12 @@ class TrackBand(val name: String, toggle: (() -> Unit)?) : Region() {
     }
 
     companion object {
-        /** How tall a band is. */
+        /** How tall a band is, with the notes and without. */
         const val HEIGHT = 46.0
+        const val STRIP = 22.0
+
+        // the width of the button that hides the notes
+        private const val ROLL = 19.0
         private const val MARGIN = 4.0
         private const val INSIDE = HEIGHT - 2 * MARGIN
         private const val MUTED = 0.5

@@ -289,11 +289,11 @@ class ScriptEditor {
             over[section.first] = band
             band.folded = section.name in foldedTracks
             if (band.folded) {
-                styles[section.first] = listOf(BAND, FOLDED)
+                styles[section.first] = listOf(style(band), FOLDED)
                 for (line in section.first + 1..section.last) styles[line] = listOf(COLLAPSED)
                 continue
             }
-            styles[section.first] = listOf(BAND)
+            styles[section.first] = listOf(style(band))
             val found = ScriptKnobs.of(area.text, spans, section)
             if (found.isEmpty() || area.width <= 0) continue
             val lengths = (section.first..section.last).map { area.getParagraphLength(it) }
@@ -307,7 +307,7 @@ class ScriptEditor {
             if (area.getParagraph(line).paragraphStyle.toList() != wanted) area.setParagraphStyle(line, wanted)
         }
         val byLine = Marks.byLine(marks)
-        val made = listOf(byLine, over, bands.values.filter { it.folded })
+        val made = listOf(byLine, over, bands.values.filter { it.folded }, bands.values.filter { it.rolled })
         if (made != gutterOf) {
             gutterOf = made
             // a new factory makes the area draw every gutter again, with the marks where they now are
@@ -315,6 +315,8 @@ class ScriptEditor {
         }
         knobs.show(racks, colours)
     }
+
+    private fun style(band: TrackBand) = if (band.rolled) BAND else STRIP
 
     private fun placeKnobs() {
         val shown = area.visibleParagraphs.size
@@ -330,7 +332,7 @@ class ScriptEditor {
             if (COLLAPSED in styles) continue
             val whole = i > 0 || shown == 1
             val top = knobs.node.screenToLocal(area.getVisibleParagraphBoundsOnScreen(if (whole) i else 1)) ?: continue
-            tops[line] = if (whole) top.minY + if (BAND in styles) TrackBand.HEIGHT else 0.0
+            tops[line] = if (whole) top.minY + (BANDS.entries.firstOrNull { it.key in styles }?.value ?: 0.0)
                 else top.minY - lineHeight - (styles.firstOrNull { it.startsWith(ROOM) }?.removePrefix(ROOM)?.toDouble() ?: 0.0)
         }
         val plain = tops.keys.firstOrNull { it !in unsure && it + 1 !in unsure && it + 1 in tops && area.getParagraph(it).paragraphStyle.isEmpty() && area.getParagraph(it + 1).paragraphStyle.isEmpty() }
@@ -345,7 +347,7 @@ class ScriptEditor {
         }
         for (band in bands.values) {
             // as wide as the ruler, the scroll bar with it, or the bars of one would not be under the other's
-            band.resize(knobs.node.width, TrackBand.HEIGHT)
+            band.resize(knobs.node.width, band.tall)
         }
     }
 
@@ -388,7 +390,7 @@ class ScriptEditor {
         override fun computePrefWidth(height: Double) = BarRuler.LEFT
 
         override fun layoutChildren() =
-            number.resizeRelocate(0.0, if (band == null) 0.0 else TrackBand.HEIGHT, BarRuler.LEFT, number.prefHeight(-1.0))
+            number.resizeRelocate(0.0, band?.tall ?: 0.0, BarRuler.LEFT, number.prefHeight(-1.0))
     }
 
     // the caret goes round paragraphs folded away once the area is told that there may be some
@@ -440,9 +442,11 @@ class ScriptEditor {
         /** The CSS class of the number of the knob in hand. */
         const val TURNED = "turned"
 
-        // the styles of the paragraphs: one with a band over it, that one with its code folded away,
+        // the styles of the paragraphs: one with a band over it, or a band without its notes, that one with its code folded away,
         // one folded away, which the area knows by this name, and one with so much room after it
         const val BAND = "banded"
+        const val STRIP = "stripped"
+        val BANDS = mapOf(BAND to TrackBand.HEIGHT, STRIP to TrackBand.STRIP)
         const val FOLDED = "folded"
         const val COLLAPSED = "collapse"
         const val ROOM = "room-"
@@ -455,12 +459,13 @@ class ScriptEditor {
         // the room, as a stylesheet made here rather than written out for every height there may be
         fun rooms(): String {
             val css = buildString {
-                val band = TrackBand.HEIGHT.toInt()
-                append(".code-area .$BAND { -fx-padding: $band 0 0 0; }\n")
-                append(".code-area .$BAND.$FOLDED { -fx-padding: $band 0 -17 0; }\n")
-                for (room in KnobPlan.ROOM_STEP..MOST_ROOM step KnobPlan.ROOM_STEP) {
-                    append(".code-area .$ROOM$room { -fx-padding: 0 0 $room 0; }\n")
-                    append(".code-area .$BAND.$ROOM$room { -fx-padding: $band 0 $room 0; }\n")
+                val rooms = KnobPlan.ROOM_STEP..MOST_ROOM step KnobPlan.ROOM_STEP
+                for (room in rooms) append(".code-area .$ROOM$room { -fx-padding: 0 0 $room 0; }\n")
+                for ((style, height) in BANDS) {
+                    val band = height.toInt()
+                    append(".code-area .$style { -fx-padding: $band 0 0 0; }\n")
+                    append(".code-area .$style.$FOLDED { -fx-padding: $band 0 -17 0; }\n")
+                    for (room in rooms) append(".code-area .$style.$ROOM$room { -fx-padding: $band 0 $room 0; }\n")
                 }
             }
             return "data:text/css;base64," + Base64.getEncoder().encodeToString(css.toByteArray())
