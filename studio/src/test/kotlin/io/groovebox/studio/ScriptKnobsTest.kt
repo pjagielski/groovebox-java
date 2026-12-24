@@ -112,12 +112,41 @@ class ScriptKnobsTest {
     @Test
     fun knobsStandBesideTheCodeWhileItsLinesLeaveThemRoom() {
         val short = List(12) { 40 }
-        assertEquals(KnobPlan(3, 2, true, 0), KnobPlan.of(6, short, 900.0, 17.0, 8.0))
-        assertEquals(KnobPlan(2, 3, true, 64), KnobPlan.of(6, short, 540.0, 17.0, 8.0))
-        assertEquals(KnobPlan(5, 2, false, 184), KnobPlan.of(6, short, 480.0, 17.0, 8.0))
+        val six = List(6) { 1 }
+        assertEquals(KnobPlan(3, true, 0, listOf(KnobGroup(6, 0.0))), KnobPlan.of(six, short, 900.0, 17.0, 8.0))
+        assertEquals(KnobPlan(2, true, 64, listOf(KnobGroup(6, 0.0))), KnobPlan.of(six, short, 540.0, 17.0, 8.0))
+        assertEquals(KnobPlan(5, false, 184, listOf(KnobGroup(6, 12.0))), KnobPlan.of(six, short, 480.0, 17.0, 8.0))
         // a line further down than the knobs may be as long as it likes
-        assertTrue(KnobPlan.of(6, short + 200, 900.0, 17.0, 8.0).beside)
-        assertFalse(KnobPlan.of(6, listOf(200) + short, 900.0, 17.0, 8.0).beside)
+        assertTrue(KnobPlan.of(six, short + 200, 900.0, 17.0, 8.0).beside)
+        assertFalse(KnobPlan.of(six, listOf(200) + short, 900.0, 17.0, 8.0).beside)
+    }
+
+    @Test
+    fun knobsStandByTheLinesTheirNumbersAreOn() {
+        // three params far down a track, as when all over them is commented out, and an effect further still
+        val code = List(40) { 40 }
+        assertEquals(listOf(KnobGroup(3, 24.0), KnobGroup(1, 32.0)), KnobPlan.of(listOf(25, 25, 25, 33), code, 900.0, 17.0, 8.0).groups)
+        // what is on a line they are by already stands with them
+        assertEquals(listOf(KnobGroup(4, 24.0)), KnobPlan.of(listOf(25, 25, 25, 28), code, 900.0, 17.0, 8.0).groups)
+        // two groups never lie over one another, though the first grew longer than the lines between
+        val rows = KnobPlan.of(listOf(10, 10, 10, 10, 21, 21), code, 900.0, 17.0, 8.0).groups
+        assertEquals(listOf(4, 2), rows.map { it.count })
+        assertTrue(rows[1].top * 17 >= rows[0].top * 17 + 2 * KnobNode.HEIGHT + 2 * KnobPlan.PADDING - 1e-6, "$rows")
+    }
+
+    @Test
+    fun knobsByTheLastLinesMoveUpRatherThanHangOver() {
+        val plan = KnobPlan.of(listOf(10, 10, 25, 38), List(40) { 40 }, 900.0, 17.0, 8.0)
+        assertEquals(0, plan.room)
+        assertEquals(listOf(2, 1, 1), plan.groups.map { it.count })
+        assertEquals(40 * 17.0, plan.groups.last().top * 17 + KnobNode.HEIGHT + 2 * KnobPlan.PADDING, 1e-6)
+        assertEquals(24.0, plan.groups[1].top, "and those over them stay")
+    }
+
+    @Test
+    fun whereALongLineIsInTheWayTheTopOfTheCodeDoes() {
+        val lines = List(40) { if (it == 26) 200 else 40 }
+        assertEquals(KnobPlan(3, true, 0, listOf(KnobGroup(3, 0.0))), KnobPlan.of(listOf(25, 25, 25), lines, 900.0, 17.0, 8.0))
     }
 
     @Test

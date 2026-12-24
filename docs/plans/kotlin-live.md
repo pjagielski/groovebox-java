@@ -340,8 +340,11 @@ Done in phase 2 so far (the studio plays scripts):
   out, an LFO or a `val`, has none. A turn changes the number in the script and, in the same
   frame, the param in the engine (`LiveEngine.turn`, `KnobTurn`), in the middle of a loop and with
   nothing compiled. When the knob is let go the script is compiled, only to see that it makes the
-  jam that plays; with other changes in it that waits for Ctrl+Enter. Where the lines are long the
-  knobs stand in two columns, or under the code.
+  jam that plays; with other changes in it that waits for Ctrl+Enter. The knobs stand by the lines
+  their numbers are on, in as many groups as that takes (`KnobPlan`). Where the lines are long they
+  stand in two columns, by the top of the track, or under the code.
+- Ctrl+. plays and stops, and so does Space when the script is not what is typed into. There is no
+  pause: the engine starts a jam from its first beat. Ctrl+Space is left for completion.
 - `studioShot` takes `-Ppage`, `-Pmute`, `-Psize`, `-Pfold=<track>`, `-Pturn=<track>/<knob>` and
   `-Pshot=<file name>` too.
 

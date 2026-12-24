@@ -3,6 +3,7 @@ package io.groovebox.studio
 import io.groovebox.audio.AudioEngine
 import io.groovebox.audio.MixLevels
 import io.groovebox.controls.Glyph
+import io.groovebox.controls.StudioIcon
 import io.groovebox.live.LiveJam
 import io.groovebox.live.engine.FakeLiveEngine
 import io.groovebox.live.engine.GrooveboxLiveEngine
@@ -25,6 +26,7 @@ import javafx.scene.Node
 import javafx.scene.Scene
 import javafx.scene.control.Alert
 import javafx.scene.control.Button
+import javafx.scene.control.ButtonBase
 import javafx.scene.control.ButtonType
 import javafx.scene.control.CheckMenuItem
 import javafx.scene.control.Label
@@ -34,6 +36,7 @@ import javafx.scene.control.MenuItem
 import javafx.scene.control.SeparatorMenuItem
 import javafx.scene.control.ToggleButton
 import javafx.scene.control.Tooltip
+import javafx.scene.image.ImageView
 import javafx.scene.input.KeyCode
 import javafx.scene.input.KeyCodeCombination
 import javafx.scene.input.KeyCombination
@@ -58,7 +61,8 @@ import java.util.prefs.Preferences
  * the notes of each track over its code and knobs beside it; under it, one at a time and when asked
  * for, are the box's master scope, with the spectrum of each track behind it, and its engine page.
  * Ctrl+Enter evaluates the script and the engine plays the jam it makes from the next loop;
- * Ctrl+Shift+Enter plays it at once.
+ * Ctrl+Shift+Enter plays it at once. Ctrl+. plays and stops, and so does Space, as on the box, when
+ * it is not typed into the script.
  *
  * Scripts are compiled by the Kotlin compiler in this JVM and played by the groovebox's engine.
  * With `--fake` it runs on their fakes instead, as the pictures for the docs are taken: the host
@@ -85,11 +89,14 @@ class Studio : Application() {
     private val play = Button()
     private val playGlyph = Glyph.play(GLYPH, Color.WHITE)
     private val stopGlyph = Glyph.stop(GLYPH, Color.WHITE)
+    private val playFace = StackPane()
+    // whether the key that plays and stops is down, as one held is sent again and again
+    private var playKeyHeld = false
     private val bpm = Label()
     private val barAndBeat = Label()
     private val ofBars = Label()
     private val load = Label()
-    private val status = Label("Ctrl+Enter plays the script from the next loop, Ctrl+Shift+Enter at once")
+    private val status = Label("Ctrl+. plays and stops, Ctrl+Enter plays a change from the next loop, Ctrl+Shift+Enter at once")
     private val fileLabel = Label()
     private val light = CheckMenuItem("Light paper")
     private val chips = Page.entries.associateWith { ToggleButton(it.title) }
@@ -149,6 +156,10 @@ class Studio : Application() {
         val scene = Scene(root, 1220.0, 860.0)
         scene.stylesheets += Studio::class.java.getResource("studio.css")!!.toExternalForm()
         scene.addEventFilter(KeyEvent.KEY_PRESSED, ::shortcut)
+        scene.addEventFilter(KeyEvent.KEY_RELEASED) { playKeyHeld = false }
+        // a key let go of in another window is not heard of here
+        stage.focusedProperty().addListener { _ -> playKeyHeld = false }
+        stage.icons.setAll(StudioIcon.sizes())
         stage.scene = scene
         stage.minWidth = 960.0
         stage.minHeight = 600.0
@@ -232,7 +243,17 @@ class Studio : Application() {
     }
 
     private fun header(): Node {
-        val name = Label("groovebox live").apply { styleClass += "wordmark" }
+        // the box's own knob, as on the window's icon, from a picture large enough for a dense screen
+        val logo = ImageView(StudioIcon.sizes().first { it.width >= 2 * LOGO }).apply {
+            id = "studio-logo"
+            fitWidth = LOGO
+            fitHeight = LOGO
+            isSmooth = true
+        }
+        val name = Label("groovebox live", logo).apply {
+            styleClass += "wordmark"
+            graphicTextGap = 9.0
+        }
         fun item(title: String, keys: KeyCombination?, action: () -> Unit) = MenuItem(title).apply {
             accelerator = keys
             setOnAction { action() }
@@ -246,6 +267,8 @@ class Studio : Application() {
                 item("Save as…", SAVE_AS) { save(saveAs = true) }),
             Menu("Edit", null, item("Undo", UNDO) { editor.area.undo() }, item("Redo", REDO) { editor.area.redo() },
                 SeparatorMenuItem(), item("Comment lines", COMMENT) { editor.toggleComments() }),
+            Menu("Playback", null, item("Play or stop", PLAY, ::playOrStop), SeparatorMenuItem(),
+                item("Evaluate", EVALUATE) { evaluate(takeNow = false) }, item("Take now", TAKE_NOW) { evaluate(takeNow = true) }),
             Menu("Examples", null, *ScriptFiles.EXAMPLES.map { (name, title) ->
                 item(title, null) { openExample(name) }
             }.toTypedArray()),
@@ -275,7 +298,8 @@ class Studio : Application() {
         play.setPrefSize(72.0, 58.0)
         play.minWidth = 60.0
         play.maxHeight = Double.MAX_VALUE
-        play.setOnAction { if (engine.playing) engine.stop() else engine.play() }
+        play.setOnAction { playOrStop() }
+        play.graphic = VBox(5.0, playFace, Label("Ctrl+.").apply { styleClass += "command-keys" }).apply { alignment = Pos.CENTER }
         showPlaying(false)
         bpm.styleClass += "tempo"
         barAndBeat.styleClass += "digits"
@@ -315,11 +339,13 @@ class Studio : Application() {
 
     private fun showPlaying(playing: Boolean) {
         val glyph = if (playing) stopGlyph else playGlyph
-        if (play.graphic === glyph) return
-        play.graphic = glyph
+        if (playFace.children.firstOrNull() === glyph) return
+        playFace.children.setAll(glyph)
         play.accessibleText = if (playing) "Stop" else "Play"
         play.tooltip = Tooltip(if (playing) "Stop; the jam stays, to play again" else "Play the jam from its first beat")
     }
+
+    private fun playOrStop() = if (engine.playing) engine.stop() else engine.play()
 
     private fun theme() {
         editor.colours = if (light.isSelected) ScoreColours.PAPER else ScoreColours.SCREEN
@@ -344,7 +370,16 @@ class Studio : Application() {
     }
 
     private fun shortcut(event: KeyEvent) {
+        val focused = root.scene.focusOwner
         val action: (() -> Unit)? = when {
+            playsOrStops(event, inCode = focused === editor.area) -> {
+                {
+                    if (!playKeyHeld) playOrStop()
+                    playKeyHeld = true
+                }
+            }
+            // as Space is taken, a button gone to by Tab is pressed with Enter
+            ENTER.match(event) && focused is ButtonBase -> focused::fire
             TAKE_NOW.match(event) -> { { evaluate(takeNow = true) } }
             EVALUATE.match(event) -> { { evaluate(takeNow = false) } }
             OPEN.match(event) -> ::chooseAndOpen
@@ -664,8 +699,17 @@ class Studio : Application() {
         private const val MARGIN = 16.0
         private const val GAP = 10.0
         private const val GLYPH = 20.0
+        private const val LOGO = 28.0
         private const val LOAD_NANOS = 500_000_000L
         private const val SETTLE_NANOS = 400_000_000L
+        // as the live coders' own tools stop; Ctrl+Space is left to completing code
+        val PLAY = KeyCodeCombination(KeyCode.PERIOD, KeyCombination.SHORTCUT_DOWN)
+        private val SPACE = KeyCodeCombination(KeyCode.SPACE)
+        private val ENTER = KeyCodeCombination(KeyCode.ENTER)
+
+        /** Whether [event] is a key that plays and stops: Ctrl+. anywhere, and Space but [inCode], where it is typed. */
+        fun playsOrStops(event: KeyEvent, inCode: Boolean): Boolean = PLAY.match(event) || !inCode && SPACE.match(event)
+
         val EVALUATE = KeyCodeCombination(KeyCode.ENTER, KeyCombination.SHORTCUT_DOWN)
         val TAKE_NOW = KeyCodeCombination(KeyCode.ENTER, KeyCombination.SHORTCUT_DOWN, KeyCombination.SHIFT_DOWN)
         val OPEN = KeyCodeCombination(KeyCode.O, KeyCombination.SHORTCUT_DOWN)

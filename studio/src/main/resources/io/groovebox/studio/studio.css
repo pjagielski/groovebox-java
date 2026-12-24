@@ -80,6 +80,11 @@
     -fx-background-color: derive(-look-play, -8%);
 }
 
+#studio-play .command-keys {
+    -fx-text-fill: white;
+    -fx-font-size: 11px;
+}
+
 .clock {
     -fx-background-color: -look-screen;
     -fx-background-radius: 12;

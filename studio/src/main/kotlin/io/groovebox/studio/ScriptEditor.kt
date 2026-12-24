@@ -28,8 +28,10 @@ import org.fxmisc.richtext.model.TwoDimensional
 import java.time.Duration
 import java.util.Base64
 import java.util.Collections
+import java.util.TreeMap
 import java.util.WeakHashMap
 import java.util.function.IntFunction
+import kotlin.math.abs
 
 /**
  * The code: a RichTextFX [CodeArea] with Kotlin colours, line numbers, and the diagnostics of the
@@ -77,6 +79,8 @@ class ScriptEditor {
     // what the gutter was made of, to make it again only when that changes
     private var gutterOf: List<Any>? = null
     private var lineHeight = 17.0
+    // the height the knobs were last given their places by
+    private var plannedFor = 0.0
 
     /** What the bands and the knobs are painted with. */
     var colours = ScoreColours.SCREEN
@@ -288,7 +292,8 @@ class ScriptEditor {
             val found = ScriptKnobs.of(area.text, spans, section)
             if (found.isEmpty() || area.width <= 0) continue
             val lengths = (section.first..section.last).map { area.getParagraphLength(it) }
-            val plan = KnobPlan.of(found.size, lengths, area.width - BarRuler.LEFT - EDGE, lineHeight, LETTER)
+            val at = found.map { area.offsetToPosition(it.start, TwoDimensional.Bias.Forward).major - section.first }
+            val plan = KnobPlan.of(at, lengths, area.width - BarRuler.LEFT - EDGE, lineHeight, LETTER)
             racks[section] = found to plan
             if (plan.room > 0) styles[section.last] = styles[section.last].orEmpty() + "$ROOM${plan.room}"
         }
@@ -310,18 +315,28 @@ class ScriptEditor {
         val shown = area.visibleParagraphs.size
         if (shown == 0) return
         // where each line in sight is, by its number: the top of its text, under the band if it has one
-        val tops = HashMap<Int, Double>()
+        val tops = TreeMap<Int, Double>()
+        // the first in sight may be scrolled half away, and its top is only where it is cut off, so it is
+        // told from the next one's; and the caret, as it blinks, makes its line a pixel higher
+        val unsure = setOf(area.visibleParToAllParIndex(0), area.currentParagraph)
         for (i in 0 until shown) {
             val line = area.visibleParToAllParIndex(i)
             val styles = area.getParagraph(line).paragraphStyle
             if (COLLAPSED in styles) continue
-            val top = knobs.node.screenToLocal(area.getVisibleParagraphBoundsOnScreen(i)) ?: continue
-            tops[line] = top.minY + if (BAND in styles) TrackBand.HEIGHT else 0.0
+            val whole = i > 0 || shown == 1
+            val top = knobs.node.screenToLocal(area.getVisibleParagraphBoundsOnScreen(if (whole) i else 1)) ?: continue
+            tops[line] = if (whole) top.minY + if (BAND in styles) TrackBand.HEIGHT else 0.0
+                else top.minY - lineHeight - (styles.firstOrNull { it.startsWith(ROOM) }?.removePrefix(ROOM)?.toDouble() ?: 0.0)
         }
-        val plain = tops.keys.firstOrNull { it + 1 in tops && area.getParagraph(it).paragraphStyle.isEmpty() && area.getParagraph(it + 1).paragraphStyle.isEmpty() }
+        val plain = tops.keys.firstOrNull { it !in unsure && it + 1 !in unsure && it + 1 in tops && area.getParagraph(it).paragraphStyle.isEmpty() && area.getParagraph(it + 1).paragraphStyle.isEmpty() }
         if (plain != null) lineHeight = tops.getValue(plain + 1) - tops.getValue(plain)
+        if (abs(lineHeight - plannedFor) > 0.01) {
+            plannedFor = lineHeight
+            Platform.runLater(::arrange)
+        }
         knobs.place(lineHeight, area.width - EDGE) { first, lines ->
-            (first until first + lines).firstOrNull { it in tops }?.let { tops.getValue(it) - (it - first) * lineHeight }
+            val seen = (first until first + lines).filter { it in tops }
+            (seen.firstOrNull { it != area.currentParagraph } ?: seen.firstOrNull())?.let { tops.getValue(it) - (it - first) * lineHeight }
         }
         for (band in bands.values) {
             // as wide as the ruler, the scroll bar with it, or the bars of one would not be under the other's

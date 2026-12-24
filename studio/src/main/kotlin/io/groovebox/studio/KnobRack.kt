@@ -5,11 +5,16 @@ import javafx.scene.input.ScrollEvent
 import javafx.scene.layout.Pane
 import kotlin.math.ceil
 
+/** So many knobs that stand together, in rows, from so many lines under the [top] of the track's code. */
+data class KnobGroup(val count: Int, val top: Double)
+
 /**
- * Where a track's knobs stand: [columns] of them in [rows], [beside] the code or, where its lines are
- * too long even for two columns, below it, with [room] pixels left free after the code for what of them hangs over.
+ * Where a track's knobs stand: in [groups], each by the lines its numbers are on, as a knob is looked
+ * for where its number was typed. They have up to so many [columns], [beside] the code or, where its
+ * lines are too long even for two columns, all below it, with [room] pixels left free after the code
+ * for what of them hangs over.
  */
-data class KnobPlan(val columns: Int, val rows: Int, val beside: Boolean, val room: Int) {
+data class KnobPlan(val columns: Int, val beside: Boolean, val room: Int, val groups: List<KnobGroup>) {
     companion object {
         /** The rooms come in steps of so many pixels, each a style of its own. */
         const val ROOM_STEP = 8
@@ -19,27 +24,64 @@ data class KnobPlan(val columns: Int, val rows: Int, val beside: Boolean, val ro
         const val PADDING = 6.0
 
         /**
-         * The place for [count] knobs by code of [lines], each so many letters long, where [width]
-         * pixels are free for both, a line is [line] high and a letter [letter] wide.
+         * The place for the knobs whose numbers are on the lines [at], in order and counted from the
+         * track's first, by code of [lines], each so many letters long, where [width] pixels are free
+         * for both, a line is [line] high and a letter [letter] wide.
          */
-        fun of(count: Int, lines: List<Int>, width: Double, line: Double, letter: Double): KnobPlan {
-            for (columns in minOf(COLUMNS, count) downTo minOf(2, count)) {
-                val rows = rows(count, columns)
-                val height = rows * KnobNode.HEIGHT + 2 * PADDING
-                // only the lines the knobs are by have to leave room for them
-                val beside = lines.take(ceil(height / line).toInt())
-                if ((beside.maxOrNull() ?: 0) * letter + GAP + columns * KnobNode.WIDTH <= width) {
-                    return KnobPlan(columns, rows, true, stepped(height - lines.size * line))
+        fun of(at: List<Int>, lines: List<Int>, width: Double, line: Double, letter: Double): KnobPlan {
+            val most = minOf(COLUMNS, at.size) downTo minOf(2, at.size)
+            // where a long line is in the way of a knob by its number, the top of the code may do
+            for (placed in listOf<(Int) -> List<KnobGroup>>({ byNumbers(at, it, lines.size, line) }, { listOf(KnobGroup(at.size, 0.0)) })) {
+                for (columns in most) {
+                    val groups = placed(columns)
+                    val free = groups.all { group ->
+                        // only the lines the knobs are by have to leave room for them
+                        val bottom = ceil(group.top + height(group.count, columns, line)).toInt().coerceAtMost(lines.size)
+                        val longest = (group.top.toInt() until bottom).maxOfOrNull { lines[it] } ?: 0
+                        longest * letter + GAP + columns * KnobNode.WIDTH <= width
+                    }
+                    if (free) return KnobPlan(columns, true, room(groups.last(), columns, lines.size, line), groups)
                 }
             }
-            val across = (width / KnobNode.WIDTH).toInt().coerceIn(1, count)
-            val down = rows(count, across)
-            return KnobPlan(across, down, false, stepped(down * KnobNode.HEIGHT + 2 * PADDING))
+            val across = (width / KnobNode.WIDTH).toInt().coerceIn(1, at.size)
+            val below = KnobGroup(at.size, lines.size.toDouble())
+            return KnobPlan(across, false, room(below, across, lines.size, line), listOf(below))
         }
 
-        private fun rows(count: Int, columns: Int) = (count + columns - 1) / columns
+        // a knob joins the group before it when its number is on a line that one is by already, and
+        // begins its own when it is further down
+        private fun byNumbers(at: List<Int>, columns: Int, lines: Int, line: Double): List<KnobGroup> {
+            val groups = mutableListOf<KnobGroup>()
+            for (number in at) {
+                val last = groups.lastOrNull()
+                val bottom = if (last == null) 0.0 else last.top + height(last.count, columns, line)
+                if (last != null && number < bottom) groups[groups.lastIndex] = last.copy(count = last.count + 1)
+                // from the line before, so that the dial and not the name over it is by the number
+                else groups += KnobGroup(1, maxOf(number - 1.0, bottom))
+            }
+            // up from the end of the code, as far as there is room, rather than over it
+            var end = lines.toDouble()
+            for (i in groups.indices.reversed()) {
+                val group = groups[i]
+                groups[i] = group.copy(top = minOf(group.top, end - height(group.count, columns, line)))
+                end = groups[i].top
+            }
+            var bottom = 0.0
+            for ((i, group) in groups.withIndex()) {
+                groups[i] = group.copy(top = maxOf(group.top, bottom))
+                bottom = groups[i].top + height(group.count, columns, line)
+            }
+            return groups
+        }
 
-        private fun stepped(room: Double) = ceil(room.coerceAtLeast(0.0) / ROOM_STEP).toInt() * ROOM_STEP
+        private fun height(count: Int, columns: Int, line: Double) =
+            ((count + columns - 1) / columns * KnobNode.HEIGHT + 2 * PADDING) / line
+
+        private fun room(last: KnobGroup, columns: Int, lines: Int, line: Double): Int {
+            val over = (last.top + height(last.count, columns, line) - lines) * line
+            // what is over by a rounding is not over
+            return ceil((over - 1e-6).coerceAtLeast(0.0) / ROOM_STEP).toInt() * ROOM_STEP
+        }
     }
 }
 
@@ -51,9 +93,10 @@ data class KnobPlan(val columns: Int, val rows: Int, val beside: Boolean, val ro
 class KnobRack(private val scrolled: (Double) -> Unit) {
     private inner class Panel : Pane() {
         val nodes = LinkedHashMap<Knob, KnobNode>()
-        var plan = KnobPlan(1, 1, true, 0)
+        var plan = KnobPlan(1, true, 0, emptyList())
         var first = 0
         var lines = 1
+        var line = 17.0
 
         init {
             isManaged = false
@@ -64,9 +107,14 @@ class KnobRack(private val scrolled: (Double) -> Unit) {
             }
         }
 
-        override fun layoutChildren() {
-            nodes.values.forEachIndexed { i, node ->
-                node.resizeRelocate(i % plan.columns * KnobNode.WIDTH, i / plan.columns * KnobNode.HEIGHT, KnobNode.WIDTH, KnobNode.HEIGHT)
+        public override fun layoutChildren() {
+            val left = nodes.values.iterator()
+            for (group in plan.groups) {
+                val top = Math.round(group.top * line + KnobPlan.PADDING)
+                repeat(group.count) { i ->
+                    if (left.hasNext()) left.next().resizeRelocate(
+                        i % plan.columns * KnobNode.WIDTH, top + i / plan.columns * KnobNode.HEIGHT, KnobNode.WIDTH, KnobNode.HEIGHT)
+                }
             }
         }
     }
@@ -106,7 +154,8 @@ class KnobRack(private val scrolled: (Double) -> Unit) {
                 panel.children.setAll(panel.nodes.values)
             }
             shown.first.forEach { panel.nodes.getValue(it.knob).show(it, colours) }
-            panel.resize(panel.plan.columns * KnobNode.WIDTH, panel.plan.rows * KnobNode.HEIGHT)
+            // as high as the code: a knob is found by its own bounds, not the panel's
+            panel.resize(panel.plan.columns * KnobNode.WIDTH, panel.lines * panel.line)
             panel.requestLayout()
         }
     }
@@ -120,8 +169,12 @@ class KnobRack(private val scrolled: (Double) -> Unit) {
             val y = top(panel.first, panel.lines)
             panel.isVisible = y != null
             if (y == null) continue
+            if (panel.line != line) {
+                panel.line = line
+                panel.layoutChildren()
+            }
             panel.layoutX = Math.round(if (panel.plan.beside) right - panel.width else BarRuler.LEFT).toDouble()
-            panel.layoutY = Math.round(y + KnobPlan.PADDING + if (panel.plan.beside) 0.0 else panel.lines * line).toDouble()
+            panel.layoutY = Math.round(y).toDouble()
         }
     }
 
