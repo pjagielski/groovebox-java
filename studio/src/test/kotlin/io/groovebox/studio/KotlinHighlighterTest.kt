@@ -86,9 +86,9 @@ class KotlinHighlighterTest {
     }
 
     @Test
-    fun theSampleScriptIsHighlightedThroughout() {
-        val sample = ScriptFiles.sample()
-        val spans = KotlinHighlighter.spans(sample)
+    fun theFirstScriptIsHighlightedThroughout() {
+        val script = ScriptFiles.start()
+        val spans = KotlinHighlighter.spans(script)
         assertTrue(spans.zipWithNext().all { (a, b) -> a.end <= b.start }, "spans overlap")
         val styles = spans.map { it.style }.toSet()
         assertEquals(setOf(KEYWORD, DSL, NUMBER, STRING, COMMENT), styles)

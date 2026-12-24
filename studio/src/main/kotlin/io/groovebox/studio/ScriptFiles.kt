@@ -8,8 +8,8 @@ import java.nio.file.Path
  * on Windows reads the same everywhere and its line numbers are the compiler's.
  */
 object ScriptFiles {
-    /** The name the sample script is shown under until it is saved somewhere. */
-    const val SAMPLE_NAME = "sample.live.kts"
+    /** The example the studio opens on, and the name it is shown under until it is saved somewhere. */
+    const val START_NAME = "disco-kotlin.live.kts"
 
     /** The text of the script at [path], with its line endings made LF. */
     fun read(path: Path): String = lf(Files.readString(path))
@@ -21,16 +21,16 @@ object ScriptFiles {
 
     /**
      * The example scripts in the studio's resources, by file name, with what the Examples menu
-     * calls each: the sample the studio opens on, and the box's demos written as scripts.
+     * calls each: the box's demo written as a script, which the studio opens on, and others.
      */
     val EXAMPLES: Map<String, String> = linkedMapOf(
-        SAMPLE_NAME to "A first jam",
-        "disco.live.kts" to "Disco in A minor (the box's demo)",
-        "disco-kotlin.live.kts" to "The same disco in plain Kotlin",
+        START_NAME to "Disco in A minor (the box's demo)",
+        "disco.live.kts" to "The same disco in patterns",
+        "sample.live.kts" to "A small jam of two bars",
     )
 
-    /** The sample script the studio opens on, from its resources. */
-    fun sample(): String = example(SAMPLE_NAME)
+    /** The script the studio opens on, from its resources. */
+    fun start(): String = example(START_NAME)
 
     /** The text of the example script [name], one of [EXAMPLES], from the studio's resources. */
     fun example(name: String): String {

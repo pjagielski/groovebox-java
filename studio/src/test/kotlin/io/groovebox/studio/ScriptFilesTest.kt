@@ -18,9 +18,11 @@ class ScriptFilesTest {
     }
 
     @Test
-    fun theSampleScriptIsThereWithItsTracks() {
-        val sample = ScriptFiles.sample()
-        assertFalse('\r' in sample)
-        assertEquals(3, sample.lines().count { it.trim().startsWith("track") })
+    fun theStudioOpensOnTheDiscoInPlainKotlin() {
+        val script = ScriptFiles.start()
+        assertFalse('\r' in script)
+        assertEquals(4, script.lines().count { it.trim().startsWith("track") })
+        assertFalse("line(" in script, "a pattern in a string")
+        assertEquals(ScriptFiles.START_NAME, ScriptFiles.EXAMPLES.keys.first())
     }
 }

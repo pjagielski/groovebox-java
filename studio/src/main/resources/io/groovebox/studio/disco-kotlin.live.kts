@@ -1,7 +1,7 @@
 // Disco in A minor, the box's demo as a script:
 // Am9 Fmaj9 Dm9 E7♭9, a bar each and twice round.
-// The same as the other disco, with cycle and repeat in place of
-// patterns in strings. Ctrl+Enter plays a change.
+// The words light up as they play. Ctrl+Enter plays a change from
+// the next loop, Ctrl+Shift+Enter at once.
 
 bpm = 120
 beats = 32 // eight bars of four

@@ -32,7 +32,7 @@ tasks.named<JavaExec>("run") {
 }
 
 // A picture of the studio playing, taken from its scene rather than the screen, into
-// build/shots/studio.png at the root: -Pscript=<file> opens that script in place of the sample
+// build/shots/studio.png at the root: -Pscript=<file> opens that script in place of the disco it starts with
 // (an absolute path, or one from the studio folder),
 // -Plight shows the code on light paper, -Pcompile runs it through the real compiler (still silent),
 // -Ptrack=<name> goes to the code of that track, -Pfold=<name> folds it away, or all with "all",

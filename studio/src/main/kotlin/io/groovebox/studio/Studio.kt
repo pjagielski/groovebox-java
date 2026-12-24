@@ -108,7 +108,7 @@ class Studio : Application() {
     private lateinit var stage: Stage
     private var file: Path? = null
     // what an unsaved script is called and saved as by default: the example it came from
-    private var untitled = ScriptFiles.SAMPLE_NAME
+    private var untitled = ScriptFiles.START_NAME
     // where the theme is kept between starts; the fakes take pictures and leave it alone
     private var preferences: Preferences? = null
     private var savedText = ""
@@ -167,7 +167,7 @@ class Studio : Application() {
         stage.minHeight = 600.0
 
         val path = parameters.unnamed.firstOrNull { it !in setOf(FAKE, SILENT, LIGHT) }?.let { Path.of(it) }
-        if (path != null) open(path) else show(ScriptFiles.sample(), null)
+        if (path != null) open(path) else show(ScriptFiles.start(), null)
         editor.area.textProperty().addListener { _, _, _ -> title() }
         editor.completion.suggest = host::complete
         editor.completion.names = KnownNames()::of

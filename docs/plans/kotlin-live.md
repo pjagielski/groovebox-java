@@ -299,7 +299,7 @@ Done in phase 2 so far (the studio plays scripts):
   `line("0 ~ 3 1").over(chords)` for a melody in notes of its bar's chord, or of a scale, with
   `.amp("0.9 0.5")`, `.length(…)`, `.swing(…)` and `.bars(1..7)`. The rows of a multi-line string
   are bars, and so is what `|` parts. `disco-kotlin.live.kts` is the
-  demo without it, in `chords.phrase(cycle(0, 3), cycle(3.of(1.5, 2.5).then(4)))`, to compare. `0@6 3@10` gives steps their lengths and `[~ 0]!3` writes one
+  demo without it, which the studio opens on, in `chords.phrase(cycle(0, 3), cycle(3.of(1.5, 2.5).then(4)))`, to compare. `0@6 3@10` gives steps their lengths and `[~ 0]!3` writes one
   three times, so a sparse line needs no grid of rests; the box's code reads both too.
   The disco example is written in it, but for its kick, a `repeat(1)`: an even beat reads best as
   Kotlin and a phrase as a pattern, and a track mixes both.

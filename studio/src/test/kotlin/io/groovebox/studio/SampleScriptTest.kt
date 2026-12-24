@@ -23,7 +23,7 @@ class SampleScriptTest {
     @Test
     fun theSampleCompilesAndTheEngineTakesItsJam() {
         KotlinScriptHost(warmUp = false).use { host ->
-            val result = host.evaluate(ScriptFiles.sample()).get(2, TimeUnit.MINUTES)
+            val result = host.evaluate(ScriptFiles.example("sample.live.kts")).get(2, TimeUnit.MINUTES)
             val jam = (result as? Evaluation.Success)?.jam ?: error("the sample did not run: $result")
 
             assertEquals(124.0, jam.bpm)
