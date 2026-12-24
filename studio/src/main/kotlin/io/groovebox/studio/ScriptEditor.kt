@@ -55,8 +55,10 @@ class ScriptEditor {
     /** The knobs to the numbers of the script. */
     val knobs = KnobRack { by -> area.scrollYBy(-by) }
 
+    private val flash = CodeFlash()
+
     /** The area in a scroll pane with the knobs over it, to put in a window. */
-    val node: Region = StackPane(VirtualizedScrollPane(area), knobs.node)
+    val node: Region = StackPane(VirtualizedScrollPane(area), flash.node, knobs.node)
 
     private var diagnostics: List<Diagnostic> = emptyList()
     private var marks: List<Mark> = emptyList()
@@ -249,6 +251,12 @@ class ScriptEditor {
         }
     }
 
+    /**
+     * Lights up the lines at [places], of a script that has just begun to be heard, for a moment, where
+     * [trail] says they are now. A track folded away has its band lit for the lines that do not show.
+     */
+    fun flash(places: List<Place>, trail: TextTrail) = flash.start(places, trail, colours)
+
     private fun restyle() {
         val text = area.text
         marks = Marks.place(text, diagnostics)
@@ -345,10 +353,26 @@ class ScriptEditor {
             val seen = (first until first + lines).filter { it in tops }
             (seen.firstOrNull { it != area.currentParagraph } ?: seen.firstOrNull())?.let { tops.getValue(it) - (it - first) * lineHeight }
         }
+        placeFlash(tops)
         for (band in bands.values) {
             // as wide as the ruler, the scroll bar with it, or the bars of one would not be under the other's
             band.resize(knobs.node.width, band.tall)
         }
+    }
+
+    // the light is placed with the knobs, as the code under it may be scrolled or typed in meanwhile
+    private fun placeFlash(tops: Map<Int, Double>) {
+        val trail = flash.trail ?: return
+        fun line(at: Int) = area.offsetToPosition(at.coerceAtMost(area.length), TwoDimensional.Bias.Forward).major
+        val lines = flash.places.mapNotNull(trail::now).flatMap { line(it.start)..line(it.end) }.toSet()
+        val rows = lines.mapNotNull { line ->
+            val folded = sections.firstOrNull { it.name in foldedTracks && it.name in bands && line in it.first..it.last }
+            val top = tops[folded?.first ?: line] ?: return@mapNotNull null
+            if (folded == null) return@mapNotNull Lit(top, lineHeight)
+            val tall = bands.getValue(folded.name).tall
+            Lit(top - tall, tall, band = true)
+        }
+        flash.place(CodeFlash.joined(rows.distinct()))
     }
 
     private fun spans(runs: List<StyleRun>): StyleSpans<Collection<String>> {

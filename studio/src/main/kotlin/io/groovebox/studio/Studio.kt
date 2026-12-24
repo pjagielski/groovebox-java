@@ -124,8 +124,7 @@ class Studio : Application() {
     private var settleAt = 0L
     // where a hand has put the filter since the last frame
     private var filterTurned: Double? = null
-    // the jams the engine may be playing, each with where its script's words have gone since
-    private var glowing: List<Pair<LiveJam, TextTrail>> = emptyList()
+    private val scripts = SentScripts()
 
     override fun start(stage: Stage) {
         this.stage = stage
@@ -416,12 +415,13 @@ class Studio : Application() {
         turnsSince.clear()
         // from the text the compiler is given: it may be edited before the answer comes
         val trail = editor.trail()
-        host.evaluate(editor.text).thenAccept { result ->
-            Platform.runLater { evaluated(result, takeNow, evaluation, trail, turned) }
+        val written = editor.text
+        host.evaluate(written).thenAccept { result ->
+            Platform.runLater { evaluated(result, takeNow, evaluation, written, trail, turned) }
         }
     }
 
-    private fun evaluated(answer: Evaluation, takeNow: Boolean, evaluation: Int, trail: TextTrail, turned: ScriptKnob?) {
+    private fun evaluated(answer: Evaluation, takeNow: Boolean, evaluation: Int, written: String, trail: TextTrail, turned: ScriptKnob?) {
         // the host supersedes old requests itself; this only keeps a late answer off the screen
         if (evaluation != evaluations || answer is Evaluation.Superseded) return
         // knobs turned while the compiler worked are in the script now, though not in the one it was given
@@ -446,8 +446,7 @@ class Studio : Application() {
                 score.show(result.jam)
                 pads.show(engine.engineSource)
                 // the jam before it sounds until its loop is over, so both are kept
-                val sounding = engine.heard()
-                glowing = glowing.filter { it.first === sounding } + (result.jam to trail)
+                scripts.add(SentScripts.Sent(result.jam, trail, written, sent, asked = turned == null), engine.heard())
                 editor.showDiagnostics(result.warnings)
                 status.styleClass -= "failed"
             }
@@ -468,8 +467,14 @@ class Studio : Application() {
         if (value.toDouble() == knob.value.toDouble()) return
         val settled = editor.text == sent
         editor.write(knob, written)
-        if (settled) sent = editor.text
+        if (settled) resent()
         turned(KnobTurn(knob.track, knob.knob, knob.value, value))
+    }
+
+    // a number a hand has written is in what was sent as well, as the engine has it already
+    private fun resent() {
+        scripts.rewritten(sent, editor.text)
+        sent = editor.text
     }
 
     private fun releaseFilter() {
@@ -488,7 +493,7 @@ class Studio : Application() {
         val written = knob.range.written(position)
         val value = ScriptKnobs.number(written) ?: return
         if (value.toDouble() != knob.value.toDouble()) editor.write(knob, written)
-        if (settled) sent = editor.text
+        if (settled) resent()
         if (value.toDouble() != knob.value.toDouble()) turned(KnobTurn(knob.track, knob.knob, knob.value, value))
     }
 
@@ -500,7 +505,7 @@ class Studio : Application() {
         val settled = editor.text == sent
         val knob = editor.gain(track, add = true) ?: return
         if (value.toDouble() != knob.value.toDouble()) editor.write(knob, written)
-        if (settled) sent = editor.text
+        if (settled) resent()
         if (value.toDouble() != knob.value.toDouble()) turned(KnobTurn(track, Knob.Gain, knob.value, value))
     }
 
@@ -508,9 +513,9 @@ class Studio : Application() {
     private fun turned(turn: KnobTurn) {
         turnsSince += turn
         // the jams the engine has are known by identity, so each is turned once and given back as it is
-        val turned = glowing.map { (jam, _) -> jam to turn.on(jam) }
-        fun of(jam: LiveJam) = turned.firstOrNull { it.first === jam }?.second ?: turn.on(jam)
-        glowing = glowing.map { (jam, trail) -> of(jam) to trail }
+        val turned = mutableListOf<Pair<LiveJam, LiveJam>>()
+        fun of(jam: LiveJam) = turned.firstOrNull { it.first === jam }?.second ?: turn.on(jam).also { turned += jam to it }
+        scripts.turn(::of)
         val before = TrackNotes.master(newest)
         newest = of(newest)
         // an effect turned on or off, or a repeat moved, looks otherwise in the score
@@ -567,17 +572,18 @@ class Studio : Application() {
 
     // the words of the script that sound, and the pads of their tracks
     private fun glow(beat: Double, now: Long) {
-        val heard = engine.heard()
-        val sounding = glowing.firstOrNull { it.first === heard }
+        val sounding = scripts.of(engine.heard())
         if (sounding == null) {
             editor.glow(emptyMap(), null, inHand())
             mix(emptyMap(), now)
             return
         }
-        val (jam, trail) = sounding
+        val new = scripts.arrived(sounding)
+        if (new.isNotEmpty()) editor.flash(new, sounding.trail)
+        val jam = sounding.jam
         val lanes = engine.engineSource
         val silent = (0 until lanes.lanes()).filterNot(lanes::heard).map(lanes::laneName).toSet()
-        editor.glow(Glows.at(jam, beat, silent), trail, inHand())
+        editor.glow(Glows.at(jam, beat, silent), sounding.trail, inHand())
         mix(Glows.tracks(jam, beat, silent), now)
     }
 

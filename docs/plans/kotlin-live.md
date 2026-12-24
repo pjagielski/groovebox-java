@@ -311,6 +311,12 @@ Done in phase 2 so far (the studio plays scripts):
   lit on every beat. The lit
   jam is the one heard (`LiveEngine.heard()`), not the newest, and its places follow the text as
   it is edited (`TextTrail`, `Glows`).
+- The moment a script sent with Ctrl+Enter begins to be heard, at the loop boundary and not when
+  it is compiled, its new lines flash in the pads' amber and fade in under a second (`CodeFlash`). They
+  are new against the script heard before it (`SentScripts`, `NewLines`); where lines were only taken
+  out, their neighbours flash, and in a folded track its band does. The whole script flashes, more
+  softly if it is long, when it is the first, when most of it is new, or when nothing is. A knob does not flash, as it was
+  heard when turned, and neither does a script with an error.
 
 - The studio is laid out as the box: the script on its screen, and a row with Play, the clock and
   a pad for each track. A pad is bright as its notes are hit, a click on its name goes to its
