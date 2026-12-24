@@ -18,6 +18,8 @@ class FakeLiveEngine : LiveEngine {
     var takenNow = 0
         private set
 
+    override var filter = LiveEngine.FILTER_OFF
+
     private var beat = 0.0
     private val muted = mutableSetOf<Int>()
     private var revision = Any()

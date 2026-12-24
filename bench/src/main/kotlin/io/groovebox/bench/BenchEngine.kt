@@ -85,6 +85,9 @@ class BenchEngine(
 
     override fun position(): AudioEngine.Position? = session?.position()
 
+    /** Nowhere to be turned from, so always off. */
+    override var filter = LiveEngine.FILTER_OFF
+
     /** Never one: the bench has no script on a screen to light up. */
     override fun heard(): LiveJam? = null
 

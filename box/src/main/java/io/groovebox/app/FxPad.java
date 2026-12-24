@@ -104,6 +104,9 @@ final class FxPad extends Region {
         return new MasterFilter() {
             @Override public double position() { return filterPosition(); }
             @Override public void toggle() { toggleFilter(); }
+            @Override public String tells() {
+                return "Toggle a 600 Hz low-pass on the Effects XY pad. The dub setting is kept.";
+            }
         };
     }
 

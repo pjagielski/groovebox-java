@@ -238,8 +238,7 @@ Left for phase 2 by the workstreams:
   (`JamBuilder`, which groups untracked notes by synth, `drums` or loop). Keep one: move
   `JamScope` to `live-dsl` or make `JamBuilder` the script's receiver. The packaged runtime needs the modules the embedded compiler reads
   through `jrt:/` (at least `java.xml`, `java.management`, `jdk.zipfs` beside the box's).
-- D: the studio holds `FakeLiveEngine` and `FakeScriptHost` in `Studio`; swap them there. Its
-  master filter is a stand-in that is always off: B gives a real one or the studio has none.
+- D: the studio holds `FakeLiveEngine` and `FakeScriptHost` in `Studio`; swap them there.
   Check the sample script and `KotlinHighlighter.dslNames` against A's DSL. The root
   `./gradlew run` skips `:studio:run` unless it is named by path.
 - B: A's DSL makes effects the bridge refuses: `hpf`, `djf`, `squiz`, `waveDist`, `chop` on a
@@ -379,8 +378,13 @@ Done in phase 2 so far (the studio plays scripts):
   everything else until the studio closes. A pattern of steps with no length, `repeat(0)`, fails
   at once.
 
-Still open: the master filter (a stand-in) and `packageApp` for the studio, whose runtime needs
-`jdk.management` too, for what a script allocates.
+- The master filter is the box's (`PerformanceFx`), on a pad of its own beside the master's: a
+  low-pass to the left of the middle, a high-pass to the right. It is played by hand and is not in
+  the script, and unlike the box's it stays where it is through a stop. The engine page's switch
+  turns the same one.
+
+Still open: `packageApp` for the studio, put off for now. Its runtime needs `jdk.management` too,
+for what a script allocates.
 
 Merge A, B, C, D (in that order), then wire them: the studio evaluates through `live-host`,
 publishes through `live-engine`, and draws the real scope and engine. Done when, end to end:
@@ -432,5 +436,5 @@ publishes through `live-engine`, and draws the real scope and engine. Done when,
 | F. Loop lookahead | merged (50649e1): the next loop's jam is settled 300 ms before its boundary; a late jam with notes to render plays a loop later, one without plays on time |
 | E. Bench | merged (48db271): `:bench:bench`, `:bench:benchAll`, `-Ppunkt`; 93 ms buffer with ZGC, no heap cap |
 | Phase 1 | done; all six merged into `kotlin-live` |
-| Phase 2 | in progress: the studio plays scripts on the real host and engine; the bench shows no dropout; a script that never ends is stopped; packaging and the master filter left |
+| Phase 2 | in progress: the studio plays scripts on the real host and engine; the bench shows no dropout; a script that never ends is stopped; the master filter is the box's; packaging left, put off |
 | Phase 3 | not started |

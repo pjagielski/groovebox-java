@@ -16,7 +16,6 @@ import io.groovebox.live.host.KotlinScriptHost
 import io.groovebox.live.host.ScriptHost
 import io.groovebox.ui.EngineView
 import io.groovebox.ui.Look
-import io.groovebox.ui.MasterFilter
 import javafx.animation.AnimationTimer
 import javafx.application.Application
 import javafx.application.Platform
@@ -132,7 +131,9 @@ class Studio : Application() {
             // warms the compiler up at once, while the window opens, so the first Ctrl+Enter is quick
             host = KotlinScriptHost()
         }
-        engineView = EngineView(VIEW_WIDTH, VIEW_HEIGHT, engine.engineSource, NoMasterFilter, {}, { turnTo(Page.SCOPE) })
+        val filter = EngineFilter(engine)
+        pads.onFilter(filter::toggle) { engine.filter = it }
+        engineView = EngineView(VIEW_WIDTH, VIEW_HEIGHT, engine.engineSource, filter, {}, { turnTo(Page.SCOPE) })
         scope = ScopePage(VIEW_WIDTH, VIEW_HEIGHT, engine.engineSource)
         root = BorderPane(screens(), header(), null, VBox(transportBar(), statusLine()), null)
         root.styleClass += "studio"
@@ -504,6 +505,7 @@ class Studio : Application() {
     private fun mix(glows: Map<String, Glow>, now: Long) {
         val gains = newest.tracks.associate { it.name to it.gain.toDouble() }
         pads.refresh(glows, observed?.levels() ?: MixLevels.SILENT, now, { gains[it] ?: 1.0 }, editor::hasGain)
+        pads.showFilter(engine.filter)
     }
 
     private fun chooseAndOpen() {
@@ -588,12 +590,6 @@ class Studio : Application() {
         SCORE("Score", "The script alone, with the notes of each track over its code"),
         SCOPE("Scope", "The master as waves, or each track by pitch"),
         ENGINE("Engine", "The signal from the tracks to the sound card"),
-    }
-
-    /** The master filter of a studio that has none yet: always off, and a switch that does nothing. */
-    private object NoMasterFilter : MasterFilter {
-        override fun position() = 0.5
-        override fun toggle() {}
     }
 
     internal companion object {

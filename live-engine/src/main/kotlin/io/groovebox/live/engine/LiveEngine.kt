@@ -46,9 +46,21 @@ interface LiveEngine : AutoCloseable {
     /** The session playing, for the scope and the engine page to watch, or null while stopped. */
     fun live(): AudioEngine.LiveSession?
 
+    /**
+     * Where the filter over the whole mix stands, from 0 to 1: a low-pass closing below a half, a
+     * high-pass opening above it, and [FILTER_OFF] in the middle. It is a hand's and no script's, is
+     * heard at once, and stays where it is through a stop and a new jam.
+     */
+    var filter: Double
+
     /** The jam's tracks as the engine page shows and mutes them. */
     val engineSource: EngineSource
 
     /** Stops and lets go of the audio device. */
     override fun close() = stop()
+
+    companion object {
+        /** The [filter]'s position when it does nothing. */
+        const val FILTER_OFF = 0.5
+    }
 }

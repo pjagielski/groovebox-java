@@ -43,6 +43,16 @@ class GrooveboxLiveEngine(
     var paramFailure: Throwable? = null
         private set
 
+    override var filter = LiveEngine.FILTER_OFF
+        set(position) {
+            field = position.coerceIn(0.0, 1.0)
+            session?.let(::filterOn)
+        }
+
+    // off is off, and not a filter open all the way
+    private fun filterOn(session: AudioEngine.LiveSession) =
+        session.performance().filter(if (filter == LiveEngine.FILTER_OFF) -1.0 else filter)
+
     override val playing: Boolean get() = playback.playing()
 
     /**
@@ -54,6 +64,8 @@ class GrooveboxLiveEngine(
     override fun play() {
         if (playing) return
         follower.started()
+        // before the first beat, which would be heard without it
+        filterOn(playback.listening())
         playback.play()
         val started = playback.live()
         session = started
@@ -71,8 +83,11 @@ class GrooveboxLiveEngine(
     override fun stop() {
         following?.cancel(false)
         following = null
+        val stopped = session
         session = null
         playback.stop()
+        // stopping lets go of every effect, and the last notes would ring out bright under a closed filter
+        stopped?.let(::filterOn)
     }
 
     override fun publish(jam: LiveJam) = follower.publish(jam)

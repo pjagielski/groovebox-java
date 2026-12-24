@@ -156,6 +156,22 @@
     -fx-padding: 0 8 0 0;
 }
 
+.track-master .button {
+    -fx-background-color: transparent;
+    -fx-background-radius: 9;
+    -fx-text-fill: -look-screen-text;
+    -fx-cursor: hand;
+}
+
+.track-master .button:hover, .track-master .button:focused {
+    -fx-background-color: -look-screen-row;
+}
+
+/* the filter is easy to forget, and takes away what nothing in the script says is missing */
+.track-master:on .button, .track-master:on .track-pad-gain {
+    -fx-text-fill: -look-pad-strong;
+}
+
 /* more than the limiter lets through as it is */
 .track-master:over .track-pad-gain {
     -fx-text-fill: -look-pad-strong;
