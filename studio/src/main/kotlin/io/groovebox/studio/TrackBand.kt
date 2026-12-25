@@ -170,7 +170,8 @@ class TrackBand(val name: String, toggle: (() -> Unit)?, roll: () -> Unit) : Reg
         val pitch = (INSIDE - drums) / (notes.range.last - notes.range.first + 1)
         val height = (pitch - 0.5).coerceIn(3.0, 6.0)
         for (note in notes.melody) {
-            val up = notes.range.last - note.pitch(notes.bar(note.beat, pass))
+            val at = note.pitch(notes.bar(note.beat, pass)) ?: continue
+            val up = notes.range.last - at
             draw(note, MARGIN + drums + up * pitch + (pitch - height) / 2, height)
         }
     }

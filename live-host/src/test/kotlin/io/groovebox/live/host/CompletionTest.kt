@@ -74,6 +74,47 @@ class CompletionTest {
         assertTrue(found.first { it.name == "return" }.keyword)
     }
 
+    // the ways to call what is written before the §, as they would be written in Kotlin
+    private fun waysOf(script: String): List<String> {
+        val ways = host.ways(script.replace("§", ""), script.indexOf('§')).get(60, TimeUnit.SECONDS)
+        return ways.map { way ->
+            way.parameters.joinToString { (if (it.many) "vararg " else "") + it.name + ": " + it.type + if (it.optional) " = …" else "" }
+        }
+    }
+
+    @Test
+    fun aCallTellsWhatItTakesByNameAndInWhichWays() {
+        assertEquals(listOf("chance: Number", "chance: Computable"), waysOf("master { scatter§ }"))
+        assertEquals(listOf("times: Number, at: Number? = …, length: Number = …"), waysOf("master { stutter§ }"))
+        assertEquals(listOf("level: Number, echo: Number, echotime: Number = …"), waysOf("track(\"a\") { delay§ }"))
+        // the same name takes other things in another place
+        assertEquals(listOf("cutoff: Number", "cutoff: Computable"), waysOf("master { djf§ }"))
+        assertEquals(listOf("cutoff: Number, res: Number = …", "cutoff: Computable, res: Computable = …"), waysOf("track(\"a\") { djf§ }"))
+        assertEquals(listOf(
+            "drum: DrumVoice, at: Double = …, amp: Number = …, track: Int? = …",
+            "smp: String, at: Double = …, amp: Number = …, track: Int? = …",
+        ), waysOf("track(\"a\") { +repeat(1).sample§ }"))
+        assertEquals("vararg params: Pair<String, Number>", waysOf("repeat(1).phrase().synth(\"acid\").params§").first())
+        assertEquals(listOf("first: Int, second: String = …"), waysOf("fun mine(first: Int, second: String = \"\") = first\nmine§"))
+        assertEquals(emptyList<String>(), waysOf("track(\"a\") { mute§ }"))
+        assertEquals(emptyList<String>(), waysOf("nothing§"))
+    }
+
+    @Test
+    fun theWaysToWriteATrackAndToMakeAnLfoAreToldApart() {
+        assertEquals(listOf("name, body", "name, notes", "index, body"), names("track§"))
+        assertEquals(setOf("min, max, length, startBeat"), names("LFO§").toSet())
+    }
+
+    private fun names(script: String) = host.ways(script.replace("§", ""), script.indexOf('§')).get(60, TimeUnit.SECONDS)
+        .map { way -> way.parameters.joinToString { it.name } }
+
+    @Test
+    fun aCallThatIsNotClosedOffersItsParametersToo() {
+        val found = at("master {\n    djf(0.500)\n    scatter(§\n    // stutter(1)\n}")
+        assertEquals(setOf("Number", "Computable"), found.filter { it.parameter && it.name == "chance" }.map { it.type }.toSet())
+    }
+
     @Test
     fun aScriptIsEvaluatedWhileTheCompilerIsAskedWhatFollows() {
         val asked = host.complete("track(\"a\") { +repeat(1). }", 24)

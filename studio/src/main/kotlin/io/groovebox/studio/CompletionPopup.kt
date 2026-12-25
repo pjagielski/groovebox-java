@@ -2,6 +2,7 @@ package io.groovebox.studio
 
 import io.groovebox.live.host.Suggestion
 import javafx.application.Platform
+import javafx.geometry.Bounds
 import javafx.geometry.Pos
 import javafx.scene.control.Label
 import javafx.scene.input.KeyCode
@@ -35,6 +36,9 @@ class CompletionPopup(private val area: CodeArea, private val spans: () -> List<
 
     /** The names there are for what a string names, in a script that takes recordings from these folders. */
     var names: (Named, List<String>) -> List<String> = { _, _ -> emptyList() }
+
+    /** Told when a name that was picked is written, brackets and all. */
+    var onWritten: () -> Unit = {}
 
     private val list = VBox().apply { styleClass += "completion" }
     private val popup = Popup().apply {
@@ -138,7 +142,7 @@ class CompletionPopup(private val area: CodeArea, private val spans: () -> List<
         val all = offers ?: return
         val next = Suggestions.matching(all, now.typed)
         // nothing to pick, or it is written already and Enter should break the line
-        if (next.isEmpty() || next.size == 1 && next[0].suggestion.name == now.typed) return popup.hide()
+        if (next.isEmpty() || next.size == 1 && next[0].suggestion.let { it.name == now.typed && !it.parameter }) return popup.hide()
         if (next != matching || !isOpen) {
             matching = next
             picked = 0
@@ -153,8 +157,7 @@ class CompletionPopup(private val area: CodeArea, private val spans: () -> List<
     private fun show(at: Typing) {
         val caret = area.caretBounds.getOrNull() ?: return
         val x = caret.minX - at.typed.length * ScriptEditor.LETTER - INDENT
-        val room = Screen.getScreensForRectangle(caret.minX, caret.minY, 1.0, 1.0).firstOrNull()?.visualBounds?.maxY ?: Double.MAX_VALUE
-        if (caret.maxY + GAP + ROWS * ROW + 2 * EDGE <= room) {
+        if (hasRoomBelow(caret)) {
             popup.anchorLocation = PopupWindow.AnchorLocation.CONTENT_TOP_LEFT
             popup.show(area, x, caret.maxY + GAP)
         } else {
@@ -198,6 +201,7 @@ class CompletionPopup(private val area: CodeArea, private val spans: () -> List<
         area.replaceText(at.start, at.end, completed.text)
         area.moveTo(at.start + completed.caret)
         area.requestFollowCaret()
+        onWritten()
         // a name goes on to be asked for where it is the first thing to write
         if (at.named == null && Typing.at(area.text, spans(), area.caretPosition)?.named != null) open()
     }
@@ -234,6 +238,12 @@ class CompletionPopup(private val area: CodeArea, private val spans: () -> List<
     companion object {
         /** The key that opens the list, as in every editor. */
         val OPEN = KeyCodeCombination(KeyCode.SPACE, KeyCombination.CONTROL_DOWN)
+
+        /** Whether the list opens under the line [caret] is in, and not over it. */
+        fun hasRoomBelow(caret: Bounds): Boolean {
+            val room = Screen.getScreensForRectangle(caret.minX, caret.minY, 1.0, 1.0).firstOrNull()?.visualBounds?.maxY ?: Double.MAX_VALUE
+            return caret.maxY + GAP + ROWS * ROW + 2 * EDGE <= room
+        }
 
         private const val ROWS = 10
         private const val ROW = 23.0

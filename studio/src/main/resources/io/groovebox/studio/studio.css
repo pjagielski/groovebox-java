@@ -690,3 +690,23 @@
 .completion-row.picked .completion-signature {
     -fx-text-fill: #f1efe8;
 }
+
+.parameters {
+    -fx-background-color: -look-ink;
+    -fx-background-radius: 6;
+    -fx-border-color: -look-quiet-ink;
+    -fx-border-radius: 6;
+    -fx-padding: 5 10 5 10;
+    -fx-spacing: 3;
+}
+
+.parameter {
+    -fx-text-fill: #a9a79e;
+    -fx-font-family: "Consolas", monospace;
+    -fx-font-size: 13px;
+}
+
+.parameter.current {
+    -fx-text-fill: #fac775;
+    -fx-font-weight: bold;
+}

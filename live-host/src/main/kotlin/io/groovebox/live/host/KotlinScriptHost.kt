@@ -89,6 +89,8 @@ class KotlinScriptHost(warmUp: Boolean = true, private val limit: Duration = 2.s
 
     override fun complete(source: String, offset: Int): CompletableFuture<List<Suggestion>> = completer.ask(source, offset)
 
+    override fun ways(source: String, offset: Int): CompletableFuture<List<Way>> = completer.ways(source, offset)
+
     override fun close() {
         completer.close()
         // Not shutdownNow: an interrupt that lands while the compiler reads a jar closes the
@@ -144,7 +146,8 @@ class KotlinScriptHost(warmUp: Boolean = true, private val limit: Duration = 2.s
                 is ResultValue.Error -> return failure(value.error, source, warnings, compileTime, runStart)
                 is ResultValue.NotEvaluated -> null
                 else -> try {
-                    scope.toJam()
+                    // its computed params are worked out here first, under the limit the script has
+                    scope.toJam().also { it.compute(0.0) }
                 } catch (e: Throwable) {
                     return failure(e, source, warnings, compileTime, runStart)
                 }

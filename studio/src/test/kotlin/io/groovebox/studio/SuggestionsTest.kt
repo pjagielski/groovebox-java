@@ -79,6 +79,19 @@ class SuggestionsTest {
     }
 
     @Test
+    fun aParameterIsWrittenWithItsEqualsSignAndComesFirst() {
+        val chance = Suggestion("chance", type = "Number", parameter = true)
+        assertEquals("scatter(chance = §)", picked("scatter(ch§)", chance))
+        assertEquals("scatter(chance§ = 1)", picked("scatter(ch§ = 1)", chance))
+
+        // one name may be a parameter and a function besides, and those are two offers
+        val at = Suggestion("at", type = "Number?", parameter = true)
+        val ranked = Suggestions.rank(listOf(Suggestion("at", Call.ARGUMENTS), Suggestion("sample", Call.ARGUMENTS), chance, at, chance.copy(type = "Computable")), "")
+        assertEquals(listOf("at" to true, "chance" to true), ranked.take(2).map { it.suggestion.name to it.suggestion.parameter })
+        assertEquals(4, ranked.size)
+    }
+
+    @Test
     fun aNameInAStringEndsTheString() {
         assertEquals("synth(\"acid\"§)", picked("synth(\"a§\")", Suggestion("acid")))
         assertEquals("synth(\"acid\"§)", picked("synth(\"a§)", Suggestion("acid")))

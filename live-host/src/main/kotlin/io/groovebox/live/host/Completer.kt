@@ -19,11 +19,12 @@ import kotlin.script.experimental.jvmhost.createJvmCompilationConfigurationFromT
  * error elsewhere in the script.
  *
  * It works on a thread of its own, below the others, and beside a compile rather than after it: an
- * evaluation never waits for it. Of the questions waiting only the newest is answered.
+ * evaluation never waits for it. Of the questions waiting only the newest is answered, one of what can be
+ * written and one of the ways to call a function, which are asked at the same time.
  */
 internal class Completer : AutoCloseable {
-    private class Question(val source: String, val offset: Int) {
-        val answer = CompletableFuture<List<Suggestion>>()
+    private class Question<T>(val find: () -> List<T>) {
+        val answer = CompletableFuture<List<T>>()
     }
 
     private companion object {
@@ -32,7 +33,8 @@ internal class Completer : AutoCloseable {
 
     private val host = BasicJvmScriptingHost()
     private val compilation = createJvmCompilationConfigurationFromTemplate<LiveScript>()
-    private val waiting = AtomicReference<Question?>()
+    private val waiting = AtomicReference<Question<Suggestion>?>()
+    private val waitingForWays = AtomicReference<Question<Way>?>()
     private val thread: ExecutorService = Executors.newSingleThreadExecutor { runnable ->
         Thread(runnable, "live-script-completer").apply {
             isDaemon = true
@@ -41,14 +43,18 @@ internal class Completer : AutoCloseable {
     }
 
     /** What can be written at [offset] of [source], in the compiler's order; empty if a newer question came first. */
-    fun ask(source: String, offset: Int): CompletableFuture<List<Suggestion>> {
-        val question = Question(source, offset)
+    fun ask(source: String, offset: Int): CompletableFuture<List<Suggestion>> = put(waiting, Question { complete(source, offset) })
+
+    /** The ways to call the function whose name ends at [offset] of [source]; empty if a newer question came first. */
+    fun ways(source: String, offset: Int): CompletableFuture<List<Way>> = put(waitingForWays, Question { findWays(source, offset) })
+
+    private fun <T> put(waiting: AtomicReference<Question<T>?>, question: Question<T>): CompletableFuture<List<T>> {
         waiting.getAndSet(question)?.answer?.complete(emptyList())
         try {
             thread.execute {
                 val next = waiting.getAndSet(null) ?: return@execute
                 // nothing to suggest is no error to tell anybody of, whatever it came from
-                next.answer.complete(runCatching { complete(next.source, next.offset) }.getOrDefault(emptyList()))
+                next.answer.complete(runCatching { next.find() }.getOrDefault(emptyList()))
             }
         } catch (closed: RejectedExecutionException) {
             question.answer.complete(emptyList())
@@ -62,7 +68,7 @@ internal class Completer : AutoCloseable {
      */
     fun warmUp(source: String) = try {
         thread.execute {
-            for (round in 1..WARM_ROUNDS) if (waiting.get() == null && !thread.isShutdown) runCatching { complete(source, 0) }
+            for (round in 1..WARM_ROUNDS) if (waiting.get() == null && waitingForWays.get() == null && !thread.isShutdown) runCatching { complete(source, 0) }
         }
     } catch (closed: RejectedExecutionException) {
         // nobody is going to ask
@@ -72,6 +78,16 @@ internal class Completer : AutoCloseable {
         // as in KotlinScriptHost, no interrupt: it could close a jar the whole JVM reads
         thread.shutdown()
         waiting.getAndSet(null)?.answer?.complete(emptyList())
+        waitingForWays.getAndSet(null)?.answer?.complete(emptyList())
+    }
+
+    private fun findWays(source: String, offset: Int): List<Way> {
+        val name = source.substring(0, offset).takeLastWhile { it.isLetterOrDigit() || it == '_' }
+        // the names are told only between the brackets, and the ways apart only before them
+        val named = complete(source.substring(0, offset) + "()" + source.substring(offset), offset + 1).filter { it.parameter }
+        if (named.isEmpty()) return emptyList()
+        val signatures = complete(source, offset).filter { it.name == name && it.signature.startsWith("(") }.map { it.signature }
+        return Way.of(named.map { Parameter(it.name, it.type) }, signatures)
     }
 
     private fun complete(source: String, offset: Int): List<Suggestion> {
@@ -94,6 +110,7 @@ internal class Completer : AutoCloseable {
                 signature = variant.displayText.removePrefix(name),
                 type = if (variant.icon == "keyword") "" else variant.tail,
                 keyword = variant.icon == "keyword",
+                parameter = variant.text.endsWith(" = "),
             )
         }.toList()
     }

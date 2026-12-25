@@ -41,13 +41,7 @@ class GrooveboxLiveEngine(
     @Volatile
     private var session: AudioEngine.LiveSession? = null
 
-    /**
-     * Why the knobs last could not be set as the engine played — a computed param that threw —
-     * or null. The timer goes on, so one bad beat does not stop an LFO for good.
-     */
-    @Volatile
-    var paramFailure: Throwable? = null
-        private set
+    override val failure: Throwable? get() = session?.let { it.failure().orElse(null) ?: follower.failure }
 
     override val filter: Double
         get() = (if (playing) master else follower.masterAtStart()).filter.let { if (it == MasterSettings.OFF) LiveEngine.FILTER_OFF else it }
@@ -68,15 +62,7 @@ class GrooveboxLiveEngine(
         playback.play()
         val started = playback.live()
         session = started
-        following = timer.scheduleAtFixedRate({ follow(started) }, 0, FOLLOW_MILLIS, TimeUnit.MILLISECONDS)
-    }
-
-    private fun follow(started: AudioEngine.LiveSession) {
-        try {
-            follower.follow(started.position())
-        } catch (failed: RuntimeException) {
-            paramFailure = failed
-        }
+        following = timer.scheduleAtFixedRate({ follower.follow(started.position()) }, 0, FOLLOW_MILLIS, TimeUnit.MILLISECONDS)
     }
 
     override fun stop() {

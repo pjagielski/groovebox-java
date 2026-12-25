@@ -23,6 +23,13 @@ internal fun <T> Sequence<T>.placed(): Sequence<Pair<T, Written>> = when (this) 
 internal fun <T, R> Sequence<T>.mapPlaced(func: (T) -> R): Sequence<R> =
     WrittenSequence(placed().map { (value, written) -> func(value) to written })
 
+/**
+ * The sequence [make] makes, made anew each time it is gone through. What a pattern counts as it
+ * goes, such as the beat it has got to, belongs in there: a pattern kept in a `val` and played on
+ * two tracks would otherwise go on in the second from where the first one ended.
+ */
+internal fun <T> fromTheTop(make: () -> Sequence<T>): Sequence<T> = Sequence { make().iterator() }
+
 /** The [values] over and over, written in the call of [function] the script is now making. */
 internal fun <T : Any> writtenOver(function: String, values: List<T>): Sequence<T> {
     val places = ScriptSource.current()?.arguments(function, values) ?: return endlessly(values)
@@ -30,9 +37,9 @@ internal fun <T : Any> writtenOver(function: String, values: List<T>): Sequence<
 }
 
 /** The [values] over and over; the DSL's own work asks here, as no script wrote it. */
-internal fun <T : Any> endlessly(values: List<T>): Sequence<T> {
+internal fun <T : Any> endlessly(values: List<T>): Sequence<T> = fromTheTop {
     var i = 0
-    return generateSequence {
+    generateSequence {
         ScriptRun.check()
         values[i++ % values.size]
     }

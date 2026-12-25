@@ -4,6 +4,7 @@ import io.groovebox.audio.OfflineEngine
 import io.groovebox.live.JamBuilder
 import io.groovebox.live.LiveJam
 import io.groovebox.live.fx.chop
+import io.groovebox.live.fx.lpf
 import io.groovebox.live.fx.waveDist
 import io.groovebox.live.jam
 import io.groovebox.live.pattern.Synth
@@ -12,20 +13,15 @@ import io.groovebox.live.pattern.amp
 import io.groovebox.live.pattern.cycle
 import io.groovebox.live.pattern.kick
 import io.groovebox.live.pattern.loop
+import io.groovebox.live.pattern.phrase
 import io.groovebox.live.pattern.repeat
 import io.groovebox.live.pattern.sample
+import io.groovebox.live.pattern.synth
 import io.groovebox.model.Drum
 import io.groovebox.model.MelodyTrack
 import io.groovebox.model.Voice
+import io.groovebox.synth.EffectParams
 import io.groovebox.synth.Saturation
-import org.junit.jupiter.api.Assertions.assertEquals
-import org.junit.jupiter.api.Assertions.assertNull
-import org.junit.jupiter.api.Assertions.assertSame
-import org.junit.jupiter.api.Assertions.assertTrue
-import org.junit.jupiter.api.BeforeEach
-import org.junit.jupiter.api.Test
-import org.junit.jupiter.api.assertThrows
-import org.junit.jupiter.api.io.TempDir
 import java.io.ByteArrayInputStream
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
@@ -35,6 +31,14 @@ import javax.sound.sampled.AudioFileFormat
 import javax.sound.sampled.AudioFormat
 import javax.sound.sampled.AudioInputStream
 import javax.sound.sampled.AudioSystem
+import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertNull
+import org.junit.jupiter.api.Assertions.assertSame
+import org.junit.jupiter.api.Assertions.assertTrue
+import org.junit.jupiter.api.BeforeEach
+import org.junit.jupiter.api.Test
+import org.junit.jupiter.api.assertThrows
+import org.junit.jupiter.api.io.TempDir
 
 /** Samples and loops from a script's own folders, rendered offline and listened to. */
 class RecordingsTest {
@@ -195,6 +199,27 @@ class RecordingsTest {
         val after = bridge.compile(script).jam()
         val key = ((after.song().tracks()[0] as MelodyTrack).notes()[0].voice() as Voice.Pitch).midiNote()
         assertEquals(1000, after.synthFor(0).render(key, beat, 44_100).frameCount())
+    }
+
+    @Test
+    fun soundsOfOneNameAndOfDifferentKindsHaveEffectsOfTheirOwn() {
+        write("mine/loops/60_4_piano.wav", FloatArray(4 * 44_100) { 0.1f })
+        write("mine/samples/piano.wav", FloatArray(beat) { 0.1f })
+        val bridge = bridge()
+        fun compiled() = bridge.compile(steady {
+            track("a") {
+                + cycle(4).loop("piano", 4).lpf(400)
+                + repeat(1).sample("piano").lpf(900)
+                + repeat(1).phrase().synth("piano")
+            }
+        }).also { it.applyAt(0.0) }
+        val first = compiled()
+        // from the second on the channels are those the first had
+        val again = compiled()
+
+        fun channels(jam: CompiledJam) = jam.jam().song().tracks().map { (it as MelodyTrack).channel() as DrumChannel }
+        assertEquals(channels(first), channels(again), "kept from jam to jam")
+        assertEquals(setOf(400f, 900f, EffectParams.DRY.filterCutoffHz()), channels(again).map { it.params.filterCutoffHz() }.toSet())
     }
 
     private fun assertRefused(told: String, script: JamBuilder.() -> Unit) {

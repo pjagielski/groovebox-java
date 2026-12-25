@@ -20,6 +20,13 @@ interface ScriptHost : AutoCloseable {
     fun complete(source: String, offset: Int): CompletableFuture<List<Suggestion>> =
         CompletableFuture.completedFuture(emptyList())
 
+    /**
+     * The ways to call the function whose name ends at [offset] of [source], where it is written without its
+     * brackets, and what each takes. The future never fails, and is empty as that of [complete] is.
+     */
+    fun ways(source: String, offset: Int): CompletableFuture<List<Way>> =
+        CompletableFuture.completedFuture(emptyList())
+
     /** Lets go of the compiler and its thread. */
     override fun close() {}
 }
@@ -57,7 +64,8 @@ data class Diagnostic(
 
 /**
  * A [name] that can be written at a place in a script: a function with its [signature], the brackets
- * with the types it takes, or a property or a [keyword] with none; and the [type] of what it gives.
+ * with the types it takes, or a property or a [keyword] with none; and the [type] of what it gives. Or it
+ * is a [parameter] of the call the place is in, to be given by its name, and the type is its own.
  */
 data class Suggestion(
     val name: String,
@@ -65,6 +73,7 @@ data class Suggestion(
     val signature: String = "",
     val type: String = "",
     val keyword: Boolean = false,
+    val parameter: Boolean = false,
 ) {
     /** What is written after a name to call it: nothing, `()`, `(…)` with something in it, or `{ … }`. */
     enum class Call { NONE, EMPTY, ARGUMENTS, BLOCK }

@@ -92,4 +92,11 @@ class TrackNotesTest {
         assertEquals("beatRepeat", TrackNotes.master(jam)!!.sounding(24.0, listOf("", "", "", "")))
         assertEquals(null, TrackNotes.master(jam(beats = 16) { }))
     }
+
+    @Test
+    fun aNoteThatRestsInABarIsNotToldOfInIt() {
+        val lead = TrackNotes.of(jam(beats = 4) { track("lead") { + Synth(0.0, 1.0, "lead", TimeVarMidiNote(listOf(60, null))) } }).single()
+        assertEquals(listOf("c4", ""), listOf(0.5, 4.5).map { lead.sounding(it, emptyList()) })
+        assertTrue(60 in lead.range)
+    }
 }

@@ -1,7 +1,9 @@
 package io.groovebox.live
 
 import io.groovebox.live.fx.FXMap
+import io.groovebox.live.fx.WithFX
 import io.groovebox.live.fx.emptyFXMap
+import io.groovebox.live.param.WithParams
 import io.groovebox.live.pattern.Note
 
 /**
@@ -22,6 +24,23 @@ data class LiveJam(
         require(bpm > 0) { "bpm must be positive: $bpm" }
         require(lengthBeats > 0) { "a loop must be longer than nothing: $lengthBeats beats" }
         require(beatsPerBar > 0) { "a bar must have beats: $beatsPerBar" }
+    }
+
+    /**
+     * Works out every computed param of the jam at [beat] and forgets what it came to. The numbers
+     * are the script's own code, which can throw or never end, and the place to find that out is where
+     * the script runs, on a thread that can be let go of.
+     */
+    fun compute(beat: Double) {
+        fun FXMap.compute() = values.forEach { it.params.compute(beat) }
+        for (track in tracks) {
+            track.fxs.compute()
+            for (note in track.notes) {
+                (note as? WithParams<*>)?.params?.compute(beat)
+                (note as? WithFX<*>)?.fxs?.compute()
+            }
+        }
+        master.compute()
     }
 
     companion object {

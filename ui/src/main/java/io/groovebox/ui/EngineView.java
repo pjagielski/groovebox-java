@@ -197,11 +197,17 @@ public final class EngineView {
             channel += source.laneChannels(i);
         }
         ranges[count] = channel;
-        if (live != null && (monitor == null || !Arrays.equals(boundaries, ranges))) {
-            monitor = new EngineMonitor(ranges);
+        boolean moved = !Arrays.equals(boundaries, ranges);
+        boundaries = ranges;
+        if (live != null && (monitor == null || moved)) {
+            monitor = monitorOf(ranges);
             live.captureEngine(monitor);
         }
-        boundaries = ranges;
+    }
+
+    /** What listens to the tracks between {@code boundaries}, or null when there are none, as in a script with no track. */
+    static EngineMonitor monitorOf(int[] boundaries) {
+        return boundaries.length < 2 ? null : new EngineMonitor(boundaries);
     }
 
     /** Draws the page at {@code now} in nanos and {@code beat}, with the output line's {@code readings}. */

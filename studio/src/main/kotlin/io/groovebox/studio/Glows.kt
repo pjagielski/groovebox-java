@@ -59,10 +59,16 @@ object Glows {
                 if (note.amp <= 0f || note.beat >= jam.lengthBeats) continue
                 val length = maxOf(note.duration, SHORTEST_BEATS)
                 val age = age(now - note.beat, jam.lengthBeats, beat)
-                if (age < 0 || age >= length) continue
+                if (age < 0 || age >= length || rests(note, beat - age, jam)) continue
                 light(track, note, if (age < minOf(HIT_BEATS, length * HIT_PART)) Glow.HIT else Glow.HELD)
             }
         }
+    }
+
+    // a pitch that changes from bar to bar may be none in the bar that began the note at [beat]
+    private fun rests(note: Note, beat: Double, jam: LiveJam): Boolean {
+        val pitch = note.midinote ?: return false
+        return pitch.compute(floor(beat / jam.beatsPerBar + BarChords.EPSILON).toInt()) == null
     }
 
     // how long ago a note began: one still to come in this loop may ring on from the last one

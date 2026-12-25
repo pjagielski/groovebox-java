@@ -111,6 +111,8 @@ data class Offer(val suggestion: Suggestion, val more: Int = 0) {
         // a name in a string ends its string, and the caret leaves it
         if (typing.named != null) return Completed(if (next == '"') name else "$name\"", name.length + 1)
         return when {
+            suggestion.parameter -> if (text.substring(typing.end).trimStart().startsWith("=")) Completed(name, name.length)
+                else Completed("$name = ", name.length + 3)
             suggestion.call == Call.NONE || next == '(' || text.startsWith(" {", typing.end) -> Completed(name, name.length)
             suggestion.call == Call.EMPTY -> Completed("$name()", name.length + 2)
             suggestion.call == Call.BLOCK -> Completed("$name {  }", name.length + 3)
@@ -126,16 +128,16 @@ data class Offer(val suggestion: Suggestion, val more: Int = 0) {
 }
 
 /**
- * Puts what the compiler suggests in the order a jam is written in: the DSL's names and the script's
- * own, then the rest of Kotlin, of which there are hundreds at any dot, then what is hardly ever meant.
+ * Puts what the compiler suggests in the order a jam is written in: what the call it is in takes, by its
+ * names, the DSL's names and the script's own, then the rest of Kotlin, of which there are hundreds at any dot, then what is hardly ever meant.
  */
 object Suggestions {
     /** [found] as offers, one for each name, the likely ones first and otherwise by the alphabet. */
     fun rank(found: List<Suggestion>, text: String): List<Offer> {
         val own = DECLARED.findAll(text).map { it.groupValues[1] }.toSet()
         return found.filterNot { it.name == "repeat" && it.signature == LOOPING }
-            .groupBy { it.name }
-            .map { (_, ways) -> Offer(ways.maxBy { it.call == Call.ARGUMENTS }, ways.size - 1) }
+            .groupBy { it.name to it.parameter }
+            .map { (named, ways) -> Offer(ways.maxBy { it.call == Call.ARGUMENTS }, if (named.second) 0 else ways.size - 1) }
             .sortedWith(compareBy({ rank(it.suggestion, own) }, { it.suggestion.name.lowercase() }))
     }
 
@@ -184,6 +186,7 @@ object Suggestions {
     }
 
     private fun rank(of: Suggestion, own: Set<String>) = when {
+        of.parameter -> -1
         of.keyword || of.name in OF_ANYTHING -> 2
         of.name in own || of.name in first -> 0
         else -> 1

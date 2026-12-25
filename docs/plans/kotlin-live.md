@@ -428,6 +428,10 @@ publishes through `live-engine`, and draws the real scope and engine. Done when,
   - The list opens after a dot and with Ctrl+Space, the DSL's names and the script's own first. In a
     string that names a synth, a sample, a loop, an effect or a param it lists the engine's names and
     the recordings in the script's folders (`KnownNames`), which the compiler knows nothing of.
+  - Between the brackets of a call the editor tells what it takes, by name and type, with the parameter
+    being written the brightest (`ParameterPopup`, `CallAt`). It comes as the call is typed and with
+    Ctrl+P, and Escape puts it away. The compiler names the parameters only inside the brackets and tells
+    the overloads apart only before them, so `ScriptHost.ways` asks it twice and `Way` puts the two together.
   - In the bench thirty evaluations with a question every third of a second beside them left the same 63 of
     93 ms queued as with nothing compiling.
 - **Knobs from code**: a `knob("cutoff", 200..4000)` in a script shows a knob in the studio, with

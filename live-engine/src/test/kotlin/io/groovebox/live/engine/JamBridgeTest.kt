@@ -163,4 +163,14 @@ class JamBridgeTest {
     private fun jam(vararg tracks: LiveTrack) = LiveJam(120.0, 4.0, tracks.toList())
 
     private fun synth(name: String, note: Int = 48) = Synth(0.0, 1.0, name, TimeVarMidiNote(note))
+
+    @Test
+    fun aBarWhoseNoteRestsHasNoNote() {
+        val compiled = JamBridge().compile(LiveJam(120.0, 4.0, listOf(
+            LiveTrack("lead", listOf(Synth(1.0, 1.0, "lead", TimeVarMidiNote(listOf(60, null, 67))))))))
+
+        assertEquals(12.0, compiled.lengthBeats)
+        val notes = (compiled.jam().song().tracks()[0] as MelodyTrack).notes()
+        assertEquals(listOf(1.0 to 60, 9.0 to 67), notes.map { it.beat() to (it.voice() as Voice.Pitch).midiNote() })
+    }
 }

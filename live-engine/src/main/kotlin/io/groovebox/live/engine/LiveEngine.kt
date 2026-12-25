@@ -25,7 +25,7 @@ interface LiveEngine : AutoCloseable {
     fun publish(jam: LiveJam)
 
     /**
-     * Turns knobs of the jams it has, the newest and the one heard, at once and in the middle of a
+     * Turns knobs of the jams it has, the one heard and those sent since, at once and in the middle of a
      * loop: [change] gives back the jam it is given with other levels and params and nothing else
      * changed, as [KnobTurn.on] does.
      */
@@ -42,6 +42,13 @@ interface LiveEngine : AutoCloseable {
      * editor lights up the notes of this one.
      */
     fun heard(): LiveJam?
+
+    /**
+     * What went wrong as the engine played, or null while all is well: a computed param that failed on
+     * the last beat it was asked for, whose knob stays where it was, or the engine itself, which makes
+     * no more sound then and has its session say so.
+     */
+    val failure: Throwable? get() = null
 
     /** The session playing, for the scope and the engine page to watch, or null while stopped. */
     fun live(): AudioEngine.LiveSession?

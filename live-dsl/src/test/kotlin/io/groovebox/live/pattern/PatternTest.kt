@@ -81,4 +81,13 @@ class PatternTest {
         assertEquals(listOf(0.5f to 2, 0.5f to 2), notes.map { it.amp to it.track })
         assertEquals(listOf(1.0f, 0.25f, 1.0f), amps.map(Note::amp))
     }
+
+    @Test
+    fun aPatternKeptInAValPlaysFromTheTopEachTimeItIsAdded() {
+        for (pattern in listOf(8.of(1.0).phrase(), repeat(1).phrase(at = 0.5), cycle(1.0, 0.5).phrase(), cycle(listOf(0.5, 1.5)).phrase())) {
+            val first = pattern.sample("a").beats(4)
+            assertEquals(first, pattern.sample("a").beats(4))
+            assertEquals(pattern.first().beat, first.first().beat)
+        }
+    }
 }

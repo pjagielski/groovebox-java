@@ -9,13 +9,22 @@ import io.groovebox.live.param.WithParams
 import io.groovebox.live.param.emptyParamMap
 import io.groovebox.live.source.Written
 
-/** A pitch that may change from bar to bar: the first value in the first bar, and round again. */
-data class TimeVarMidiNote(override val values: List<Int>) : TimeVar<Int> {
+/**
+ * A pitch that may change from bar to bar: the first value in the first bar, and round again. In a
+ * bar whose value is null the note rests.
+ */
+data class TimeVarMidiNote(override val values: List<Int?>) : TimeVar<Int?> {
     constructor(vararg values: Int) : this(values.toList())
 
-    fun low(): TimeVarMidiNote = this.copy(values = values.map { it - 12 })
-    fun high(): TimeVarMidiNote = this.copy(values = values.map { it + 12 })
-    fun first() = values.first()
+    init {
+        require(values.any { it != null }) { "A note needs a pitch in one bar at least" }
+    }
+
+    fun low(): TimeVarMidiNote = this.copy(values = values.map { it?.minus(12) })
+    fun high(): TimeVarMidiNote = this.copy(values = values.map { it?.plus(12) })
+
+    /** The first pitch it plays, past any bars it rests in. */
+    fun first(): Int = values.firstNotNullOf { it }
 }
 
 /** Values taken in turn, one for each bar. */
@@ -80,5 +89,5 @@ data class Loop(
     fun startBeat(startBeat: Number) = copy(startBeat = startBeat.toFloat())
 }
 
-/** The pitch a note plays in [bar], or null for one with no pitch. */
+/** The pitch a note plays in [bar], or null for one with no pitch, or that rests there. */
 fun Note.computeForBar(bar: Int) = this.midinote?.compute(bar)

@@ -71,7 +71,7 @@ class BenchEngine(
                 synthsOf += base.synths().first()
             }
             if (notes.isNotEmpty()) {
-                tracks += MelodyTrack(notes.map { Note(it.beat, Voice.Pitch(it.midinote.compute(0)), it.duration, amp(it.amp)) },
+                tracks += MelodyTrack(notes.map { Note(it.beat, Voice.Pitch(it.midinote.first()), it.duration, amp(it.amp)) },
                     jam.lengthBeats, track.gain)
                 synthsOf += synthFor(track.name, notes.first().name)
             }

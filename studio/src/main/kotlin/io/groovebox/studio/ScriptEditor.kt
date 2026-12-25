@@ -38,7 +38,7 @@ import kotlin.math.abs
  * last evaluation underlined in the text, marked in the gutter and told under the mouse. Ctrl+/
  * comments out the line or the selected lines, and takes the comments off again. While a jam plays,
  * the words its notes are written at glow as they sound. What can be written next is offered in a
- * [CompletionPopup].
+ * [CompletionPopup], and what a call takes is told in a [ParameterPopup].
  *
  * It is laid out as a score: over the code of each track is room for the track's band, given with
  * [showBands], and the code under a band can be folded away; beside the code are knobs to its
@@ -74,6 +74,9 @@ class ScriptEditor {
 
     /** The list of what can be written at the caret. */
     val completion = CompletionPopup(area, { spans }, { sections })
+
+    /** What the call at the caret takes. */
+    val parameters = ParameterPopup(area, { spans }, { sections }).also { completion.onWritten = it::open }
 
     private var gains: Map<String, ScriptKnob> = emptyMap()
     private var roomForGain: Map<String, Pair<Int, String>> = emptyMap()
@@ -446,7 +449,7 @@ class ScriptEditor {
         if (event.isConsumed || event.isShortcutDown || event.isAltDown) return
         when (event.code) {
             KeyCode.TAB -> if (!event.isShiftDown) {
-                area.replaceSelection("    ")
+                put("    ")
                 event.consume()
             }
             KeyCode.ENTER -> if (!event.isShiftDown) {
@@ -455,11 +458,17 @@ class ScriptEditor {
                 var indent = line.takeWhile { it == ' ' || it == '\t' }
                 if (indent.length > caret) indent = indent.substring(0, caret)
                 if (line.substring(0, caret).trimEnd().endsWith("{")) indent += "    "
-                area.replaceSelection("\n" + indent)
+                put("\n" + indent)
                 event.consume()
             }
             else -> {}
         }
+    }
+
+    // the area shows the caret after a key of its own, and these two it never gets
+    private fun put(text: String) {
+        area.replaceSelection(text)
+        area.requestFollowCaret()
     }
 
     internal companion object {

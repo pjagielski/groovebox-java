@@ -38,6 +38,7 @@ tasks.named<JavaExec>("run") {
 // -Ptrack=<name> goes to the code of that track, -Pfold=<name> folds it away, or all with "all",
 // -Punroll=<name> hides the notes over it, or over all, -Pturn=<track>/<knob> drags that knob a little and holds it, -Pmute=<name> mutes one, -Ppage=<name> turns to
 // that page, -Psize=<width>x<height> sizes the window, -Pafter=<ms> plays that long first, and
+// -Ptype=<code> types that at the end of the script, with Enter for each \n in it, and shows what the editor offers for it, and
 // -Pshot=<name> names the picture.
 val shot = sourceSets.create("shot") {
     compileClasspath += sourceSets.main.get().output + configurations.runtimeClasspath.get()
@@ -68,4 +69,5 @@ tasks.register<JavaExec>("studioShot") {
     providers.gradleProperty("fold").orNull?.let { args("--fold=$it") }
     providers.gradleProperty("unroll").orNull?.let { args("--unroll=$it") }
     providers.gradleProperty("turn").orNull?.let { args("--turn=$it") }
+    providers.gradleProperty("type").orNull?.let { args("--type=$it") }
 }

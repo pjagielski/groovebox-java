@@ -22,13 +22,18 @@ class OfflineEngine(private val follower: JamFollower, val sampleRate: Int = 44_
     /** Where the engine is, as the device would report it once it has played all that was rendered. */
     fun position(): AudioEngine.Position? = renderer.positionAt(frames)
 
-    /** The left channel of the next [beats] at [bpm], rounded up to whole blocks. */
-    fun render(beats: Double, bpm: Double): FloatArray {
+    /**
+     * The left channel of the next [beats] at [bpm], rounded up to whole blocks. When a new loop has been
+     * rendered and none of it is heard yet, as while it waits in the output buffer, [unheard] is called.
+     */
+    fun render(beats: Double, bpm: Double, unheard: () -> Unit = {}): FloatArray {
         val blocks = Math.ceil(beats * 60.0 / bpm * sampleRate / block).toInt()
         val left = FloatArray(blocks * block)
         val mix = FloatArray(block * 2)
         for (b in 0 until blocks) {
+            val before = renderer.positionAt(frames + block)?.song()
             renderer.renderNext(mix)
+            if (renderer.positionAt(frames + block)?.song() !== before) unheard()
             for (frame in 0 until block) left[b * block + frame] = mix[frame * 2]
             frames += block
             follower.follow(position())

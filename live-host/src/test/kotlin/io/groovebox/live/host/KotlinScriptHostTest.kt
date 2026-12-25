@@ -229,6 +229,33 @@ class KotlinScriptHostTest {
         }
     }
 
+    @Test
+    fun aComputedParamThatNeverEndsIsStoppedOnItsLine() {
+        for (where in listOf("djf(endless)", "+ repeat(1).phrase().synth(\"sub\").params(\"cutoff\" to endless)")) assertStopped(1..4, """
+            val endless = io.groovebox.live.param.Computable { beat ->
+                var x = beat
+                while (x >= 0) x += 1
+                x
+            }
+            track("bass") { + repeat(1).phrase().synth("sub") }
+            ${if (where.startsWith("djf")) "master { $where }" else "track(\"lead\") { $where }"}
+        """)
+    }
+
+    @Test
+    fun aComputedParamThatThrowsFailsOnItsLine() {
+        val result = evaluate("""
+            track("bass") {
+                + repeat(1).phrase().synth("sub")
+                    .lpf(io.groovebox.live.param.Computable { listOf(1)[5] })
+            }
+        """)
+
+        val error = assertInstanceOf(Evaluation.Failure::class.java, result).diagnostics.single()
+        assertTrue("OutOfBounds" in error.message, error.message)
+        assertEquals(3, error.line)
+    }
+
     private fun leftRunning() = Thread.getAllStackTraces().keys.filter { it.isAlive && it.name == "live-script-run" }
 
     @Test

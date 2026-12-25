@@ -7,11 +7,18 @@ import javafx.scene.control.CheckMenuItem
 import javafx.scene.control.Label
 import javafx.scene.control.MenuBar
 import javafx.scene.control.ToggleButton
+import javafx.scene.SnapshotParameters
 import javafx.scene.image.PixelFormat
+import javafx.scene.image.WritableImage
+import javafx.scene.paint.Color
 import javafx.event.EventType
+import javafx.scene.input.KeyCode
+import javafx.scene.input.KeyEvent
 import javafx.scene.input.MouseButton
 import javafx.scene.input.MouseEvent
+import javafx.stage.PopupWindow
 import javafx.stage.Window
+import org.fxmisc.richtext.CodeArea
 import java.awt.image.BufferedImage
 import java.nio.file.Files
 import java.nio.file.Path
@@ -31,7 +38,8 @@ object StudioShot {
      * with the track `--track=<name>` gone to, `--fold=<name>` folded away, or `all`, the notes of
      * `--unroll=<name>` hidden, or of `all`, `--mute=<name>`
      * muted, the knob `--turn=<track>/<name>` dragged up a little and still held, and the page `--page=<name>`
-     * under the code, `--after=<ms>` of playing, in a window of `--size=<width>x<height>`.
+     * under the code, `--after=<ms>` of playing, in a window of `--size=<width>x<height>`. The code in
+     * `--type=<code>` is typed at the end of the script, with Enter for each `\n`, and what the editor then offers is in the picture.
      */
     @JvmStatic
     fun main(args: Array<String>) {
@@ -43,6 +51,7 @@ object StudioShot {
         val unroll = option(UNROLL)
         val turn = option(TURN)
         val page = option(PAGE)
+        val type = option(TYPE)?.replace("\\n", "\n")
         val size = option(SIZE)?.split('x')?.map { it.toDouble() }
         val after = option(AFTER)?.toLong() ?: 2_200
         thread(isDaemon = true) {
@@ -95,9 +104,22 @@ object StudioShot {
                     knob.fireEvent(mouse(MouseEvent.MOUSE_DRAGGED, -30.0))
                 }
             }
+            type?.let { code ->
+                Thread.sleep(400)
+                Platform.runLater {
+                    val area = studio().root.lookup(".script") as CodeArea
+                    area.requestFocus()
+                    area.moveTo(area.length)
+                    area.requestFollowCaret()
+                }
+                for (letter in code) {
+                    Thread.sleep(60)
+                    Platform.runLater { (studio().root.lookup(".script") as CodeArea).fireEvent(if (letter == '\n') ENTER else typed(letter)) }
+                }
+            }
             Thread.sleep(after)
             Platform.runLater {
-                write(studio().root.snapshot(null, null), out)
+                write(picture(), out)
                 Platform.exit()
                 exitProcess(0)
             }
@@ -120,10 +142,33 @@ object StudioShot {
     private const val UNROLL = "--unroll="
     private const val TURN = "--turn="
     private const val SIZE = "--size="
-    private val OPTIONS = listOf(TRACK, AFTER, MUTE, PAGE, SIZE, FOLD, UNROLL, TURN)
+    private const val TYPE = "--type="
+    private val OPTIONS = listOf(TRACK, AFTER, MUTE, PAGE, SIZE, FOLD, UNROLL, TURN, TYPE)
 
     private fun mouse(type: EventType<MouseEvent>, y: Double) = MouseEvent(type, 0.0, y, 0.0, y, MouseButton.PRIMARY, 1,
         false, false, false, false, true, false, false, true, false, false, null)
+
+    private fun typed(letter: Char) = KeyEvent(KeyEvent.KEY_TYPED, letter.toString(), "", KeyCode.UNDEFINED, false, false, false, false)
+
+    // Enter is a key pressed, and no letter
+    private val ENTER get() = KeyEvent(KeyEvent.KEY_PRESSED, "\r", "Enter", KeyCode.ENTER, false, false, false, false)
+
+    // the studio with the lists and the hints over it, which are windows of their own
+    private fun picture(): WritableImage {
+        val scene = studio()
+        val whole = scene.root.snapshot(null, null)
+        val clear = SnapshotParameters().apply { fill = Color.TRANSPARENT }
+        for (popup in Window.getWindows().filterIsInstance<PopupWindow>().filter { it.isShowing }) {
+            val at = scene.root.screenToLocal(popup.x + popup.scene.x, popup.y + popup.scene.y)
+            val over = popup.scene.root.snapshot(clear, null)
+            for (y in 0 until over.height.toInt()) for (x in 0 until over.width.toInt()) {
+                val colour = over.pixelReader.getColor(x, y)
+                val (toX, toY) = at.x.toInt() + x to at.y.toInt() + y
+                if (colour.opacity > 0.5 && toX in 0 until whole.width.toInt() && toY in 0 until whole.height.toInt()) whole.pixelWriter.setColor(toX, toY, colour)
+            }
+        }
+        return whole
+    }
 
     // the studio's own window: a tooltip or a popup shown by then is a window too
     private fun showing() = Window.getWindows().any { it.scene?.lookup("#studio-play") != null }

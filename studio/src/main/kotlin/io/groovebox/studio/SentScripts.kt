@@ -4,8 +4,8 @@ import io.groovebox.live.LiveJam
 import io.groovebox.live.source.Place
 
 /**
- * The scripts whose jams the engine may be playing: the newest, and the one before it, which sounds
- * until its loop is over. Each knows where its words have gone since it was sent, so that they can be
+ * The scripts whose jams the engine may be playing: the one that sounds, until its loop is over, and
+ * those sent since, any of which may be heard next. Each knows where its words have gone since it was sent, so that they can be
  * lit, and the first time one is heard it tells which of its lines are new.
  *
  * The jams are known by identity, as the engine knows them.
@@ -31,9 +31,10 @@ class SentScripts {
     // the text heard last, which the next one is new against
     private var playing: String? = null
 
-    /** Adds the script just sent, and lets go of all but the one of [sounding]. */
+    /** Adds the script just sent, and lets go of those sent before the one of [sounding]; of all, while nothing sounds. */
     fun add(next: Sent, sounding: LiveJam?) {
-        scripts = scripts.filter { it.jam === sounding } + next
+        val since = if (sounding == null) emptyList() else scripts.drop(scripts.indexOfFirst { it.jam === sounding }.coerceAtLeast(0))
+        scripts = since.takeLast(MOST_WAITING) + next
     }
 
     /** The script [jam] was made of, if it is still known. */
@@ -59,5 +60,10 @@ class SentScripts {
         val before = playing
         playing = script.text
         return if (script.asked) script.places(NewLines.of(before, script.text)) else emptyList()
+    }
+
+    private companion object {
+        /** More than are sent within a loop; a jam that is none of these may sound all the while, and none would be let go of. */
+        const val MOST_WAITING = 16
     }
 }

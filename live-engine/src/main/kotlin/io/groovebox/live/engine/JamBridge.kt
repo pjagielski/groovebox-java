@@ -26,6 +26,7 @@ import io.groovebox.synth.SynthSetting
 import java.util.Collections
 import java.util.IdentityHashMap
 import java.util.Locale
+import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.math.abs
 import kotlin.math.ceil
 import kotlin.math.floor
@@ -43,7 +44,7 @@ import kotlin.math.roundToLong
 class JamBridge(private val recordings: Recordings = Recordings()) {
     private var instruments = mapOf<PartKey, Played>()
     private var players = mapOf<String, RecordingSynth>()
-    private var drumChannels = mapOf<PartKey, DrumChannel>()
+    private var drumChannels = mapOf<ChannelKey, DrumChannel>()
 
     /**
      * What [jam] plays, checked through: an unknown synth, sample, param or effect fails here,
@@ -56,7 +57,7 @@ class JamBridge(private val recordings: Recordings = Recordings()) {
 
         val repeats = repeats(jam)
         val keptInstruments = mutableMapOf<PartKey, Played>()
-        val keptChannels = mutableMapOf<PartKey, DrumChannel>()
+        val keptChannels = mutableMapOf<ChannelKey, DrumChannel>()
         val keptPlayers = mutableMapOf<String, RecordingSynth>()
         val shelf = recordings.of(jam.sounds)
         val lanes = jam.tracks.map { track -> lane(jam, track, repeats, shelf, keptInstruments, keptChannels, keptPlayers) }
@@ -72,14 +73,14 @@ class JamBridge(private val recordings: Recordings = Recordings()) {
 
     private fun lane(
         jam: LiveJam, track: LiveTrack, repeats: Int, shelf: Recordings.Shelf,
-        keptInstruments: MutableMap<PartKey, Played>, keptChannels: MutableMap<PartKey, DrumChannel>,
+        keptInstruments: MutableMap<PartKey, Played>, keptChannels: MutableMap<ChannelKey, DrumChannel>,
         keptPlayers: MutableMap<String, RecordingSynth>,
     ): Lane {
         val parts = mutableListOf<LanePart>()
         val others = track.notes.filter { it !is Sample && it !is Synth && it !is Loop }
         require(others.isEmpty()) { "The engine cannot play a ${others.first()::class.simpleName} on track \"${track.name}\"" }
 
-        fun channel(of: String) = PartKey(track.name, of).let { key -> (drumChannels[key] ?: DrumChannel()).also { keptChannels[key] = it } }
+        fun channel(of: SoundKey?) = ChannelKey(track.name, of).let { key -> (drumChannels[key] ?: DrumChannel()).also { keptChannels[key] = it } }
 
         // a sound with effects of its own is heard through a channel of its own, so the drive on a
         // loop is not on the kick beside it; the others share the track's, if it has any
@@ -87,13 +88,13 @@ class JamBridge(private val recordings: Recordings = Recordings()) {
         val alone = struck.filter { merged(FXMap(), listOf(effectsOf(it))).isNotEmpty() }.map(::soundOf).toSet()
         for ((sound, notes) in struck.groupBy { note -> soundOf(note).takeIf { it in alone } }) {
             val heard = { jam: LiveJam, now: LiveTrack -> merged(now.fxs, struck(jam, now).filter { sound != null && soundOf(it) == sound }.map(::effectsOf)) }
-            val channel = if (heard(jam, track).isEmpty()) null else channel(sound.orEmpty())
+            val channel = if (heard(jam, track).isEmpty()) null else channel(sound)
             parts += struckParts(jam, track, notes, repeats, shelf, channel, channel?.let { ChannelPart(it, heard, jam, track) }, keptPlayers)
         }
 
         for ((name, played) in synths(jam, track)) {
             val notes = unrolled(jam, played, repeats) { note, beat, bar ->
-                val pitch = note.midinote.compute(bar)
+                val pitch = note.midinote.compute(bar) ?: return@unrolled emptyList()
                 require(pitch in 0..127) { "Note $pitch of synth \"${note.name}\" on track \"${track.name}\" is not a MIDI note, 0 to 127" }
                 val held = positive(note.duration, SHORTEST_BEATS)
                 chopped(chop(track, note), beat, held).map { (at, length) ->
@@ -101,7 +102,7 @@ class JamBridge(private val recordings: Recordings = Recordings()) {
                 }
             }
             if (name == SynthNames.PIANO) {
-                val channel = channel(name)
+                val channel = channel(SoundKey(SoundKind.PIANO, name))
                 parts += LanePart(notes, PIANO, channel, ChannelPart(channel, ::pianosEffects, jam, track))
             } else {
                 val key = PartKey(track.name, name)
@@ -255,12 +256,12 @@ private fun struck(jam: LiveJam, track: LiveTrack): List<io.groovebox.live.patte
 
 private fun effectsOf(note: io.groovebox.live.pattern.Note): FXMap = (note as? WithFX<*>)?.fxs ?: FXMap()
 
-/** The name of a sample or a loop, by which it is known from jam to jam. */
-private fun soundOf(note: io.groovebox.live.pattern.Note): String = when (note) {
-    is Sample -> note.name
-    is Loop -> note.name
-    else -> ""
-}.lowercase(Locale.ROOT)
+/** What a sample or a loop is known by from jam to jam. */
+private fun soundOf(note: io.groovebox.live.pattern.Note): SoundKey = when (note) {
+    is Sample -> SoundKey(SoundKind.SAMPLE, note.name.lowercase(Locale.ROOT))
+    is Loop -> SoundKey(SoundKind.LOOP, note.name.lowercase(Locale.ROOT))
+    else -> throw IllegalArgumentException("A ${note::class.simpleName} is not struck")
+}
 
 /** The effects of the piano of [track]: the track's, its notes', and its pan, the one param it has. */
 private fun pianosEffects(jam: LiveJam, track: LiveTrack): FXMap {
@@ -278,12 +279,20 @@ private fun pianosEffects(jam: LiveJam, track: LiveTrack): FXMap {
 /** How many times a beat [note] is gated, by a `chop` of its own or else its track's, or 0; one that moves is taken at the note's beat. */
 private fun chop(track: LiveTrack, note: io.groovebox.live.pattern.Note): Float {
     val fx = effectsOf(note)[EffectNames.CHOP] ?: track.fxs[EffectNames.CHOP] ?: return 0f
-    return EffectNames.chop(fx.params.mapValues { (_, value) -> value.at(note.beat) })
+    return EffectNames.chop(fx.params.at(note.beat))
 }
 
 private fun Value.at(beat: Double): Float = when (this) {
     is Value.Fixed -> value.toFloat()
     is Value.Dynamic -> comp.compute(beat).toFloat()
+}
+
+/**
+ * The numbers of these params at [beat]. One that is no number is refused, as an effect that was
+ * given it once would be silent for good: it stays in the filter and in the echoes.
+ */
+private fun Map<String, Value>.at(beat: Double): Map<String, Float> = mapValues { (name, value) ->
+    value.at(beat).also { require(it.isFinite()) { "The param $name is $it at beat $beat, which is no number to set it to" } }
 }
 
 /** The notes of each of the synths of [track] in the loop of [jam], by the synth's name in lower case. */
@@ -308,6 +317,15 @@ private fun merged(track: FXMap, notes: List<FXMap>): FXMap {
 
 /** A synth on a track: the track's name and the synth's name as the script wrote it. */
 internal data class PartKey(val track: String, val synth: String)
+
+/** What makes a sound heard through a [DrumChannel]: a drum or a recording struck, a loop, or the piano. */
+internal enum class SoundKind { SAMPLE, LOOP, PIANO }
+
+/** A sound by its kind and its name, as a loop may be called what a sample or the piano is. */
+internal data class SoundKey(val kind: SoundKind, val name: String)
+
+/** A channel by its track and the [sound] it is for, or null for the one the track's other sounds share. */
+internal data class ChannelKey(val track: String, val sound: SoundKey?)
 
 /**
  * The instrument a track's synth is played by, and its patch as it came, which every set of a
@@ -355,6 +373,8 @@ class CompiledJam internal constructor(
     // which one is heard by identity
     private val songs: MutableSet<Song> = Collections.synchronizedSet(Collections.newSetFromMap(IdentityHashMap())),
     internal val master: MasterPart = MasterPart(source),
+    /** Whether a param of it had to be stopped, after which none is asked again: it is the same however its knobs are turned. */
+    internal val endless: AtomicBoolean = AtomicBoolean(),
 ) {
     internal val parts: List<Sound> = lanes.flatMap { lane -> lane.parts.mapNotNull { it.sound } }
 
@@ -388,13 +408,20 @@ class CompiledJam internal constructor(
      * playing that one too.
      */
     fun turned(turned: LiveJam) =
-        CompiledJam(turned, lengthBeats, lanes.zip(turned.tracks) { lane, track -> lane.turned(turned, track) }, songs, MasterPart(turned, master.fills))
+        CompiledJam(turned, lengthBeats, lanes.zip(turned.tracks) { lane, track -> lane.turned(turned, track) }, songs, MasterPart(turned, master.fills), endless)
 
     /** Whether [song] is one this jam was handed to the engine as. */
     fun plays(song: Song?): Boolean = song != null && song in songs
 
-    /** Sets every knob as the script's params have it at [beat], counted from the start of playing. */
-    fun applyAt(beat: Double) = parts.forEach { it.applyAt(beat) }
+    /**
+     * Sets every knob as the script's params have it at [beat], counted from the start of playing. A
+     * param that fails leaves its sound as it was and the others are set all the same; the first
+     * failure is thrown at the end.
+     */
+    fun applyAt(beat: Double) {
+        val failures = parts.mapNotNull { runCatching { it.applyAt(beat) }.exceptionOrNull() }
+        failures.firstOrNull()?.let { throw it }
+    }
 }
 
 /** Knobs that a script's params set: a synth's, or a drum channel's effects. */
@@ -408,8 +435,6 @@ internal sealed class Sound(private val values: List<Value>) {
 
     /** The same knobs, set as [track] of [jam] has them. */
     abstract fun turned(jam: LiveJam, track: LiveTrack): Sound
-
-    protected fun ParamMap.at(beat: Double): Map<String, Float> = mapValues { (_, value) -> value.at(beat) }
 
     protected fun FXMap.effects(base: EffectParams, beat: Double, bpm: Double): EffectParams =
         entries.fold(base) { effects, (name, fx) -> EffectNames.apply(effects, name, fx.params.at(beat), bpm) }

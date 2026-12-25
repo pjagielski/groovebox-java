@@ -31,7 +31,7 @@ data class TrackNotes(
      * least an octave, so a line of two notes is not drawn as two slabs.
      */
     val range: IntRange = run {
-        val pitches = melody.flatMap { it.pitches }
+        val pitches = melody.flatMap { it.pitches }.filterNotNull()
         var low = pitches.minOrNull() ?: 48
         var high = pitches.maxOrNull() ?: 60
         while (high - low < 12) {
@@ -53,7 +53,7 @@ data class TrackNotes(
         val pass = floor(beat / loop).toInt()
         val now = beat - pass * loop
         val hit = drums.filter { row -> row.hits.any { it.lights && it.sounds(now, loop, beat) } }.map { it.name }
-        val pitches = melody.filter { it.sounds(now, loop, beat) }.map { it.pitch(bar(it.beat, pass)) }.distinct().sorted()
+        val pitches = melody.filter { it.sounds(now, loop, beat) }.mapNotNull { it.pitch(bar(it.beat, pass)) }.distinct().sorted()
         val chord = chords.getOrNull(floor(now / beatsPerBar).toInt()).orEmpty()
         val notes = if (pitches.size > 2 && chord.isNotEmpty()) listOf(chord) else pitches.map(::nameOf)
         return (hit + notes).joinToString(" ")
@@ -121,8 +121,8 @@ data class DrumRow(val name: String, val hits: List<Hit>) {
                    override val lights: Boolean = true) : Drawn
 }
 
-/** A note of a melody: when, for how long, how loud, and its pitch in each bar, taken in turn. */
-data class MelodyNote(override val beat: Double, override val length: Double, val pitches: List<Int>, override val amp: Float) : Drawn {
-    /** The pitch the note plays in [bar], counted from the start of playing. */
-    fun pitch(bar: Int): Int = pitches[Math.floorMod(bar, pitches.size)]
+/** A note of a melody: when, for how long, how loud, and its pitch in each bar, taken in turn, null where it rests. */
+data class MelodyNote(override val beat: Double, override val length: Double, val pitches: List<Int?>, override val amp: Float) : Drawn {
+    /** The pitch the note plays in [bar], counted from the start of playing, or null if it rests in it. */
+    fun pitch(bar: Int): Int? = pitches[Math.floorMod(bar, pitches.size)]
 }

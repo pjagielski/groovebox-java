@@ -54,6 +54,7 @@ import javafx.stage.Stage
 import java.io.IOException
 import java.nio.file.Path
 import java.util.prefs.Preferences
+import javax.sound.sampled.LineUnavailableException
 
 /**
  * The live-coding studio, laid out as the box is: the script on its screen, and at the bottom Play,
@@ -120,8 +121,9 @@ class Studio : Application() {
     // the script as it was last evaluated, but for the numbers knobs have changed since, and those turns
     private var sent = ""
     private val turnsSince = mutableListOf<KnobTurn>()
-    private var released: ScriptKnob? = null
-    private var settleAt = 0L
+    private val settling = Settling()
+    // what the status line last said went wrong as the jam played, so it is said once
+    private var toldFailure: String? = null
     // where a hand has put the filter since the last frame
     private var filterTurned: Double? = null
     private val scripts = SentScripts()
@@ -170,18 +172,15 @@ class Studio : Application() {
         if (path != null) open(path) else show(ScriptFiles.start(), null)
         editor.area.textProperty().addListener { _, _, _ -> title() }
         editor.completion.suggest = host::complete
+        editor.parameters.ways = host::ways
         editor.completion.names = KnownNames()::of
-        editor.knobs.onRelease = {
-            released = it
-            settleAt = 0L
-        }
+        editor.knobs.onRelease = settling::release
         pads.onRelease = { track ->
             // a key moves the fader and lets go of it at once, before the frame that would take it
             turnFader()
-            released = editor.gain(track)
-            settleAt = 0L
+            settling.release(editor.gain(track))
         }
-        stage.setOnCloseRequest { close() }
+        stage.setOnCloseRequest { if (mayDiscard("Close the studio without them?")) close() else it.consume() }
         stage.show()
         editor.area.requestFocus()
         // evaluate once at the start, so the engine page shows the script's tracks before Play
@@ -276,7 +275,8 @@ class Studio : Application() {
                 item("Save as…", SAVE_AS) { save(saveAs = true) }),
             Menu("Edit", null, item("Undo", UNDO) { editor.area.undo() }, item("Redo", REDO) { editor.area.redo() },
                 SeparatorMenuItem(), item("Comment lines", COMMENT) { editor.toggleComments() },
-                item("Complete", CompletionPopup.OPEN) { editor.completion.open() }),
+                item("Complete", CompletionPopup.OPEN) { editor.completion.open() },
+                item("Parameters of a call", ParameterPopup.OPEN) { editor.parameters.open() }),
             Menu("Playback", null, item("Play or stop", PLAY, ::playOrStop), SeparatorMenuItem(),
                 item("Evaluate", EVALUATE) { evaluate(takeNow = false) }, item("Take now", TAKE_NOW) { evaluate(takeNow = true) }),
             Menu("Examples", null, *ScriptFiles.EXAMPLES.map { (name, title) ->
@@ -355,7 +355,30 @@ class Studio : Application() {
         play.tooltip = Tooltip(if (playing) "Stop; the jam stays, to play again" else "Play the jam from its first beat")
     }
 
-    private fun playOrStop() = if (engine.playing) engine.stop() else engine.play()
+    private fun playOrStop() {
+        if (engine.playing) return engine.stop()
+        toldFailure = null
+        // the device may be another program's, or gone
+        failureOf(engine::play)?.let { say("Cannot play: $it", failed = true) }
+    }
+
+    private fun say(what: String, failed: Boolean) {
+        status.text = what
+        status.styleClass -= "failed"
+        if (failed) status.styleClass += "failed"
+    }
+
+    // what goes wrong as the jam plays is said once: a param that fails on every beat fails alike
+    private fun tellFailure(live: AudioEngine.LiveSession?) {
+        val failure = engine.failure ?: return
+        val dead = live?.failure()?.isPresent == true
+        if (dead) engine.stop()
+        val what = if (dead) "The engine failed and has stopped" else "A param failed as the jam played, and its knob stays where it was"
+        val told = "$what: ${describe(failure)}"
+        if (told == toldFailure) return
+        toldFailure = told
+        say(told, failed = true)
+    }
 
     private fun theme() {
         editor.colours = if (light.isSelected) ScoreColours.PAPER else ScoreColours.SCREEN
@@ -408,7 +431,13 @@ class Studio : Application() {
      * is playing already, and nothing is said of it unless it does not.
      */
     private fun evaluate(takeNow: Boolean, turned: ScriptKnob? = null) {
-        if (turned == null) editor.completion.close()
+        if (turned == null) {
+            editor.completion.close()
+            editor.parameters.close()
+            // or the knob would send the same script again, and take the place of this one
+            settling.forget()
+        }
+        toldFailure = null
         val evaluation = ++evaluations
         if (turned == null) status.text = "Evaluating…"
         sent = editor.text
@@ -428,14 +457,13 @@ class Studio : Application() {
         val evaluated = if (answer !is Evaluation.Success) answer else
             answer.copy(jam = turnsSince.fold(answer.jam) { jam, turn -> turn.on(jam) })
         if (turned != null && evaluated is Evaluation.Success && evaluated.jam == newest) {
-            status.styleClass -= "failed"
             // the knobs shown do not know the gain of a track that is folded away
             val knob = when (turned.knob) {
                 Knob.Gain -> editor.gain(turned.track)
                 KnobTurn.FILTER -> editor.filter()
                 else -> null
             } ?: editor.knobs.now(turned)
-            status.text = "${knob.range.label} of ${knob.track} is ${knob.range.read(knob.value.toDouble())}"
+            say("${knob.range.label} of ${knob.track} is ${knob.range.read(knob.value.toDouble())}", failed = false)
             return
         }
         val result = published(evaluated, engine::publish)
@@ -448,15 +476,11 @@ class Studio : Application() {
                 // the jam before it sounds until its loop is over, so both are kept
                 scripts.add(SentScripts.Sent(result.jam, trail, written, sent, asked = turned == null), engine.heard())
                 editor.showDiagnostics(result.warnings)
-                status.styleClass -= "failed"
             }
-            is Evaluation.Failure -> {
-                editor.showDiagnostics(result.diagnostics)
-                if ("failed" !in status.styleClass) status.styleClass += "failed"
-            }
+            is Evaluation.Failure -> editor.showDiagnostics(result.diagnostics)
             Evaluation.Superseded -> {}
         }
-        status.text = Readouts.status(result, takeNow)
+        say(Readouts.status(result, takeNow), failed = result is Evaluation.Failure)
     }
 
     // a knob turned since the last frame: its number goes into the script and its value to the engine,
@@ -480,8 +504,7 @@ class Studio : Application() {
     private fun releaseFilter() {
         // a key or a click lets go before the frame that would take it
         turnFilter()
-        released = editor.filter() ?: return
-        settleAt = 0L
+        settling.release(editor.filter() ?: return)
     }
 
     // the filter moved since the last frame, which a script with none over its mix is given first
@@ -526,10 +549,7 @@ class Studio : Application() {
     // the hand has let go of a knob: the script is compiled when it has rested a while, but not
     // with other changes in it, which wait for Ctrl+Enter
     private fun settle(now: Long) {
-        val knob = released ?: return
-        if (settleAt == 0L) settleAt = now + SETTLE_NANOS
-        if (now < settleAt) return
-        released = null
+        val knob = settling.rested(now) ?: return
         // the turns of one go are undone in one go, and the next ones apart from them
         editor.area.undoManager.preventMerge()
         if (editor.text == sent) evaluate(takeNow = false, turned = knob)
@@ -547,6 +567,7 @@ class Studio : Application() {
                 observed = live
                 observe(live)
             }
+            tellFailure(live)
             val position = engine.position()
             val beat = position?.beat() ?: -1.0
             val readings = live?.diagnostics()
@@ -597,6 +618,7 @@ class Studio : Application() {
     }
 
     private fun chooseAndOpen() {
+        if (!mayDiscard("Open another in its place?")) return
         val chooser = chooser("Open a script")
         chooser.showOpenDialog(stage)?.let { open(it.toPath()) }
     }
@@ -609,16 +631,19 @@ class Studio : Application() {
         }
     }
 
+    // whether the script may go: it is all saved, or the person says yes to [question]
+    private fun mayDiscard(question: String): Boolean {
+        if (editor.text == savedText) return true
+        val answer = Alert(Alert.AlertType.CONFIRMATION, "The script has changes that are not saved. $question").apply {
+            initOwner(stage)
+            headerText = null
+        }.showAndWait()
+        return answer.orElse(null) == ButtonType.OK
+    }
+
     // an example opens as a new script, under its own name, so Save asks where to put it
     private fun openExample(name: String) {
-        if (editor.text != savedText) {
-            val answer = Alert(Alert.AlertType.CONFIRMATION,
-                "The script has changes that are not saved. Open the example in its place?").apply {
-                initOwner(stage)
-                headerText = null
-            }.showAndWait()
-            if (answer.orElse(null) != ButtonType.OK) return
-        }
+        if (!mayDiscard("Open the example in its place?")) return
         untitled = name
         show(ScriptFiles.example(name), null)
         status.text = "Opened the example $name: Ctrl+Enter plays it from the next loop"
@@ -652,7 +677,7 @@ class Studio : Application() {
         this.title = title
         extensionFilters += FileChooser.ExtensionFilter("Live scripts", "*.live.kts", "*.kts")
         extensionFilters += FileChooser.ExtensionFilter("All files", "*.*")
-        file?.parent?.toFile()?.let { initialDirectory = it }
+        ScriptFiles.folder(file)?.let { initialDirectory = it.toFile() }
     }
 
     private fun name() = file?.fileName?.toString() ?: untitled
@@ -705,11 +730,24 @@ class Studio : Application() {
             return try {
                 publish(evaluation.jam)
                 evaluation
-            } catch (refused: IllegalArgumentException) {
-                val error = Diagnostic(Diagnostic.Severity.ERROR, refused.message ?: "the engine cannot play this jam")
-                Evaluation.Failure(evaluation.warnings + error, evaluation.timings)
+            } catch (refused: Exception) {
+                // the engine's own refusal, or whatever a computed param of the script threw
+                Evaluation.Failure(evaluation.warnings + Diagnostic(Diagnostic.Severity.ERROR, describe(refused)), evaluation.timings)
             }
         }
+
+        /** Why [action] could not be done, or null if it was. */
+        fun failureOf(action: () -> Unit): String? = try {
+            action()
+            null
+        } catch (failed: Exception) {
+            describe(failed)
+        }
+
+        // a refusal is written to be read; any other is as good as its kind
+        private fun describe(failed: Throwable) = failed.message
+            .takeIf { failed is IllegalArgumentException || failed is IllegalStateException || failed is LineUnavailableException }
+            ?: "${failed::class.simpleName}: ${failed.message ?: "no message"}"
 
         // the box's own size for its scope and engine page, which draw to fixed coordinates
         const val VIEW_WIDTH = 830.0
@@ -721,7 +759,6 @@ class Studio : Application() {
         private const val GLYPH = 20.0
         private const val LOGO = 28.0
         private const val LOAD_NANOS = 500_000_000L
-        private const val SETTLE_NANOS = 400_000_000L
         // as the live coders' own tools stop; Ctrl+Space is left to completing code
         val PLAY = KeyCodeCombination(KeyCode.PERIOD, KeyCombination.SHORTCUT_DOWN)
         private val SPACE = KeyCodeCombination(KeyCode.SPACE)

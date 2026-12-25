@@ -19,6 +19,9 @@ object ScriptFiles {
         Files.writeString(path, lf(text))
     }
 
+    /** The folder of the script at [path], to look for others in; null if there is none, or it is gone since. */
+    fun folder(path: Path?): Path? = path?.toAbsolutePath()?.parent?.takeIf(Files::isDirectory)
+
     /**
      * The example scripts in the studio's resources, by file name, with what the Examples menu
      * calls each: the box's demo written as a script, which the studio opens on, and others.

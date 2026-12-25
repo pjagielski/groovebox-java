@@ -2,6 +2,7 @@ package io.groovebox.live.param
 
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Test
+import org.junit.jupiter.api.assertThrows
 
 class LFOTest {
 
@@ -31,5 +32,10 @@ class LFOTest {
     @Test
     fun anLfoOfWholeNumbersTakesThemAsDoubles() {
         assertEquals(LFO(1000.0, 3200.0, 1.5, 0.0), LFO(1000, 3200, length = 1.5))
+    }
+
+    @Test
+    fun anLfoOfNoLengthIsRefusedWhereItIsWritten() {
+        assertThrows<IllegalArgumentException> { LFO(200, 2000, 0) }
     }
 }

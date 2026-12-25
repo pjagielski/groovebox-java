@@ -1640,4 +1640,25 @@ class AudioEngineLiveTest {
         }
         return left;
     }
+
+    @Test
+    void notesRenderedWholeAreLetGoOfOnceNoJamAtHandPlaysThem() throws InterruptedException {
+        PitchSynth level = (midiNote, frameCount, sampleRate) -> {
+            float[] frames = new float[frameCount];
+            Arrays.fill(frames, 0.5f);
+            return Sample.mono(frames);
+        };
+        var jam = new AtomicReference<AudioEngine.Jam>();
+        var renderer = engine().liveRenderer(jam::get, false);
+        for (int pitch = 40; pitch < 60; pitch++) {
+            jam.set(new AudioEngine.Jam(new Song(120, 4, List.of(new MelodyTrack(List.of(
+                    new Note(0.0, new Voice.Pitch(pitch), 0.5, 1.0f),
+                    new Note(1.0, new Voice.Pitch(pitch), 0.25, 1.0f)), 4.0, 1.0f))), level));
+            // two loops of 2000 frames and a little, so each jam has been played before the next comes in
+            float[] heard = render(renderer, 33);
+            settled(renderer);
+            assertTrue(heard[heard.length - 1] >= 0 && renderer.rendersKept() <= 6,
+                    renderer.rendersKept() + " kept, and three jams at most are at hand with two notes each");
+        }
+    }
 }

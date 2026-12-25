@@ -35,8 +35,11 @@ class SentScriptsTest {
         val skipped = send(first.replace("b", "x"), sounding = one.jam)
         val text = first.replace("b", "x").replace("d", "y")
         val two = send(text, sounding = one.jam)
-        assertNull(scripts.of(skipped.jam))
+        assertSame(skipped, scripts.of(skipped.jam), "it may be the next one heard all the same")
         assertEquals(listOf("x", "y"), arrived(two, text))
+        send(text, sounding = two.jam)
+        assertNull(scripts.of(skipped.jam))
+        assertNull(scripts.of(one.jam))
     }
 
     @Test

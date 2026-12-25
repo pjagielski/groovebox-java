@@ -694,7 +694,8 @@ public final class AudioEngine {
         // read, gains and tempo and length, until that one's loop, so the loop is the old jam whole
         // rather than its notes under the new one's gains
         private Jam held;
-        // every note rendered whole that a loop has asked for, or will: kept by the audio thread
+        // every note rendered whole that a loop has asked for, or will, but for those let go of once no
+        // jam at hand plays them (see forget): kept by the audio thread
         // alone, so which jam a loop plays turns on what came in when, never on how fast the
         // preparing thread happened to be, and a render played faster than time is the same
         private final Set<LiveSynthKey> known = new HashSet<>();
@@ -702,6 +703,9 @@ public final class AudioEngine {
         // compiled again at every block
         private Jam keyed;
         private List<LiveSynthKey> keyedNotes = List.of();
+        // those of the jam settled on, and of the last loop started
+        private List<LiveSynthKey> committedNotes = List.of();
+        private List<LiveSynthKey> loopNotes = List.of();
         private final long lookaheadFrames = Math.round(LOOKAHEAD_SECONDS * sampleRate);
         private final Map<ShapeKey, Sample> shapeCache = new HashMap<>();
         private final VoiceSlot[] voices = new VoiceSlot[maxVoices];
@@ -957,6 +961,7 @@ public final class AudioEngine {
                 while (tempo.frameAt(nextLoopBeat) < blockEnd) {
                     Jam loop = committed != null && committed != current && !isKnown(current) ? committed : current;
                     compileNextLoop(loop);
+                    forget(loop, current);
                     committed = null;
                     held = loop != current ? loop : null;
                 }
@@ -1695,11 +1700,38 @@ public final class AudioEngine {
         private void commit(Jam jam) {
             committedRenders = !isKnown(jam);
             committed = jam;
+            committedNotes = keyedNotes;
             known.addAll(keyedNotes);
             urgent.set(jam);
             if (preparing.compareAndSet(false, true)) {
                 PREPARING.execute(this::prepareWaiting);
             }
+        }
+
+        /**
+         * Lets go of the notes rendered whole that no jam at hand plays: not {@code loop}, whose loop has
+         * just been queued, nor the one of the loop before it, which may be gone back to, nor {@code
+         * current}, which may still be waiting for its own. Someone who writes the jam as it plays makes
+         * another tempo or another length every so often, and each has renders of its own, seconds long.
+         * One that still sounds is held by its voice. Audio thread only.
+         */
+        private void forget(Jam loop, Jam current) {
+            List<LiveSynthKey> before = loopNotes;
+            loopNotes = notesOf(loop);
+            Set<LiveSynthKey> wanted = new HashSet<>(loopNotes);
+            wanted.addAll(before);
+            wanted.addAll(notesOf(current));
+            known.retainAll(wanted);
+            synthCache.keySet().retainAll(wanted);
+        }
+
+        private List<LiveSynthKey> notesOf(Jam jam) {
+            return jam == keyed ? keyedNotes : jam == committed ? committedNotes : wholeNotes(jam);
+        }
+
+        /** How many notes rendered whole are kept, for tests that see them let go of. */
+        int rendersKept() {
+            return synthCache.size();
         }
 
         /** Whether every note {@code jam} renders whole has been asked for already. Audio thread only. */
@@ -1743,7 +1775,7 @@ public final class AudioEngine {
         /**
          * A moment's wait before the newest jam is taken: a knob turned through its range publishes a
          * jam at every step, and a tempo dragged would otherwise have its notes rendered at every
-         * tempo it passed through, for a cache that keeps them all.
+         * tempo it passed through.
          */
         private static boolean settled() {
             try {

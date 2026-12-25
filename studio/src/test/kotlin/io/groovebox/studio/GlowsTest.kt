@@ -3,6 +3,8 @@ package io.groovebox.studio
 import io.groovebox.live.LiveJam
 import io.groovebox.live.LiveTrack
 import io.groovebox.live.pattern.Sample
+import io.groovebox.live.pattern.Synth
+import io.groovebox.live.pattern.TimeVarMidiNote
 import io.groovebox.live.source.Place
 import io.groovebox.live.source.Written
 import org.junit.jupiter.api.Assertions.assertEquals
@@ -71,5 +73,12 @@ class GlowsTest {
         assertEquals(mapOf("a" to Glow.HIT, "b" to Glow.HELD), Glows.tracks(jam, 1.0))
         assertEquals(mapOf("b" to Glow.HELD), Glows.tracks(jam, 1.0, silent = setOf("a")))
         assertEquals(emptyMap<String, Glow>(), Glows.tracks(jam, -1.0))
+    }
+
+    @Test
+    fun aNoteThatRestsInABarIsNotLitInIt() {
+        val lead = Synth(0.0, 1.0, "lead", TimeVarMidiNote(listOf(60, null)), written = Written(listOf(a)))
+        val jam = LiveJam(120.0, 4.0, listOf(LiveTrack("lead", listOf(lead))))
+        assertEquals(listOf(true, false, true), listOf(0.5, 4.5, 8.5).map { a in Glows.at(jam, it) })
     }
 }

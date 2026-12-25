@@ -2,6 +2,7 @@ package io.groovebox.live.melody
 
 import io.groovebox.live.pattern.Step
 import io.groovebox.live.pattern.StepSequence
+import io.groovebox.live.pattern.fromTheTop
 import io.groovebox.live.pattern.mapPlaced
 import io.groovebox.live.pattern.placed
 import io.groovebox.live.source.Written
@@ -33,22 +34,23 @@ class Scale(val from: Int, val intervals: Intervals) {
      * lasts its duration, and the phrase ends when either runs out.
      */
     fun phrase(degrees: Sequence<Degrees?>, durations: Sequence<Number?>, at: Double = 0.0) =
-        phrase(degrees.mapPlaced { TimeVarDegrees(listOf(it)) }, durations.placed().iterator(), at)
+        phrased(degrees.mapPlaced { TimeVarDegrees(listOf(it)) }, durations.placed(), at)
 
     fun phrase(degrees: Sequence<Degrees?>, durations: List<Number?>, at: Double = 0.0) =
-        phrase(degrees.mapPlaced { TimeVarDegrees(listOf(it)) }, durations.asSequence().placed().iterator(), at)
+        phrased(degrees.mapPlaced { TimeVarDegrees(listOf(it)) }, durations.asSequence().placed(), at)
 
     @JvmName("timeVarPhrase")
     fun phrase(degrees: Sequence<TimeVarDegrees?>, durations: List<Number?>, at: Double = 0.0) =
-        phrase(degrees, durations.asSequence().placed().iterator(), at)
+        phrased(degrees, durations.asSequence().placed(), at)
 
     @JvmName("timeVarPhrase")
     fun phrase(degrees: Sequence<TimeVarDegrees?>, durations: Sequence<Number?>, at: Double = 0.0) =
-        phrase(degrees, durations.placed().iterator(), at)
+        phrased(degrees, durations.placed(), at)
 
-    private fun phrase(vars: Sequence<TimeVarDegrees?>, durIt: Iterator<Pair<Number?, Written>>, at: Double = 0.0): StepSequence {
+    private fun phrased(vars: Sequence<TimeVarDegrees?>, durations: Sequence<Pair<Number?, Written>>, at: Double): StepSequence = fromTheTop {
+        val durIt = durations.iterator()
         var current = at
-        return vars.placed().map { (timeVar, degree) ->
+        vars.placed().map { (timeVar, degree) ->
             if (!durIt.hasNext()) return@map null
             val (length, duration) = durIt.next()
             length?.let { dur ->

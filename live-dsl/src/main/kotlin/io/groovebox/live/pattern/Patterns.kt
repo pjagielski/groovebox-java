@@ -57,9 +57,9 @@ infix fun ClosedRange<Double>.step(step: Double): Iterable<Double> {
  * Steps from durations: each starts where the one before it ended, the first [at] the given beat.
  * A null duration ends the phrase, as a sequence of durations has no other way to.
  */
-fun Sequence<Number?>.phrase(at: Double = 0.0): StepSequence {
+fun Sequence<Number?>.phrase(at: Double = 0.0): StepSequence = fromTheTop {
     var current = at
-    return this.placed().map { (length, written) ->
+    this.placed().map { (length, written) ->
         val dur = length?.toDouble() ?: return@map null
         val ret = Step(current, dur, written = written)
         current += dur
@@ -94,9 +94,9 @@ fun <T : Note> Sequence<T>.beats(beats: Number): List<T> {
 private const val MOST_NOTES = 100_000
 
 /** The values of [range] over and over, without end. */
-fun <T : Any> cycle(range: Iterable<T>): Sequence<T> {
+fun <T : Any> cycle(range: Iterable<T>): Sequence<T> = fromTheTop {
     var iter = range.iterator()
-    return generateSequence {
+    generateSequence {
         ScriptRun.check()
         if (!iter.hasNext()) {
             iter = range.iterator()
