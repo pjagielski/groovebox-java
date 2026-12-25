@@ -400,6 +400,10 @@ Done in phase 2 so far (the studio plays scripts):
   `master { }` at the end of a script that has none. The engine page's switch turns the same one.
   A filter that an `LFO` moves is only shown there.
 - There is one stutter and one beat repeat to a script.
+- `Studio` is the window and nothing else: `ScriptSession` evaluates the script, publishes its jam and
+  turns its knobs, seeing the editor as an `OpenScript` and the window as a `SessionView`, and
+  `ScriptDocument` knows the script's file and whether it is saved. The rest of `io.groovebox.studio`
+  is in packages that depend one way, listed in `AGENTS.md`.
 
 Still open: `packageApp` for the studio, put off for now. Its runtime needs `jdk.management` too,
 for what a script allocates.

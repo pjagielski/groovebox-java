@@ -69,6 +69,10 @@ Packages under `io.groovebox`, from the bottom up:
 - `ui` holds the scope and the engine page, which reads a jam through `session.EngineSource`.
 - `app` is the box itself.
 - `live` and below are the studio's, in Kotlin.
+- `studio` is the live-coding studio's window. Its packages, from the bottom up: `script` (the text,
+  its tracks and its file), `score` (the bands of notes), `mixer` (the pads and faders), `knobs`,
+  `completion`, `session` (the script as it is evaluated and played, with no window, so it is
+  tested without one) and `editor`, which puts them around the code.
 
 JavaFX belongs to `controls`, `ui`, `app` and the studio. Everything from `session` down is plain Java, so it can
 be tested without a window.

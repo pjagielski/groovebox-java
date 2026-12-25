@@ -9,6 +9,7 @@ import io.groovebox.live.pattern.Sample
 import io.groovebox.live.pattern.Synth
 import io.groovebox.model.Voice
 import io.groovebox.session.DemoJam
+import io.groovebox.studio.script.ScriptFiles
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
