@@ -2,6 +2,7 @@ package io.groovebox.live.melody
 
 import io.groovebox.live.pattern.TimeVar
 import io.groovebox.live.pattern.TimeVarMidiNote
+import io.groovebox.live.pattern.mapPlaced
 
 /** Degrees of a scale sounded together: one for a note, several for a chord. */
 data class Degrees(val degrees: List<Int>) {
@@ -36,7 +37,7 @@ data class TimeVarDegrees(override val values: List<Degrees?>) : TimeVar<Degrees
 }
 
 fun degrees(degs: List<Int?>) = degs.map { it.toDegrees() }.asSequence()
-fun degrees(degs: Sequence<Int?>) = degs.map { it.toDegrees() }
+fun degrees(degs: Sequence<Int?>) = degs.mapPlaced { it.toDegrees() }
 
 @JvmName("iterableListChords") fun chords(chords: Iterable<List<Int>>) = chords.map { Degrees(it) }.asSequence()
 @JvmName("varargChords") fun chords(vararg chords: Chord?) = chords.map { it?.degrees()?.let(::Degrees) }.asSequence()

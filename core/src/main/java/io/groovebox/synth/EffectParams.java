@@ -8,7 +8,8 @@ package io.groovebox.synth;
  * what comes out under the kick (how deep it dips, how long it takes to come back), and the
  * amplifier in front of all of them (what shape the channel is driven into, how hard, and the level
  * it leaves at) and the filter between the crusher and the delay (which of the two, how far down and
- * how resonant, or none at all). At {@code drive} 0 the amplifier does nothing at all, which is where a synth leaves
+ * how resonant, or none at all) and where between the ears it is put, ahead of the delay (-1 the left, 1 the
+ * right, 0 as it came). At {@code drive} 0 the amplifier does nothing at all, which is where a synth leaves
  * it: a synth drives its own voices, so driving them again in the channel would be twice.
  * Like {@link SynthParams} this is a value the audio thread reads and a panel replaces whole.
  */
@@ -19,7 +20,7 @@ public record EffectParams(
         Saturation shape, float drive, float outputTrim,
         ChannelFilter filter, float filterCutoffHz, float filterResonance,
         float filterEnvAmountHz, float filterAttackSeconds, float filterDecaySeconds,
-        float filterSustainLevel, float filterReleaseSeconds) {
+        float filterSustainLevel, float filterReleaseSeconds, float pan) {
 
     /** Both effects present but quiet, no ducking: the sound is the patch's, with a little room around it. */
     public static final EffectParams DEFAULT =
@@ -44,7 +45,7 @@ public record EffectParams(
                         float duckDepth, float duckMillis, float crush) {
         this(delayMode, delayMillis, delayFeedback, delayTone, delayMix, reverbSize, reverbDamping,
                 reverbMix, duckDepth, duckMillis, crush, Saturation.DIODE, 0.0f, 1.0f,
-                ChannelFilter.OFF, 1200.0f, 0.2f, 0.0f, 0.001f, 0.16f, 0.0f, 0.1f);
+                ChannelFilter.OFF, 1200.0f, 0.2f, 0.0f, 0.001f, 0.16f, 0.0f, 0.1f, 0.0f);
     }
 
     /** Delay and reverb only, with the sidechain and the crusher off. */
@@ -89,6 +90,7 @@ public record EffectParams(
         filterDecaySeconds = clamp(filterDecaySeconds, 0.001f, 3);
         filterSustainLevel = clamp(filterSustainLevel, 0, 1);
         filterReleaseSeconds = clamp(filterReleaseSeconds, 0.001f, 4);
+        pan = clamp(pan, -1, 1);
     }
 
     /** The same effects with the filter swept by an envelope struck on every hit into the channel. */
@@ -96,7 +98,7 @@ public record EffectParams(
         return new EffectParams(delayMode, delayMillis, delayFeedback, delayTone, delayMix,
                 reverbSize, reverbDamping, reverbMix, duckDepth, duckMillis, crush,
                 shape, drive, outputTrim, filter, filterCutoffHz, filterResonance,
-                amountHz, attack, decay, sustain, release);
+                amountHz, attack, decay, sustain, release, pan);
     }
 
     /** The same effects heard through {@code filter}; {@link ChannelFilter#OFF} passes untouched. */
@@ -105,7 +107,7 @@ public record EffectParams(
                 reverbSize, reverbDamping, reverbMix, duckDepth, duckMillis, crush,
                 shape, drive, outputTrim, filter, cutoffHz, resonance,
                 filterEnvAmountHz, filterAttackSeconds, filterDecaySeconds, filterSustainLevel,
-                filterReleaseSeconds);
+                filterReleaseSeconds, pan);
     }
 
     /** The same effects driven into {@code shape} as hard as {@code drive} says, and trimmed after. */
@@ -114,7 +116,7 @@ public record EffectParams(
                 reverbSize, reverbDamping, reverbMix, duckDepth, duckMillis, crush,
                 shape, drive, outputTrim, filter, filterCutoffHz, filterResonance,
                 filterEnvAmountHz, filterAttackSeconds, filterDecaySeconds, filterSustainLevel,
-                filterReleaseSeconds);
+                filterReleaseSeconds, pan);
     }
 
     public EffectParams withDuck(float depth, float millis) {
@@ -122,7 +124,7 @@ public record EffectParams(
                 reverbSize, reverbDamping, reverbMix, depth, millis, crush, shape, drive, outputTrim,
                 filter, filterCutoffHz, filterResonance,
                 filterEnvAmountHz, filterAttackSeconds, filterDecaySeconds, filterSustainLevel,
-                filterReleaseSeconds);
+                filterReleaseSeconds, pan);
     }
 
     /** The same effects with the delay heard at {@code mix}: nothing at 0, a wash at 1. */
@@ -132,7 +134,7 @@ public record EffectParams(
                 duckDepth, duckMillis, crush, shape, drive, outputTrim,
                 filter, filterCutoffHz, filterResonance,
                 filterEnvAmountHz, filterAttackSeconds, filterDecaySeconds, filterSustainLevel,
-                filterReleaseSeconds);
+                filterReleaseSeconds, pan);
     }
 
     /** The same effects with a repeat every {@code millis}: what a delay locked to the beat is given. */
@@ -141,7 +143,7 @@ public record EffectParams(
                 reverbSize, reverbDamping, reverbMix, duckDepth, duckMillis, crush,
                 shape, drive, outputTrim, filter, filterCutoffHz, filterResonance,
                 filterEnvAmountHz, filterAttackSeconds, filterDecaySeconds, filterSustainLevel,
-                filterReleaseSeconds);
+                filterReleaseSeconds, pan);
     }
 
     /** The same effects with each repeat {@code feedback} as loud as the one before it. */
@@ -150,7 +152,7 @@ public record EffectParams(
                 reverbSize, reverbDamping, reverbMix, duckDepth, duckMillis, crush,
                 shape, drive, outputTrim, filter, filterCutoffHz, filterResonance,
                 filterEnvAmountHz, filterAttackSeconds, filterDecaySeconds, filterSustainLevel,
-                filterReleaseSeconds);
+                filterReleaseSeconds, pan);
     }
 
     /** The same effects in a room {@code size} big, from a booth at 0 to a hall at 1. */
@@ -159,7 +161,7 @@ public record EffectParams(
                 size, reverbDamping, reverbMix, duckDepth, duckMillis, crush,
                 shape, drive, outputTrim, filter, filterCutoffHz, filterResonance,
                 filterEnvAmountHz, filterAttackSeconds, filterDecaySeconds, filterSustainLevel,
-                filterReleaseSeconds);
+                filterReleaseSeconds, pan);
     }
 
     /** The same effects with the reverb heard at {@code mix}: nothing at 0, all room at 1. */
@@ -168,7 +170,7 @@ public record EffectParams(
                 reverbSize, reverbDamping, Math.max(0.0f, Math.min(1.0f, mix)), duckDepth, duckMillis, crush,
                 shape, drive, outputTrim, filter, filterCutoffHz, filterResonance,
                 filterEnvAmountHz, filterAttackSeconds, filterDecaySeconds, filterSustainLevel,
-                filterReleaseSeconds);
+                filterReleaseSeconds, pan);
     }
 
     /** The same effects with the echoes darker towards 0 and brighter towards 1. */
@@ -177,7 +179,7 @@ public record EffectParams(
                 reverbSize, reverbDamping, reverbMix, duckDepth, duckMillis, crush,
                 shape, drive, outputTrim, filter, filterCutoffHz, filterResonance,
                 filterEnvAmountHz, filterAttackSeconds, filterDecaySeconds, filterSustainLevel,
-                filterReleaseSeconds);
+                filterReleaseSeconds, pan);
     }
 
     /** The same effects in a room whose walls take the highs out of it towards 1. */
@@ -186,7 +188,7 @@ public record EffectParams(
                 reverbSize, Math.max(0.0f, Math.min(1.0f, damping)), reverbMix, duckDepth, duckMillis, crush,
                 shape, drive, outputTrim, filter, filterCutoffHz, filterResonance,
                 filterEnvAmountHz, filterAttackSeconds, filterDecaySeconds, filterSustainLevel,
-                filterReleaseSeconds);
+                filterReleaseSeconds, pan);
     }
 
     /** The same effects with the echoes travelling as {@code mode} says. */
@@ -195,7 +197,7 @@ public record EffectParams(
                 reverbSize, reverbDamping, reverbMix, duckDepth, duckMillis, crush,
                 shape, drive, outputTrim, filter, filterCutoffHz, filterResonance,
                 filterEnvAmountHz, filterAttackSeconds, filterDecaySeconds, filterSustainLevel,
-                filterReleaseSeconds);
+                filterReleaseSeconds, pan);
     }
 
     public EffectParams withCrush(float crush) {
@@ -203,7 +205,16 @@ public record EffectParams(
                 reverbSize, reverbDamping, reverbMix, duckDepth, duckMillis, crush,
                 shape, drive, outputTrim, filter, filterCutoffHz, filterResonance,
                 filterEnvAmountHz, filterAttackSeconds, filterDecaySeconds, filterSustainLevel,
-                filterReleaseSeconds);
+                filterReleaseSeconds, pan);
+    }
+
+    /** The same effects with the channel put at {@code pan}: -1 is the left ear, 1 the right, 0 leaves it. */
+    public EffectParams withPan(float pan) {
+        return new EffectParams(delayMode, delayMillis, delayFeedback, delayTone, delayMix,
+                reverbSize, reverbDamping, reverbMix, duckDepth, duckMillis, crush,
+                shape, drive, outputTrim, filter, filterCutoffHz, filterResonance,
+                filterEnvAmountHz, filterAttackSeconds, filterDecaySeconds, filterSustainLevel,
+                filterReleaseSeconds, pan);
     }
 
     private static float clamp(float value, float min, float max) {

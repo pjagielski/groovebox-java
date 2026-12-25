@@ -46,6 +46,17 @@ fun jam(bpm: Number = 120, beats: Number = 8, beatsPerBar: Int = 4, body: JamBui
 class JamBuilder(var bpm: Number = 120, beats: Number = 8, var beatsPerBar: Int = 4) : PatternBuilder(beats) {
 
     private val tracks = LinkedHashMap<String, TrackBuilder>()
+    private val sounds = mutableListOf<String>()
+    private val master = MasterBuilder()
+
+    /**
+     * Takes samples and loops from [folder] too, from its `samples` and `loops`: `sounds("../punkt-work")`.
+     * It is found from where the studio was started. A file there comes before a drum of the same name,
+     * and of two folders with the same file the first one named has it.
+     */
+    fun sounds(folder: String) {
+        sounds += folder
+    }
 
     /** The track called [name], with the patterns and settings in [body]. */
     fun track(name: String, body: TrackBuilder.() -> Unit = {}): TrackBuilder =
@@ -57,19 +68,26 @@ class JamBuilder(var bpm: Number = 120, beats: Number = 8, var beatsPerBar: Int 
     /** Track [index], where the notes put on it with `.track(index)` go: punkt's `tracks[1]`. */
     fun track(index: Int, body: TrackBuilder.() -> Unit = {}): TrackBuilder = track(index.toString(), body)
 
+    /** The effects over the whole mix, set in [body]; a second block adds to the first. */
+    fun master(body: MasterBuilder.() -> Unit) {
+        master.body()
+    }
+
     /** The jam: the tracks declared, in order, then the ones the top's patterns made. */
     fun toJam(): LiveJam {
         // a track is as long as the jam, whatever the jam's length was when it was declared
         tracks.values.forEach { it.beats = beats }
         val loose = build().groupBy(::trackOf)
         val names = (tracks.keys + loose.keys).distinct()
+        val overMix = master.toFXMap()
+        require(overMix.isEmpty() || MASTER !in names) { "A track cannot be called $MASTER beside a $MASTER { }: they would be one name for two things" }
         val liveTracks = names.map { name ->
             val declared = tracks[name]
             val notes = ((declared?.build() ?: emptyList()) + (loose[name] ?: emptyList()))
                 .sortedWith(compareBy(Note::beat, { it.midinote?.first() ?: 0 }))
             declared?.toTrack(notes) ?: LiveTrack(name, notes)
         }
-        return LiveJam(bpm.toDouble(), beats.toDouble(), liveTracks, beatsPerBar)
+        return LiveJam(bpm.toDouble(), beats.toDouble(), liveTracks, beatsPerBar, sounds.toList(), overMix)
     }
 
     private fun trackOf(note: Note): String = note.track?.toString() ?: when (note) {
@@ -82,12 +100,15 @@ class JamBuilder(var bpm: Number = 120, beats: Number = 8, var beatsPerBar: Int 
     companion object {
         /** The track the top's samples and drum voices go to. */
         const val DRUMS = "drums"
+
+        /** What the effects over the whole mix are called where the tracks are called by their names. */
+        const val MASTER = "master"
     }
 }
 
 /**
  * A track of a jam: its patterns, its level, and the effects on the whole track, which punkt
- * called global: `reverb`, `delay`, `djf`, `comp` and `chorus`, by those names in [LiveTrack.fxs].
+ * called global: `reverb`, `delay`, `djf`, `hpf`, `pan`, `comp` and `chorus`, by those names in [LiveTrack.fxs].
  */
 class TrackBuilder(val name: String, beats: Number) : PatternBuilder(beats) {
 
@@ -115,12 +136,21 @@ class TrackBuilder(val name: String, beats: Number) : PatternBuilder(beats) {
     fun reverb(level: Number, drywet: Number, damp: Number) =
         fx("reverb", "level" to level, "drywet" to drywet, "damp" to damp)
 
+    /** Repeats [echo] beats apart, [level] loud, that die away in [echotime] beats. */
     fun delay(level: Number, echo: Number, echotime: Number = 2.0) =
         fx("delay", "level" to level, "echo" to echo, "echotime" to echotime)
 
     fun djf(cutoff: Number, res: Number = 0.9) = fx("djf", "cutoff" to cutoff, "res" to res)
 
     fun djf(cutoff: Computable, res: Computable = Const(0.9)) = fx("djf", "cutoff" to cutoff, "res" to res)
+
+    /** Takes out what is under [cutoff], in hertz. */
+    fun hpf(cutoff: Number, res: Number = 0.2) = fx("hpf", "cutoff" to cutoff, "res" to res)
+
+    /** Where the track is between the ears: -1 the left, 1 the right. */
+    fun pan(pos: Number) = fx("pan", "pos" to pos)
+
+    fun pan(pos: Computable) = fx("pan", "pos" to pos)
 
     fun comp(level: Number = 1, dist: Number = 1) = fx("comp", "level" to level, "dist" to dist)
 

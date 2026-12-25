@@ -1,4 +1,4 @@
-// A first jam for the studio: drums, an acid line and a lead over eight beats.
+// A small jam: drums, an acid line and a lead over eight beats.
 // Change something and press Ctrl+Enter: it is heard from the next loop on.
 // Ctrl+Shift+Enter plays it at once.
 

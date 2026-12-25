@@ -22,7 +22,7 @@ fun arp(chord: Chord, count: Int, type: ArpType = ArpType.UP): List<Int> {
 fun arp(degs: List<Int>, count: Int, type: ArpType = ArpType.UP): List<Int> {
     val start = ArpStep(emptyList(), 0, type.nextFuncs[0])
 
-    return repeat(1).take(count)
+    return endlessly(listOf(1)).take(count)
         .foldIndexed(start) { idx, step, _ ->
             val (result, curIdx, curFunc) = step
             val cur = degs[curIdx]

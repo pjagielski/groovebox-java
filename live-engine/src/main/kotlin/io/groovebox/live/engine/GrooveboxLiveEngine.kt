@@ -16,13 +16,22 @@ import java.util.concurrent.TimeUnit
  * a timer follows the engine's position, so the knobs follow the jam that is heard and an LFO
  * turns them on every step of the beat.
  *
+ * At a [masterGain] of 0 it plays to the device and nothing is heard, for the bench.
+ *
  * Its methods are the studio's to call from one thread.
  */
 class GrooveboxLiveEngine(
     engine: AudioEngine = AudioEngine(defaultKit()),
     outputBuffer: AudioEngine.OutputBuffer = AudioEngine.DEFAULT_OUTPUT_BUFFER,
+    masterGain: Float = 1f,
 ) : LiveEngine {
-    private val follower = JamFollower()
+    // where the script has the effects over the mix, which stopping lets go of and playing puts back
+    @Volatile
+    private var master = MasterSettings()
+    private val follower = JamFollower(masterGain = masterGain) { next ->
+        master = next
+        session?.let(next::set)
+    }
     private val playback = Playback(engine, follower.jams).also { it.setOutputBuffer(outputBuffer) }
     private val timer = Executors.newSingleThreadScheduledExecutor(
         Thread.ofPlatform().name("live-params").daemon().factory())
@@ -40,6 +49,9 @@ class GrooveboxLiveEngine(
     var paramFailure: Throwable? = null
         private set
 
+    override val filter: Double
+        get() = (if (playing) master else follower.masterAtStart()).filter.let { if (it == MasterSettings.OFF) LiveEngine.FILTER_OFF else it }
+
     override val playing: Boolean get() = playback.playing()
 
     /**
@@ -51,6 +63,8 @@ class GrooveboxLiveEngine(
     override fun play() {
         if (playing) return
         follower.started()
+        // before the first beat, which would be heard without them
+        master.set(playback.listening())
         playback.play()
         val started = playback.live()
         session = started
@@ -68,11 +82,16 @@ class GrooveboxLiveEngine(
     override fun stop() {
         following?.cancel(false)
         following = null
+        val stopped = session
         session = null
         playback.stop()
+        // stopping lets go of every effect, and the last notes would ring out bright under a closed filter
+        stopped?.let(master.stopped()::set)
     }
 
     override fun publish(jam: LiveJam) = follower.publish(jam)
+
+    override fun turn(change: (LiveJam) -> LiveJam) = follower.turn(change)
 
     override fun takeNow() {
         follower.takeNow()
@@ -80,6 +99,8 @@ class GrooveboxLiveEngine(
     }
 
     override fun position(): AudioEngine.Position? = session?.position()
+
+    override fun heard(): LiveJam? = if (session == null) null else follower.sounding
 
     override fun live(): AudioEngine.LiveSession? = session
 

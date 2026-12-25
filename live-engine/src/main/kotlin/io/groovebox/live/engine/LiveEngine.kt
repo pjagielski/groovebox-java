@@ -24,18 +24,43 @@ interface LiveEngine : AutoCloseable {
     /** Makes [jam] the newest, heard from the next loop boundary on. */
     fun publish(jam: LiveJam)
 
+    /**
+     * Turns knobs of the jams it has, the newest and the one heard, at once and in the middle of a
+     * loop: [change] gives back the jam it is given with other levels and params and nothing else
+     * changed, as [KnobTurn.on] does.
+     */
+    fun turn(change: (LiveJam) -> LiveJam)
+
     /** Plays the newest jam now rather than at the next boundary. */
     fun takeNow()
 
     /** Where the playhead is in the loop that sounds, or null while stopped. */
     fun position(): AudioEngine.Position?
 
+    /**
+     * The jam that sounds, which is not the newest until its loop begins, or null while stopped. The
+     * editor lights up the notes of this one.
+     */
+    fun heard(): LiveJam?
+
     /** The session playing, for the scope and the engine page to watch, or null while stopped. */
     fun live(): AudioEngine.LiveSession?
+
+    /**
+     * Where the filter over the whole mix stands now, from 0 to 1: a low-pass closing below a half, a
+     * high-pass opening above it, and [FILTER_OFF] in the middle. It is the `djf` of the script's
+     * `master { }`, which may move by itself; while stopped, where the newest jam begins with it.
+     */
+    val filter: Double
 
     /** The jam's tracks as the engine page shows and mutes them. */
     val engineSource: EngineSource
 
     /** Stops and lets go of the audio device. */
     override fun close() = stop()
+
+    companion object {
+        /** The [filter]'s position when it does nothing. */
+        const val FILTER_OFF = 0.5
+    }
 }

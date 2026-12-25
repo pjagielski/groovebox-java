@@ -64,6 +64,12 @@ object EffectNames {
         /** The first of [names] set, or [default]. */
         fun get(vararg names: String, default: Float): Float = names.firstNotNullOfOrNull { values[it] } ?: default
 
+        /** What [name] was set to, or null. */
+        fun given(name: String): Float? = values[name]
+
+        /** How many beats apart a delay's repeats are. */
+        fun apart(): Float = get("echo", "beats", default = 0.75f)
+
         /** [beats] at the jam's tempo, in milliseconds. */
         fun millis(beats: Float): Float = (beats * 60_000.0 / bpm).toFloat()
     }
@@ -75,14 +81,19 @@ object EffectNames {
         "ladder" to Effect(setOf("cutoff", "res", "resonance")) { e, v ->
             e.filtered(ChannelFilter.LADDER, v.get("cutoff", default = 1200f), v.get("res", "resonance", default = 0.2f))
         },
+        "hpf" to Effect(setOf("cutoff", "res", "resonance")) { e, v ->
+            e.filtered(ChannelFilter.HIGH_PASS, v.get("cutoff", default = 2000f), v.get("res", "resonance", default = 0.2f))
+        },
+        "pan" to Effect(setOf("pos")) { e, v -> e.withPan(v.get("pos", default = 0f)) },
         "dist" to Effect(setOf("drive", "trim")) { e, v ->
             e.driven(e.shape(), v.get("drive", default = 0.5f), v.get("trim", default = e.outputTrim()))
         },
-        // punkt's echo is the feedback and its echotime a number of beats
+        // punkt's echo is how many beats apart the repeats are, and its echotime how many it takes them
+        // to die away, 60 dB down, as SuperCollider's CombL counts it: a feedback, by another name
         "delay" to Effect(setOf("mix", "level", "echo", "feedback", "echotime", "beats", "tone")) { e, v ->
             e.withDelayMix(v.get("mix", "level", default = 0.3f))
-                .withDelayFeedback(v.get("echo", "feedback", default = 0.4f))
-                .withDelayMillis(v.millis(v.get("echotime", "beats", default = 0.75f)))
+                .withDelayFeedback(v.given("feedback") ?: v.given("echotime")?.let { dying(v.apart(), it) } ?: 0.4f)
+                .withDelayMillis(v.millis(v.apart()))
                 .withDelayTone(v.get("tone", default = e.delayTone()))
         },
         // punkt's track reverb is a level of a wet signal mixed drywet: here one mix, both at once
@@ -100,13 +111,17 @@ object EffectNames {
             e.withCrush(maxOf(byRate, byBits).coerceIn(0f, 1f))
         },
         // punkt's DJ filter: 0 to 0.5 sweeps a low-pass from 20 Hz up to 10 kHz, 0.5 to 1 a high-pass.
-        // The box has no high-pass, so the upper half leaves the channel open; res is
-        // SuperCollider's reciprocal Q, 1 being no peak at all.
+        // Right in the middle the channel is open. res is SuperCollider's reciprocal Q, 1 being no
+        // peak at all.
         "djf" to Effect(setOf("cutoff", "res")) { e, v ->
             val cutoff = v.get("cutoff", default = 0.5f)
-            if (cutoff >= 0.5f) e.filtered(ChannelFilter.OFF, e.filterCutoffHz(), e.filterResonance())
-            else e.filtered(ChannelFilter.TWO_POLE, (20.0 * Math.pow(500.0, cutoff / 0.5)).toFloat(),
-                (1f - v.get("res", default = 0.9f)).coerceIn(0f, 1f))
+            val res = (1f - v.get("res", default = 0.9f)).coerceIn(0f, 1f)
+            fun hertz(along: Float) = (20.0 * Math.pow(500.0, along / 0.5)).toFloat()
+            when {
+                cutoff < 0.5f -> e.filtered(ChannelFilter.TWO_POLE, hertz(cutoff), res)
+                cutoff > 0.5f -> e.filtered(ChannelFilter.HIGH_PASS, hertz(cutoff - 0.5f), res)
+                else -> e.filtered(ChannelFilter.OFF, e.filterCutoffHz(), e.filterResonance())
+            }
         },
         // folded rather than clipped, as punkt's fold2 did
         "waveDist" to Effect(setOf("shape")) { e, v ->
@@ -118,12 +133,36 @@ object EffectNames {
         },
     )
 
+    // how loud each repeat [apart] beats after the last is, for them to be 60 dB down in [beats]
+    private fun dying(apart: Float, beats: Float): Float =
+        if (beats <= 0f) 0f else Math.pow(0.001, apart.toDouble() / beats).toFloat()
+
     // punkt's effects that the box has nothing to play with: a script that names one is told so,
     // rather than that it misspelt a name it got right
-    private val unplayed = setOf("hpf", "squiz", "chop", "comp", "chorus")
+    private val unplayed = setOf("squiz", "comp", "chorus")
+
+    /**
+     * The effect that gates each note [chop] times a beat, open for the first half of each. It is not
+     * a channel's but the note's, as it starts with it, so it is played by the bridge: see [chop].
+     */
+    const val CHOP = "chop"
 
     /** Every effect a script may use, in order. */
-    fun known(): List<String> = effects.keys.sorted()
+    fun known(): List<String> = (effects.keys + CHOP).sorted()
+
+    /** Every param of the effect [name], in order, or none for one there is not. */
+    fun params(name: String): List<String> = if (name == CHOP) listOf(CHOP) else effects[name]?.params.orEmpty().sorted()
+
+    /** How many times a beat the [values] of a `chop` gate a note, checked. */
+    fun chop(values: Map<String, Float>): Float {
+        val unknown = values.keys - CHOP
+        require(unknown.isEmpty()) { "Unknown param ${unknown.joinToString()} of effect \"$CHOP\", expected \"$CHOP\"" }
+        val times = values[CHOP] ?: 2f
+        require(times > 0f && times <= MOST_CHOPS) { "A note is chopped more than 0 and at most $MOST_CHOPS times a beat, not $times" }
+        return times
+    }
+
+    private const val MOST_CHOPS = 32f
 
     /** Fails, listing the names there are, unless [name] is an effect with params [params]. */
     fun check(name: String, params: Collection<String>) {

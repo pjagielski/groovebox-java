@@ -87,7 +87,7 @@ public final class EngineView {
         }
         filter.setId("engine-filter");
         filter.setAccessibleText("Master filter");
-        filter.setTooltip(new Tooltip("Toggle a 600 Hz low-pass on the Effects XY pad. The dub setting is kept."));
+        filter.setTooltip(new Tooltip(filterSwitch.tells()));
         filter.setPrefSize(113, EngineDiagram.STAGE_HEIGHT);
         filter.relocate(367, EngineDiagram.STAGE_Y);
         filter.setOnAction(event -> filterSwitch.toggle());

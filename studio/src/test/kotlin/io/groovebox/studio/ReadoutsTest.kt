@@ -8,32 +8,40 @@ import io.groovebox.live.host.Diagnostic.Severity.ERROR
 import io.groovebox.live.host.Diagnostic.Severity.WARNING
 import io.groovebox.live.host.Evaluation
 import io.groovebox.live.host.Timings
-import io.groovebox.model.Song
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Test
 import kotlin.time.Duration.Companion.milliseconds
 
 class ReadoutsTest {
-    private fun at(beat: Double, length: Double = 8.0, perBar: Int = 4) =
-        AudioEngine.Position(Song(120.0, perBar, emptyList()), beat, length, 120.0)
-
     @Test
     fun barAndBeatCountFromOne() {
-        assertEquals("Bar 1 / 2 · Beat 1", Readouts.barAndBeat(at(0.0)))
-        assertEquals("Bar 1 / 2 · Beat 4", Readouts.barAndBeat(at(3.99)))
-        assertEquals("Bar 2 / 2 · Beat 3", Readouts.barAndBeat(at(6.5)))
-        assertEquals("Bar 3 / 3 · Beat 2", Readouts.barAndBeat(at(7.0, length = 9.0, perBar = 3)))
+        val jam = LiveJam(120.0, 8.0, emptyList())
+        assertEquals("1.1", Readouts.barAndBeat(jam, 0.0))
+        assertEquals("1.4", Readouts.barAndBeat(jam, 3.99))
+        assertEquals("2.3", Readouts.barAndBeat(jam, 6.5))
+        assertEquals("3.2", Readouts.barAndBeat(LiveJam(120.0, 9.0, emptyList(), beatsPerBar = 3), 7.0))
+        // the engine's loop is several of a short jam's, and the bars are the jam's own
+        assertEquals("1.2", Readouts.barAndBeat(jam, 17.0))
     }
 
     @Test
     fun nothingPlayingIsDashes() {
-        assertEquals("Bar – · Beat –", Readouts.barAndBeat(null))
+        assertEquals("–.–", Readouts.barAndBeat(LiveJam.silent(), -1.0))
+        assertEquals("", Readouts.load(null))
     }
 
     @Test
     fun bpmHasAFractionOnlyWhenItHasOne() {
-        assertEquals("120 BPM", Readouts.bpm(120.0))
-        assertEquals("92.5 BPM", Readouts.bpm(92.5).replace(',', '.'))
+        assertEquals("120", Readouts.bpm(120.0))
+        assertEquals("92.5", Readouts.bpm(92.5))
+    }
+
+    @Test
+    fun theLoadIsTheRenderAndTheQueue() {
+        assertEquals("Render 1.9 of 11.6 ms, queue 71 of 93 ms",
+            Readouts.load(AudioEngine.AudioDiagnostics(4096, 92.9, 71.2, 1.94)))
+        assertEquals("Render – of 11.6 ms, queue 0 of 93 ms",
+            Readouts.load(AudioEngine.AudioDiagnostics(4096, 92.9, 0.0, Double.NaN)))
     }
 
     @Test

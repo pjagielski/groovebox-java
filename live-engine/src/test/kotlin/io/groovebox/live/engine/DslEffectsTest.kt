@@ -8,7 +8,6 @@ import io.groovebox.live.fx.dist
 import io.groovebox.live.fx.krush
 import io.groovebox.live.fx.lpf
 import io.groovebox.live.fx.waveDist
-import io.groovebox.live.fx.chop
 import io.groovebox.live.fx.hpf
 import io.groovebox.live.fx.squiz
 import io.groovebox.live.pattern.Synth
@@ -30,12 +29,14 @@ class DslEffectsTest {
     @Test
     fun everyEffectTheEnginePlaysIsTakenAsTheDslWritesIt() {
         val onNotes = listOf(
-            note.lpf(800), note.dist(0.4), note.krush(8, 4), note.djf(0.2), note.waveDist(0.3),
+            note.lpf(800), note.dist(0.4), note.krush(8, 4), note.djf(0.2), note.waveDist(0.3), note.hpf(2000),
         ).map { it.single().fxs }
         val onTracks = trackFxs {
             reverb(level = 0.5, drywet = 0.6, damp = 0.4)
             delay(level = 0.5, echo = 0.75)
             djf(0.3)
+            hpf(200)
+            pan(-0.5)
         }
 
         for (fxs in onNotes + onTracks) checkAll(fxs)
@@ -43,7 +44,7 @@ class DslEffectsTest {
 
     @Test
     fun punktsEffectsWithNothingInTheBoxSaySoByName() {
-        val onNotes = listOf(note.hpf(2000), note.squiz(2), note.chop(4)).map { it.single().fxs }
+        val onNotes = listOf(note.squiz(2).single().fxs)
         val onTracks = trackFxs { comp(); chorus() }
         for (fxs in onNotes + onTracks) for ((name, fx) in fxs) {
             val failure = assertThrows<IllegalArgumentException> { EffectNames.check(name, fx.params.paramMap.keys) }
@@ -52,14 +53,28 @@ class DslEffectsTest {
     }
 
     @Test
-    fun theDjFilterSweepsALowPassOnItsLowerHalfAndLeavesTheUpperOpen() {
+    fun theDjFilterSweepsALowPassOnItsLowerHalfAndAHighPassOnItsUpper() {
         val low = EffectNames.apply(EffectParams.DRY, "djf", mapOf("cutoff" to 0.25f), 120.0)
         assertEquals(ChannelFilter.TWO_POLE, low.filter())
         // halfway up the low half is halfway up 20 Hz to 10 kHz, as the ear hears it
         assertEquals(447f, low.filterCutoffHz(), 1f)
 
-        val high = EffectNames.apply(EffectParams.DRY, "djf", mapOf("cutoff" to 0.8f), 120.0)
-        assertEquals(ChannelFilter.OFF, high.filter())
+        val high = EffectNames.apply(EffectParams.DRY, "djf", mapOf("cutoff" to 0.75f), 120.0)
+        assertEquals(ChannelFilter.HIGH_PASS, high.filter())
+        assertEquals(447f, high.filterCutoffHz(), 1f)
+
+        val middle = EffectNames.apply(EffectParams.DRY, "djf", mapOf("cutoff" to 0.5f), 120.0)
+        assertEquals(ChannelFilter.OFF, middle.filter())
+    }
+
+    @Test
+    fun punktsDelayRepeatsEveryEchoAndDiesAwayInItsEchotime() {
+        fun delay(vararg values: Pair<String, Float>) = EffectNames.apply(EffectParams.DRY, "delay", mapOf(*values), 60.0)
+        val still = delay("level" to 0.5f, "echo" to 0.75f, "echotime" to 6f)
+        assertEquals(750f, still.delayMillis(), 1e-3f)
+        // eight repeats in six beats, each as much quieter: 60 dB together
+        assertEquals(0.001, Math.pow(still.delayFeedback().toDouble(), 8.0), 1e-6)
+        assertEquals(0.5f to 500f, delay("feedback" to 0.5f, "beats" to 0.5f).let { it.delayFeedback() to it.delayMillis() }, "the box's own names")
     }
 
     @Test

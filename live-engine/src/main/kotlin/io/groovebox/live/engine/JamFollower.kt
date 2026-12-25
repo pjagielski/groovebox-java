@@ -19,20 +19,34 @@ import kotlin.math.floor
  * is set again on every step of the beat as the engine plays. Knobs are records published whole
  * through a volatile field, which the audio thread reads the moment they change.
  *
+ * The whole jam is played at [masterGain], which is 1 but where nothing is to be heard, as when the
+ * engine is measured on a real device: at 0 everything is rendered all the same.
+ *
+ * Where the effects over the whole mix stand is told to [master], as they are the session's and not
+ * a synth's: each time they change, which for a computed one is as often as [follow] is called.
+ *
  * [follow] is called from a timer while playing, everything else from the studio; both may run
  * at once.
  */
-class JamFollower(private val stepsPerBeat: Int = STEPS_PER_BEAT) {
+class JamFollower(
+    private val stepsPerBeat: Int = STEPS_PER_BEAT,
+    recordings: Recordings = Recordings(),
+    private val masterGain: Float = 1f,
+    private val master: (MasterSettings) -> Unit = {},
+) {
     private val lock = Any()
-    private val bridge = JamBridge()
+    private val bridge = JamBridge(recordings)
     private val pageMuted: MutableSet<String> = ConcurrentHashMap.newKeySet()
     private val current = AtomicReference<AudioEngine.Jam>()
 
     @Volatile
     private var newest: CompiledJam = bridge.compile(LiveJam.silent())
+    // read by the studio on every frame, changed only under the lock
+    @Volatile
     private var heard: CompiledJam = newest
     private var appliedJam: CompiledJam? = null
     private var appliedStep = Long.MIN_VALUE
+    private var appliedMaster: MasterSettings? = null
 
     // the beat counted from the start of playing: the engine's position is within its loop
     private var loopsBefore = 0.0
@@ -40,11 +54,20 @@ class JamFollower(private val stepsPerBeat: Int = STEPS_PER_BEAT) {
     private var lastLength = 0.0
 
     init {
-        current.set(newest.jam(::pageMutes))
+        current.set(jamOf(newest))
     }
+
+    private fun jamOf(compiled: CompiledJam) =
+        compiled.jam(::pageMutes).let { AudioEngine.Jam(it.song(), it.synths(), it.channels(), masterGain, it.fills()) }
 
     /** The engine's jam as it is now, read by the engine on every block. */
     val jams: Supplier<AudioEngine.Jam> = Supplier { current.get() }
+
+    /** The jam that is heard, or was last. */
+    val sounding: LiveJam get() = heard.source
+
+    /** Where the effects over the mix would stand if the newest jam began now. */
+    fun masterAtStart(): MasterSettings = newest.master.at(0.0)
 
     /** The newest jam, compiled. */
     val compiled: CompiledJam get() = newest
@@ -56,7 +79,7 @@ class JamFollower(private val stepsPerBeat: Int = STEPS_PER_BEAT) {
     fun publish(jam: LiveJam) {
         synchronized(lock) {
             newest = bridge.compile(jam)
-            current.set(newest.jam(::pageMutes))
+            current.set(jamOf(newest))
         }
     }
 
@@ -64,6 +87,22 @@ class JamFollower(private val stepsPerBeat: Int = STEPS_PER_BEAT) {
     fun takeNow() {
         synchronized(lock) {
             heard = newest
+            apply(lastBeat + loopsBefore)
+        }
+    }
+
+    /**
+     * Turns knobs, heard at once and with no new loop: [change] makes of a jam the same jam with
+     * other levels and params, as [KnobTurn.on] does, and is given the newest and the one that is
+     * heard, which may still be the one before it.
+     */
+    fun turn(change: (LiveJam) -> LiveJam) {
+        synchronized(lock) {
+            val before = newest
+            newest = before.turned(change(before.source))
+            heard = if (heard === before) newest else heard.turned(change(heard.source))
+            // a level is in the song itself; for a synth's knob the song stays, and is not compiled again
+            if (newest.lanes.map { it.gain } != before.lanes.map { it.gain }) current.set(jamOf(newest))
             apply(lastBeat + loopsBefore)
         }
     }
@@ -93,6 +132,12 @@ class JamFollower(private val stepsPerBeat: Int = STEPS_PER_BEAT) {
 
     private fun apply(beat: Double) {
         val step = floor(beat * stepsPerBeat).toLong()
+        // the mix's effects glide, and a filter swept in steps of a sixteenth is heard as steps
+        if (heard !== appliedJam || heard.master.moves) {
+            val now = heard.master.at(beat)
+            if (now != appliedMaster) master(now)
+            appliedMaster = now
+        }
         val moved = heard !== appliedJam || (heard.moves && step != appliedStep)
         if (!moved) return
         heard.applyAt(beat)
@@ -125,7 +170,7 @@ class JamFollower(private val stepsPerBeat: Int = STEPS_PER_BEAT) {
                 // by name, so the mute holds through the jams the script makes after it
                 val name = newest.lanes[lane].name
                 if (muted) pageMuted += name else pageMuted -= name
-                current.set(newest.jam(::pageMutes))
+                current.set(jamOf(newest))
             }
         }
     }

@@ -32,6 +32,17 @@ class StyleRunsTest {
     }
 
     @Test
+    fun aGlowLiesOverTheColourAndAPartOfTheRunsIsTheSameRunsCut() {
+        val runs = StyleRuns.of(6, listOf(Span(0, 6, "string")), emptyList(), listOf(Span(1, 5, "low"), Span(2, 4, "high")))
+        val string = setOf("string")
+        assertEquals(
+            listOf(1 to string, 1 to string + "low", 2 to string + "high", 1 to string + "low", 1 to string),
+            runs.map { it.length to it.styles },
+        )
+        assertEquals(listOf(1 to string + "high", 1 to string + "low"), StyleRuns.part(runs, 3, 5).map { it.length to it.styles })
+    }
+
+    @Test
     fun anErrorHidesAWarningUnderIt() {
         val marks = Marks.place("abcd", listOf(
             Diagnostic(WARNING, "w", 1, 1, 1, 5),

@@ -18,6 +18,12 @@ object KotlinHighlighter {
     const val COMMENT = "comment"
     const val DSL = "dsl"
 
+    /**
+     * What a pattern has beside its notes: rests `~`, bar lines `|`, and how long or how often a step
+     * is, `@6` and `!3`. They are dim, so the notes stand out, and a length is not read as one.
+     */
+    const val REST = "rest"
+
     /** Kotlin's hard keywords, and the soft ones and modifiers a script is likely to use. */
     val keywords = setOf(
         "as", "break", "class", "continue", "do", "else", "false", "for", "fun", "if", "in",
@@ -37,10 +43,16 @@ object KotlinHighlighter {
         "patterns", "track", "repeat", "cycle", "phrase", "degrees", "toDegrees", "arp", "every",
         "amp", "params", "fx", "mute", "sample", "synth", "low", "high", "sharp", "flat",
         "Scale", "Chord", "Intervals", "LFO", "major", "minor", "pentatonic",
+        "chord", "progression", "voiced", "tone", "root",
+        "swing",
         "kick", "snare", "closedHat", "openHat", "clap", "fatKick",
         "bpm", "beats", "beatsPerBar", "gain", "jam",
-        "lpf", "dist", "krush", "djf", "waveDist", "reverb", "delay",
+        "lpf", "hpf", "dist", "krush", "djf", "waveDist", "reverb", "delay", "pan", "chop", "sounds",
+        "master", "talkbox", "stutter", "beatRepeat",
     )
+
+    /** The DSL's names that are everyday words or letters too: they are its own only where they are called. */
+    val calledNames = setOf("s", "loop", "line", "over", "length", "bars", "of", "then", "dub", "crush", "dirty", "scatter")
 
     /** The spans of [text] worth a colour, in order and never overlapping. */
     fun spans(text: String): List<Span> {
@@ -65,11 +77,11 @@ object KotlinHighlighter {
                     i = if (close < 0) n else close + 3
                     // a raw string ends at the last quote of a run: """a"""" holds a"
                     while (i < n && text[i] == '"') i++
-                    spans += Span(start, i, STRING)
+                    string(text, start, i, spans)
                 }
                 c == '"' || c == '\'' -> {
                     i = quoted(text, i, c)
-                    spans += Span(start, i, STRING)
+                    string(text, start, i, spans)
                 }
                 c.isDigit() -> {
                     i = number(text, i)
@@ -81,12 +93,30 @@ object KotlinHighlighter {
                     when (word) {
                         in keywords -> spans += Span(start, i, KEYWORD)
                         in dslNames -> spans += Span(start, i, DSL)
+                        in calledNames -> if (i < n && text[i] == '(') spans += Span(start, i, DSL)
                     }
                 }
                 else -> i++
             }
         }
         return spans
+    }
+
+    // a string, and what is not a note of the pattern it may be
+    private fun string(text: String, start: Int, end: Int, spans: MutableList<Span>) {
+        var from = start
+        var i = start
+        while (i < end) {
+            var after = i + 1
+            if (text[i] == '@' || text[i] == '!') while (after < end && text[after].isDigit()) after++
+            if (text[i] == '~' || text[i] == '|' || after > i + 1) {
+                if (i > from) spans += Span(from, i, STRING)
+                spans += Span(i, after, REST)
+                from = after
+            }
+            i = after
+        }
+        if (end > from) spans += Span(from, end, STRING)
     }
 
     private fun lineEnd(text: String, from: Int): Int {

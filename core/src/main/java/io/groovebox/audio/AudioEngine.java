@@ -367,14 +367,17 @@ public final class AudioEngine {
      */
     private static void renderVoices(VoiceSlot[] voices, float[] mix, TrackGains gains,
                                      long blockStart, long fromFrame, long toFrame) {
-        renderVoices(voices, mix, gains, blockStart, fromFrame, toFrame, null);
+        renderVoices(voices, mix, gains, blockStart, fromFrame, toFrame, null, null);
     }
 
     private static void renderVoices(VoiceSlot[] voices, float[] mix, TrackGains gains,
-                                     long blockStart, long fromFrame, long toFrame, LevelMeters meters) {
+                                     long blockStart, long fromFrame, long toFrame, LevelMeters meters,
+                                     LevelMeters heard) {
         for (VoiceSlot voice : voices) {
             if (voice.active) {
                 voice.meter = meters;
+                // one with a channel is heard as it leaves the channel
+                voice.heard = voice.out == null ? heard : null;
                 voice.render(voice.out != null ? voice.out : mix, gains, blockStart, fromFrame, toFrame);
             }
         }
@@ -468,8 +471,14 @@ public final class AudioEngine {
      * messages do, and the session has somewhere to send it; {@link #HERE} plays it here. Its
      * notes are routed as a loop is queued, so a track sent out or brought back is heard so from
      * the next loop on.
+     *
+     * <p>{@code fills} are the repeats over the whole mix that come round with its loop.
      */
-    public record Jam(Song song, List<PitchSynth> synths, List<Integer> channels, float masterGain) {
+    public record Jam(Song song, List<PitchSynth> synths, List<Integer> channels, float masterGain, Fills fills) {
+
+        public Jam(Song song, List<PitchSynth> synths, List<Integer> channels, float masterGain) {
+            this(song, synths, channels, masterGain, Fills.NONE);
+        }
 
         public Jam(Song song, List<PitchSynth> synths, List<Integer> channels) {
             this(song, synths, channels, 1);
@@ -481,6 +490,7 @@ public final class AudioEngine {
         public Jam {
             MixGain.requireValid(masterGain);
             Objects.requireNonNull(song, "song");
+            Objects.requireNonNull(fills, "fills");
             synths = List.copyOf(synths);
             channels = List.copyOf(channels);
             if (synths.isEmpty() || channels.isEmpty()) {
@@ -529,6 +539,8 @@ public final class AudioEngine {
         // how many blocks in a row it has put out nothing: a bus the jam has let go of goes once
         // its tail has died away
         int quietBlocks;
+        // the track that played into it last, whose sound it is
+        int track = -1;
 
         SynthBus(EffectSource source) {
             this.effects = source.effects(sampleRate);
@@ -619,7 +631,7 @@ public final class AudioEngine {
     }
 
     /** A loop, from the beat of the jam it starts on; {@code lengthBeats} is how long it will actually run. */
-    private record LoopMark(double startBeat, Song song, double lengthBeats) {
+    private record LoopMark(double startBeat, Song song, double lengthBeats, Fills fills) {
     }
 
     private record Loops(LoopMark previous, LoopMark current) {
@@ -706,10 +718,15 @@ public final class AudioEngine {
         // each track's gain, read from the jam every block and applied to its voices as they play
         private final TrackGains gains = new TrackGains(blockSize);
         private final LevelMeters meters = new LevelMeters(blockSize);
+        // the tracks after their effects, summed only while a scope is there to show them
+        private final LevelMeters heard = new LevelMeters(blockSize);
+        private volatile TrackScope trackScope;
         private volatile MixLevels levels = MixLevels.SILENT;
         private float lastMaster = -1;
 
         MixLevels levels() { return levels; }
+
+        void captureTracks(TrackScope next) { trackScope = next; }
 
         void publishBlock(EngineMonitor monitor, byte[] pcm, Limiter limiter) {
             int active = 0;
@@ -877,6 +894,9 @@ public final class AudioEngine {
         void renderNext(float[] mix) {
             Jam current = jams.get();
             meters.begin(current.song().tracks().size());
+            TrackScope showing = trackScope;
+            LevelMeters heard = showing == null ? null : this.heard;
+            if (heard != null) heard.begin(current.song().tracks().size());
             Arrays.fill(mix, 0.0f);
             for (SynthBus bus : buses.values()) {
                 Arrays.fill(bus.frames, 0.0f);
@@ -945,13 +965,13 @@ public final class AudioEngine {
             LiveHit hit;
             while ((hit = pollNext(blockEnd)) != null) {
                 long frame = Math.max(segmentStart, tempo.frameAt(hit.beat()));
-                renderVoices(voices, mix, gains, position, segmentStart, frame, meters);
+                renderVoices(voices, mix, gains, position, segmentStart, frame, meters, heard);
                 segmentStart = frame;
                 play(hit, frame);
             }
-            renderVoices(voices, mix, gains, position, segmentStart, blockEnd, meters);
-            mixInBuses(mix);
-            mixStutter.process(mix, position, tempo);
+            renderVoices(voices, mix, gains, position, segmentStart, blockEnd, meters, heard);
+            mixInBuses(mix, heard);
+            stutterMix(mix, blockEnd);
             scatter.process(mix, position, tempo);
             performance.process(mix, blockSize, tempo.bpm());
             float target = current.masterGain();
@@ -962,6 +982,7 @@ public final class AudioEngine {
             }
             lastMaster = target;
             levels = meters.finish(mix);
+            if (showing != null) showing.accept(heard, mix);
             position = blockEnd;
         }
 
@@ -1035,6 +1056,7 @@ public final class AudioEngine {
                 if (hit.channel() != null) {
                     SynthBus bus = busFor(hit.channel());
                     slot.out = bus.frames;
+                    bus.track = hit.track();
                     strike(bus, frame);
                 }
                 return;
@@ -1048,12 +1070,14 @@ public final class AudioEngine {
                         hit.gain());
                 SynthBus bus = busFor(hit.synth());
                 slot.out = bus.frames;
+                bus.track = hit.track();
                 strike(bus, frame);
             } else {
                 slot.trigger(hit.sample(), frame, hit.gain());
                 if (hit.channel() != null) {
                     SynthBus bus = busFor(hit.channel());
                     slot.out = bus.frames;
+                    bus.track = hit.track();
                     strike(bus, frame);
                 }
             }
@@ -1117,6 +1141,60 @@ public final class AudioEngine {
         }
 
         /**
+         * The slice of the fill that repeats the notes at {@code now}, in beats, or 0. It lets go in the
+         * block its end is in, before what comes there is passed over as part of the repeat.
+         */
+        private double filledRepeat(double now, long blockEnd) {
+            LoopMark loop = markAt(now);
+            if (loop == null || scheduling.get() != PLAYING) {
+                return 0;
+            }
+            for (Fill fill : loop.fills().now()) {
+                if (fill.kind() != Fill.Kind.BEAT_REPEAT) {
+                    continue;
+                }
+                double pass = passAt(loop, fill, now);
+                if (now >= pass + fill.at() && tempo.frameAt(pass + fill.end()) >= blockEnd) {
+                    return fill.slice();
+                }
+            }
+            return 0;
+        }
+
+        /** The beat that the pass of {@code fill}'s beats {@code now} falls in began at. */
+        private static double passAt(LoopMark loop, Fill fill, double now) {
+            return loop.startBeat() + Math.floor((now - loop.startBeat()) / fill.every()) * fill.every();
+        }
+
+        /**
+         * The mix through the stutter, and any fill that stutters taken up at its own frame: the first
+         * slice of it has played by then, and is what repeats, so the repeats stay in time.
+         */
+        private void stutterMix(float[] mix, long blockEnd) {
+            int from = 0;
+            double now = tempo.beatAt(position);
+            LoopMark loop = markAt(now);
+            if (loop != null && scheduling.get() == PLAYING) {
+                for (Fill fill : loop.fills().now()) {
+                    if (fill.kind() != Fill.Kind.STUTTER) {
+                        continue;
+                    }
+                    double pass = passAt(loop, fill, now);
+                    double first = pass + fill.at() + fill.slice();
+                    long frame = tempo.frameAt(first);
+                    if (first >= pass + fill.end() || frame < position + from || frame >= blockEnd) {
+                        continue;
+                    }
+                    int at = (int) (frame - position);
+                    mixStutter.process(mix, from, at, position + from, tempo);
+                    mixStutter.triggerUntil(fill.slice(), pass + fill.end());
+                    from = at;
+                }
+            }
+            mixStutter.process(mix, from, blockSize, position + from, tempo);
+        }
+
+        /**
          * Takes up a beat repeat asked for since the last block, or lets it go, and lines up the repeats
          * due in this block. The slice is the one of the grid this block starts in, so the repeat is
          * in time from its first pass; the rest of that slice plays as it happens, and only then does
@@ -1125,7 +1203,8 @@ public final class AudioEngine {
          */
         private void updateBeatRepeat(long blockEnd) {
             double now = tempo.beatAt(position);
-            double wanted = beatRepeatRequested;
+            // a hand on the pad comes before a fill
+            double wanted = beatRepeatRequested > 0 ? beatRepeatRequested : filledRepeat(now, blockEnd);
             if (wanted != beatRepeatBeats) {
                 boolean held = beatRepeatBeats > 0;
                 repeats.clear();
@@ -1183,7 +1262,7 @@ public final class AudioEngine {
          * under the kick. They run on every block, silence included, or a delay's repeats and a
          * reverb's tail would stop with the last note.
          */
-        private void mixInBuses(float[] mix) {
+        private void mixInBuses(float[] mix, LevelMeters heard) {
             // a second of silence, time enough for a tail to be over
             int longQuiet = Math.max(1, sampleRate / blockSize);
             var each = buses.entrySet().iterator();
@@ -1211,6 +1290,7 @@ public final class AudioEngine {
                     }
                     mix[frame * CHANNELS] += left;
                     mix[frame * CHANNELS + 1] += right;
+                    if (heard != null) heard.add(bus.track, frame, left, right);
                     loudest = Math.max(loudest, Math.max(Math.abs(left), Math.abs(right)));
                 }
                 bus.quietBlocks = loudest < 1e-5f ? bus.quietBlocks + 1 : 0;
@@ -1273,7 +1353,7 @@ public final class AudioEngine {
                     return;
                 }
                 queue(jam, loop.startBeat(), length, wanted);
-                setLength(loop, jam.song(), wanted);
+                setLength(loop, jam, wanted);
                 return;
             }
             double end = Math.max(1.0, Math.ceil(into / wanted)) * wanted;
@@ -1285,7 +1365,7 @@ public final class AudioEngine {
             if (externalMelody != null) {
                 externalMelody.removeIf(note -> note.startBeat() >= cut);
             }
-            setLength(loop, jam.song(), end);
+            setLength(loop, jam, end);
         }
 
         /**
@@ -1312,6 +1392,8 @@ public final class AudioEngine {
             double end = loop.startBeat() + loop.lengthBeats();
             hits.removeIf(hit -> hit.beat() >= now && hit.beat() < end);
             queue(jam, loop.startBeat(), into, loop.lengthBeats(), true);
+            // the loop is still the one that began, but with the fills of the jam taken
+            loops = new Loops(loops.previous(), new LoopMark(loop.startBeat(), loop.song(), loop.lengthBeats(), jam.fills()));
             Song song = jam.song();
             Set<Object> kept = new HashSet<>();
             for (int track = 0; track < song.tracks().size(); track++) {
@@ -1351,9 +1433,9 @@ public final class AudioEngine {
             return channel != null ? channel : track;
         }
 
-        private void setLength(LoopMark loop, Song song, double lengthBeats) {
+        private void setLength(LoopMark loop, Jam jam, double lengthBeats) {
             nextLoopBeat = loop.startBeat() + lengthBeats;
-            loops = new Loops(loops.previous(), new LoopMark(loop.startBeat(), song, lengthBeats));
+            loops = new Loops(loops.previous(), new LoopMark(loop.startBeat(), jam.song(), lengthBeats, jam.fills()));
         }
 
         private void compileNextLoop(Jam jam) {
@@ -1361,7 +1443,7 @@ public final class AudioEngine {
             double lengthBeats = lengthOf(jam.song());
             queue(jam, loopStart, 0.0, lengthBeats);
             nextLoopBeat = loopStart + lengthBeats;
-            loops = new Loops(loops.current(), new LoopMark(loopStart, jam.song(), lengthBeats));
+            loops = new Loops(loops.current(), new LoopMark(loopStart, jam.song(), lengthBeats, jam.fills()));
         }
 
         /** A loop's length in beats, never less than a frame at the tempo now, so a loop always moves on. */
@@ -1450,9 +1532,11 @@ public final class AudioEngine {
                     if (effects != null) {
                         busFor(effects);
                     }
+                    boolean kick = note.voice() instanceof Voice.Pitch pitch
+                            ? jam.synthFor(track).kicks(pitch.midiNote())
+                            : note.voice() == Drum.KICK || note.voice() == Drum.FAT_KICK;
                     queued.add(LiveHit.sample(beat, sampleFor(note, trackNote.glide(), transport, jam.synthFor(track)),
-                            note.velocity(),
-                            note.voice() == Drum.KICK || note.voice() == Drum.FAT_KICK, track, effects));
+                            note.velocity(), kick, track, effects));
                 }
             }
             // a stable sort, so notes on the same beat keep the order their tracks put them in
@@ -1864,6 +1948,11 @@ public final class AudioEngine {
             monitor = next;
         }
 
+        /** Sends what each track sounds like to a scope while it is visible. Pass null to detach it. */
+        public void captureTracks(TrackScope next) {
+            renderer.captureTracks(next);
+        }
+
         /** Reads the output line on demand. Render time is NaN until the first block is ready. */
         public AudioDiagnostics diagnostics() {
             int bufferBytes = line.getBufferSize();
@@ -2044,6 +2133,8 @@ public final class AudioEngine {
     /** One sounding note: either a rendered {@link Sample} played back, or a live {@link VoiceSource}. */
     private static final class VoiceSlot {
         private LevelMeters meter;
+        // where it is told again if it goes straight to the mix
+        private LevelMeters heard;
         private Sample sample;
         private VoiceSource source;
         private long startFrame;
@@ -2103,6 +2194,7 @@ public final class AudioEngine {
                 mix[outputFrame * CHANNELS] += value;
                 mix[outputFrame * CHANNELS + 1] += value;
                 if (meter != null) meter.add(track, outputFrame, value, value);
+                if (heard != null) heard.add(track, outputFrame, value, value);
             }
             if (sampleFrame >= sample.frameCount()) {
                 active = false;
@@ -2123,6 +2215,7 @@ public final class AudioEngine {
                 mix[outputFrame * CHANNELS] += stereo[0] * level;
                 mix[outputFrame * CHANNELS + 1] += stereo[1] * level;
                 if (meter != null) meter.add(track, outputFrame, stereo[0] * level, stereo[1] * level);
+                if (heard != null) heard.add(track, outputFrame, stereo[0] * level, stereo[1] * level);
             }
         }
 

@@ -13,6 +13,13 @@ interface ScriptHost : AutoCloseable {
     /** Compiles and runs [source]; the future completes with what came of it, and never fails. */
     fun evaluate(source: String): CompletableFuture<Evaluation>
 
+    /**
+     * What can be written at [offset] of [source], as far as the compiler can tell; the future never
+     * fails, and is empty from a host that cannot tell or when a newer question came before the answer.
+     */
+    fun complete(source: String, offset: Int): CompletableFuture<List<Suggestion>> =
+        CompletableFuture.completedFuture(emptyList())
+
     /** Lets go of the compiler and its thread. */
     override fun close() {}
 }
@@ -46,6 +53,21 @@ data class Diagnostic(
 ) {
     /** How bad it is: an error stops the script, a warning does not. */
     enum class Severity { ERROR, WARNING }
+}
+
+/**
+ * A [name] that can be written at a place in a script: a function with its [signature], the brackets
+ * with the types it takes, or a property or a [keyword] with none; and the [type] of what it gives.
+ */
+data class Suggestion(
+    val name: String,
+    val call: Call = Call.NONE,
+    val signature: String = "",
+    val type: String = "",
+    val keyword: Boolean = false,
+) {
+    /** What is written after a name to call it: nothing, `()`, `(…)` with something in it, or `{ … }`. */
+    enum class Call { NONE, EMPTY, ARGUMENTS, BLOCK }
 }
 
 /** How long a script took to compile and then to run, for the studio's status line. */

@@ -15,6 +15,7 @@ import org.junit.jupiter.api.TestInstance
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import kotlin.time.Duration
+import kotlin.time.Duration.Companion.seconds
 
 /**
  * Compiles real scripts, which takes seconds for the first and a few hundred milliseconds after,
@@ -146,6 +147,90 @@ class KotlinScriptHostTest {
         assertEquals(listOf(3, 1, 3, 27), listOf(error.line, error.column, error.endLine, error.endColumn))
     }
 
+    /** [source] fails on [line] as a script that does not end, and the one after it plays. */
+    private fun assertStopped(lines: IntRange, source: String, why: String = "was stopped", left: Int = 0) {
+        val failure = assertInstanceOf(Evaluation.Failure::class.java, evaluate(source))
+        val error = failure.diagnostics.single { it.severity == Diagnostic.Severity.ERROR }
+        assertTrue(why in error.message, error.message)
+        assertTrue(error.line in lines, "on ${error.line}, not $lines")
+        // stopped, that is, and not only let go of
+        assertEquals(left, leftRunning().size, "scripts still running")
+        assertInstanceOf(Evaluation.Success::class.java, evaluate("bpm = 99"))
+    }
+
+    @Test
+    fun aLoopWithNoEndIsStoppedOnItsLineAndTheNextScriptPlays() = assertStopped(3..3, """
+        track("kick") {
+            var i = 0
+            while (true) i++
+        }
+    """, why = "still running after 2s")
+
+    @Test
+    fun aLoopThatCatchesEveryExceptionIsStoppedAllTheSame() {
+        // it is on any line of the loop when it is told
+        assertStopped(1..5, """
+            while (true) {
+                try {
+                    listOf(1).first { it > 1 }
+                } catch (e: Exception) { }
+            }
+        """)
+    }
+
+    @Test
+    fun aSequenceTheScriptMakesWithNoEndIsStoppedBeforeItFillsTheMemory() = assertStopped(1..2, """
+        val count = generateSequence(1) { it + 1 }
+        val all = count.toList()
+    """, why = "had made 256 MB")
+
+    @Test
+    fun anEndlessPatternTakenWholeIsStopped() = assertStopped(2..2, """
+        val hats = cycle(0.25, 0.5)
+        track("hats", hats.toList().asSequence().sample("hh").toList())
+    """, why = "had made 256 MB")
+
+    @Test
+    fun aPatternThatNeverComesToANoteIsStoppedWhereItIsAdded() = assertStopped(3..3, """
+        track("hats") {
+            + repeat(1).sample(kick)
+            + repeat(1).phrase().every(1, Step::rest).sample("hh")
+        }
+    """)
+
+    @Test
+    fun aScriptThatWaitsIsWokenAndStopped() = assertStopped(1..1, """
+        Thread.sleep(60_000)
+    """)
+
+    @Test
+    fun stepsOfNoLengthFailAtOnceWhereTheyAreAdded() {
+        val failure = assertInstanceOf(Evaluation.Failure::class.java, evaluate("""
+            track("hats") {
+                + repeat(0).sample("hh")
+            }
+        """))
+
+        val error = failure.diagnostics.single()
+        assertTrue("do its steps have a length?" in error.message, error.message)
+        assertEquals(2, error.line)
+        assertTrue(failure.timings!!.run < 1.seconds, "before the limit: ${failure.timings}")
+    }
+
+    @Test
+    fun aScriptThatCannotBeStoppedIsLetGoOfAndTheNextPlays() {
+        // a loop of the test's own stands in for a library's: nothing in it asks whether to stop
+        Stubborn.go = true
+        try {
+            assertStopped(1..1, "io.groovebox.live.host.Stubborn.run()", left = 1)
+        } finally {
+            Stubborn.go = false
+            leftRunning().forEach { it.join(5_000) }
+        }
+    }
+
+    private fun leftRunning() = Thread.getAllStackTraces().keys.filter { it.isAlive && it.name == "live-script-run" }
+
     @Test
     fun aJamThatCannotBeIsAFailure() {
         val result = evaluate("""
@@ -195,6 +280,17 @@ class KotlinScriptHostTest {
 
         val result = running.get(60, TimeUnit.SECONDS)
         assertEquals(101.0, (result as? Evaluation.Success)?.jam?.bpm, result.toString())
+    }
+}
+
+/** A loop that neither checks nor waits. */
+object Stubborn {
+    @Volatile
+    var go = false
+
+    @JvmStatic
+    fun run() {
+        while (go) Thread.onSpinWait()
     }
 }
 

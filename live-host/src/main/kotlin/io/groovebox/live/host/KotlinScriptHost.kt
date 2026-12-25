@@ -1,6 +1,9 @@
 package io.groovebox.live.host
 
 import io.groovebox.live.JamBuilder
+import io.groovebox.live.source.PatternFailed
+import io.groovebox.live.source.ScriptSource
+import io.groovebox.live.source.ScriptStopped
 
 import java.util.concurrent.CompletableFuture
 import java.util.concurrent.ExecutorService
@@ -19,6 +22,7 @@ import kotlin.script.experimental.jvmhost.createJvmCompilationConfigurationFromT
 import kotlin.script.experimental.jvmhost.createJvmEvaluationConfigurationFromTemplate
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.nanoseconds
+import kotlin.time.Duration.Companion.seconds
 
 /**
  * The [ScriptHost] that compiles `*.live.kts` with the Kotlin compiler in this JVM. One scripting
@@ -30,11 +34,15 @@ import kotlin.time.Duration.Companion.nanoseconds
  * source and nobody waits on code already out of date. The one compiling is not interrupted:
  * the compiler does not stop cleanly, and it is done in a few hundred milliseconds anyway.
  *
+ * A script then runs on another thread for at most [limit]. One that never ends is stopped there
+ * and fails on the line it was at, so the next is compiled as if nothing had happened.
+ *
  * The first compile in a JVM loads and JITs the compiler and takes seconds; with [warmUp] the
  * host compiles a small script at once, on its thread, so that the first one a person asks for
- * is a warm one. A request made during the warm-up waits for it.
+ * is a warm one. A request made during the warm-up waits for it. What can be written where is worked
+ * out beside all that, by a [Completer].
  */
-class KotlinScriptHost(warmUp: Boolean = true) : ScriptHost {
+class KotlinScriptHost(warmUp: Boolean = true, private val limit: Duration = 2.seconds) : ScriptHost {
     private val host = BasicJvmScriptingHost()
     private val compilation = createJvmCompilationConfigurationFromTemplate<LiveScript>()
     private val evaluation = createJvmEvaluationConfigurationFromTemplate<LiveScript>()
@@ -42,6 +50,8 @@ class KotlinScriptHost(warmUp: Boolean = true) : ScriptHost {
     private val thread: ExecutorService = Executors.newSingleThreadExecutor { runnable ->
         Thread(runnable, "live-script-host").apply { isDaemon = true }
     }
+
+    private val completer = Completer()
 
     // the one request waiting for the thread, if any; the thread takes whatever is here when it
     // gets to it, so a request replaced before then is never compiled
@@ -54,6 +64,8 @@ class KotlinScriptHost(warmUp: Boolean = true) : ScriptHost {
         if (warmUp) {
             thread.execute {
                 val result = run(WARM_UP)
+                // the completion's part of the compiler is another, and as cold
+                completer.warmUp(WARM_UP)
                 warmedUp.complete((result as? Evaluation.Success)?.timings)
             }
         } else {
@@ -75,7 +87,10 @@ class KotlinScriptHost(warmUp: Boolean = true) : ScriptHost {
         return request.result
     }
 
+    override fun complete(source: String, offset: Int): CompletableFuture<List<Suggestion>> = completer.ask(source, offset)
+
     override fun close() {
+        completer.close()
         // Not shutdownNow: an interrupt that lands while the compiler reads a jar closes the
         // channel the compiler shares across the JVM, and every host after that fails to find even
         // the standard library. The compile in hand finishes on its daemon thread, and nothing
@@ -94,32 +109,44 @@ class KotlinScriptHost(warmUp: Boolean = true) : ScriptHost {
     }
 
     private fun compileAndRun(source: String): Evaluation {
-        val script = source.toScriptSource(SCRIPT_NAME)
-
         val compileStart = System.nanoTime()
-        val compiled = host.runInCoroutineContext { host.compiler(script, compilation) }
+        val compiled = host.runInCoroutineContext { host.compiler(source.toScriptSource(SCRIPT_NAME), compilation) }
         val compileTime = since(compileStart)
         val warnings = diagnostics(compiled.reports)
         if (compiled !is ResultWithDiagnostics.Success) {
             return Evaluation.Failure(warnings, Timings(compileTime, Duration.ZERO))
         }
 
+        val script = StoppableScript.of(compiled.value)
+        val runStart = System.nanoTime()
+        return try {
+            RunLimit(limit).run {
+                // the DSL reads the source as the script runs, to know where each note is written
+                ScriptSource.reading(source, SCRIPT_NAME) { run(script, source, warnings, compileTime, runStart) }
+            }
+        } catch (e: ScriptStopped) {
+            failure(e, source, warnings, compileTime, runStart)
+        }
+    }
+
+    private fun run(
+        compiled: CompiledScript, source: String, warnings: List<Diagnostic>, compileTime: Duration, runStart: Long,
+    ): Evaluation {
         // a new scope each run, so nothing of one script's tracks leaks into the next
         val scope = JamBuilder()
-        val runStart = System.nanoTime()
         val ran = host.runInCoroutineContext {
-            host.evaluator(compiled.value, ScriptEvaluationConfiguration(evaluation) {
+            host.evaluator(compiled, ScriptEvaluationConfiguration(evaluation) {
                 implicitReceivers(scope)
             })
         }
         val jam = (ran as? ResultWithDiagnostics.Success)?.let { result ->
             when (val value = result.value.returnValue) {
-                is ResultValue.Error -> return failure(value.error, source, compiled.value, warnings, compileTime, runStart)
+                is ResultValue.Error -> return failure(value.error, source, warnings, compileTime, runStart)
                 is ResultValue.NotEvaluated -> null
                 else -> try {
                     scope.toJam()
-                } catch (e: Exception) {
-                    return failure(e, source, compiled.value, warnings, compileTime, runStart)
+                } catch (e: Throwable) {
+                    return failure(e, source, warnings, compileTime, runStart)
                 }
             }
         }
@@ -133,15 +160,19 @@ class KotlinScriptHost(warmUp: Boolean = true) : ScriptHost {
      * script was when it threw, as near as the stack says, which is a line and not a column.
      */
     private fun failure(
-        error: Throwable, source: String, compiled: CompiledScript, warnings: List<Diagnostic>,
-        compileTime: Duration, runStart: Long,
+        thrown: Throwable, source: String, warnings: List<Diagnostic>, compileTime: Duration, runStart: Long,
     ): Evaluation.Failure {
+        val error = if (thrown is PatternFailed) thrown.cause!! else thrown
         val line = error.stackTrace.firstOrNull { it.fileName == SCRIPT_NAME && it.lineNumber > 0 }?.lineNumber
+            ?: (thrown as? PatternFailed)?.let { failed -> source.take(failed.line.start).count { it == '\n' } + 1 }
+        // only the limit interrupts a script, and it knows what to say of it
+        if (error is InterruptedException) throw error
+        val message = if (error is ScriptStopped) error.message!! else describe(error)
         val lineText = line?.let { source.lines().getOrNull(it - 1) }
         val diagnostic = if (lineText == null) {
-            Diagnostic(Diagnostic.Severity.ERROR, describe(error))
+            Diagnostic(Diagnostic.Severity.ERROR, message)
         } else {
-            Diagnostic(Diagnostic.Severity.ERROR, describe(error), line, 1, line, lineText.length + 1)
+            Diagnostic(Diagnostic.Severity.ERROR, message, line, 1, line, lineText.length + 1)
         }
         return Evaluation.Failure(warnings + diagnostic, Timings(compileTime, since(runStart)))
     }

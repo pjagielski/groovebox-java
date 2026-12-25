@@ -50,9 +50,11 @@ Gradle modules, from the bottom up; dependencies run one way only:
   the box in the root folder, where it looks for `samples` and `loops`.
 - `live-dsl`, `live-engine`, `live-host` and `studio` are the Kotlin live-coding studio: the
   DSL, the engine bridge, the script host and the editor; `./gradlew :studio:run` opens it and
-  plays out loud on Play, `--args=--fake` runs it silently on fakes.
+  plays out loud on Play, `--args=--fake` runs it silently on fakes and `--args=--silent` on
+  the real compiler with a fake engine.
 - `bench` measures dropouts while scripts recompile. It never runs in `test`: run
-  `./gradlew -Ppunkt :bench:bench` or `:bench:benchAll` (see `bench/README.md`).
+  `./gradlew :bench:benchAll --args="--prewarm --only zgc-8"` (see `bench/README.md`); it plays to
+  the audio device at a gain of 0, so nothing is heard.
 
 Packages under `io.groovebox`, from the bottom up:
 
