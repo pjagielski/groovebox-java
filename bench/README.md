@@ -103,6 +103,30 @@ its lowest, the longest block 8.4 ms, and there was no dropout. The host for it 
 
 In the first seconds, while the completion warms up, the queue went down to 26.4 ms, with no dropout either.
 
+### 2026-12-25, the audio thread's priority
+
+On Windows 11 with IntelliJ's JBR, ZGC and eight blocks, a block now and then took 25–48 ms with the
+audio thread on a CPU for none of it: at the usual priority it waits for a core behind the JIT's
+threads, the collector's and the compiler. No pause of the JVM was longer than 3 ms. It renders at
+the top priority since.
+
+| Script | Priority | Recompiles | Lowest queue | Longest block |
+|---|---|---|---|---|
+| `live.live.kts` | usual | 20 | 38.9 (55.9) ms | 47.7 ms |
+| `live.live.kts` | top | 20 | 53.5 (53.7) ms | 11.3 ms |
+| a heavier one, not kept | usual | 30, not prewarmed | **0.0** ms, three times | 99.6 ms |
+| the same | top | 30 | 50.0 (53.6) ms | 21.2 ms |
+
+Of five more runs of the heavier one at the top priority, 25 recompiles each, four kept 37 ms or more
+queued. In the fifth the device reported an empty queue for some milliseconds as its clock leapt,
+with no long block. That was before the bench could tell such a report from a dropout, so it is
+not settled.
+
+To read a bad run: a `spike` is a block longer than two blocks last, with how much of that the
+audio thread was on a CPU. Near none, it was kept waiting; near all, the work was slow. A `low
+queue` with a short gap between blocks is the device misreporting, as a queue of several blocks
+cannot run dry while blocks keep coming. Those just after Play are the queue filling.
+
 ### 2026-12-21, the harness outside the build
 
 Windows 11, JDK 25 (IntelliJ's JBR), raw synths, 30 recompiles every two seconds:

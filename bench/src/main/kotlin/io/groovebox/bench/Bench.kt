@@ -62,7 +62,8 @@ data class BenchOptions(
 fun main(args: Array<String>) {
     val options = BenchOptions.parse(args.toList())
     val label = options.label
-    fun say(line: String) = println("[$label] $line")
+    // the seconds the JVM has been up, as its own -Xlog lines have them, to lay the two side by side
+    fun say(line: String) = println("[$label] %.1fs $line".format(Locale.ROOT, ManagementFactory.getRuntimeMXBean().uptime / 1000.0))
     val original = options.script.readText()
 
     Choices.host(options.host).use { host ->
@@ -87,13 +88,13 @@ fun main(args: Array<String>) {
 
                 Thread.sleep(options.baselineSeconds * 1000)
                 val baseline = watch.reset()
-                say("baseline %ds: minQueued=%.1f ms maxRender=%.2f ms low=%d lag=%.1f ms".format(Locale.ROOT,
-                    options.baselineSeconds, baseline.minQueuedMillis, baseline.maxRenderMillis, baseline.lowSamples,
+                say("baseline %ds: minQueued=%.1f ms meanRender=%.2f ms maxRender=%.2f ms low=%d lag=%.1f ms".format(Locale.ROOT,
+                    options.baselineSeconds, baseline.minQueuedMillis, baseline.meanRenderMillis, baseline.maxRenderMillis, baseline.lowSamples,
                     watch.maxLagMillis))
 
                 val compileTimes = mutableListOf<Long>()
                 var failures = 0
-                var worst = Watch.Window(Double.MAX_VALUE, 0.0, 0)
+                var worst = Watch.Window(Double.MAX_VALUE, 0.0, 0, 0.0)
                 for (i in 0 until options.reloads) {
                     val t0 = System.nanoTime()
                     val evaluation = host.evaluate(original.replace("val variant = 0", "val variant = $i")).get()
@@ -113,11 +114,19 @@ fun main(args: Array<String>) {
                     Thread.sleep(options.pauseMillis)
                     val window = watch.reset()
                     worst = Watch.Window(minOf(worst.minQueuedMillis, window.minQueuedMillis),
-                        maxOf(worst.maxRenderMillis, window.maxRenderMillis), worst.lowSamples + window.lowSamples)
-                    say("reload %2d: compile=%5d ms notes=%s minQueued=%5.1f ms maxRender=%5.2f ms low=%d lag=%.1f ms".format(Locale.ROOT,
-                        i, ms, notes, window.minQueuedMillis, window.maxRenderMillis, window.lowSamples, watch.maxLagMillis))
+                        maxOf(worst.maxRenderMillis, window.maxRenderMillis), worst.lowSamples + window.lowSamples,
+                        maxOf(worst.meanRenderMillis, window.meanRenderMillis))
+                    say("reload %2d: compile=%5d ms notes=%s minQueued=%5.1f ms meanRender=%5.2f ms maxRender=%5.2f ms low=%d lag=%.1f ms".format(Locale.ROOT,
+                        i, ms, notes, window.minQueuedMillis, window.meanRenderMillis, window.maxRenderMillis, window.lowSamples, watch.maxLagMillis))
                 }
                 live.failure().ifPresent { say("render failure: $it") }
+                watch.spikes.toList().forEach {
+                    say("spike at %.1fs: a block took %.1f ms, %.0f of them on a CPU".format(Locale.ROOT, it.uptimeSeconds, it.renderMillis, it.cpuMillis))
+                }
+                watch.lows.toList().forEach {
+                    say("low queue at %.1fs for %.1f ms: longest gap between blocks %.1f ms, clock leapt %.1f ms".format(Locale.ROOT,
+                        it.uptimeSeconds, it.millis, it.gapMillis, it.leapMillis))
+                }
                 val sorted = compileTimes.sorted()
                 say(("SUMMARY compile first=%d median=%d max=%d ms | worst minQueued=%.1f ms (baseline %.1f) | " +
                     "low samples=%d | worst render=%.2f ms | lag growth=%.1f ms | clock jumps=%d | failures=%d").format(Locale.ROOT,

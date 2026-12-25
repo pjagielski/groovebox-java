@@ -191,6 +191,16 @@ public final class AudioEngine {
     }
 
     /**
+     * The thread that renders a session for the device, ahead of every other in the JVM: a block
+     * late is a hole in the sound, and nothing else here has a deadline. At the usual priority it
+     * waited its turn behind the JIT's threads and the collector's while the studio compiled a
+     * script, up to 45 ms at a time and often enough to run the device dry.
+     */
+    static Thread audioThread(Runnable render) {
+        return Thread.ofPlatform().name("live-render").daemon().priority(Thread.MAX_PRIORITY).unstarted(render);
+    }
+
+    /**
      * How much of what {@link #play} is playing has been heard so far, in nanoseconds of audio: the
      * clock for a MIDI player that has to keep in time with it. 0 until playback starts.
      */
@@ -1816,7 +1826,8 @@ public final class AudioEngine {
             // more time before that delay reaches the speakers.
             line.open(format, blockSize * format.getFrameSize() * outputBuffer.blocks());
             line.start();
-            this.renderThread = Thread.ofPlatform().name("live-render").daemon().start(this::render);
+            this.renderThread = audioThread(this::render);
+            renderThread.start();
             this.melodyThread = externalMelody == null || !scheduling ? null : startMelody();
         }
 
