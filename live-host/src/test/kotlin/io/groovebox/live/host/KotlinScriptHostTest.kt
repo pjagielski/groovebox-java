@@ -49,6 +49,26 @@ class KotlinScriptHostTest {
     }
 
     @Test
+    fun aScriptMakesKnobsOfItsOwnAndReckonsWithThem() {
+        val result = evaluate("""
+            val open = knob("open", 800, 200..4000)
+            val wet = knob("wet", 0.3, 0.0..1.0)
+            track("bass") {
+                + repeat(1).phrase().synth("tb303").params("cutoff" to open * 2, "resonance" to 0.5).lpf(open)
+                gain = 1 - wet
+                reverb(level = wet, drywet = 1, damp = 0.5)
+            }
+            beats = 4
+        """)
+
+        val jam = assertInstanceOf(Evaluation.Success::class.java, result).jam
+        val bass = jam.tracks.single()
+        assertEquals(0.7f, bass.gain)
+        assertEquals(1600.0, ((bass.notes.first() as Synth).params["cutoff"] as Value.Fixed).value.toDouble())
+        assertEquals(setOf("open", "wet"), jam.knobs().map { it.name }.toSet())
+    }
+
+    @Test
     fun aTrackBlockCannotReachTheJamAroundIt() {
         val result = evaluate("""
             track("a") {

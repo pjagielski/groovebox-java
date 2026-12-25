@@ -42,7 +42,7 @@ object KotlinHighlighter {
     val dslNames = setOf(
         "patterns", "track", "repeat", "cycle", "phrase", "degrees", "toDegrees", "arp", "every",
         "amp", "params", "fx", "mute", "sample", "synth", "low", "high", "sharp", "flat",
-        "Scale", "Chord", "Intervals", "LFO", "major", "minor", "pentatonic",
+        "Scale", "Chord", "Intervals", "LFO", "knob", "major", "minor", "pentatonic",
         "chord", "progression", "voiced", "tone", "root",
         "swing",
         "kick", "snare", "closedHat", "openHat", "clap", "fatKick",

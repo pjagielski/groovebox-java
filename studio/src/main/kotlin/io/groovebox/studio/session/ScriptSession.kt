@@ -1,7 +1,6 @@
 package io.groovebox.studio.session
 
 import io.groovebox.live.LiveJam
-import io.groovebox.live.engine.Knob
 import io.groovebox.live.engine.KnobTurn
 import io.groovebox.live.engine.LiveEngine
 import io.groovebox.live.host.Diagnostic
@@ -134,8 +133,8 @@ class ScriptSession(
         scripts.turn(::of)
         val before = TrackNotes.master(newest)
         newest = of(newest)
-        // an effect turned on or off, or a repeat moved, looks otherwise in the score
-        if (turn.knob is Knob.Master && TrackNotes.master(newest) != before) view.redrawn(newest)
+        // an effect over the mix turned on or off, or a repeat moved, looks otherwise in the score
+        if (TrackNotes.master(newest) != before) view.redrawn(newest)
         engine.turn(::of)
     }
 

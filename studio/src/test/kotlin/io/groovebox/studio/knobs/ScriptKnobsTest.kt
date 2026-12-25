@@ -192,4 +192,42 @@ class ScriptKnobsTest {
     }
 
     private fun knobs(text: String) = ScriptKnobs.of(text, KotlinHighlighter.spans(text), TrackSections.of(text).single())
+
+    @Test
+    fun aKnobTheScriptMakesStandsByItsLineInATrackAndOutsideThemAll() {
+        val text = """
+            bpm = 120
+            val open = knob("open", 800, 200..4_000) // knob("no", 1, 0..2)
+            val wet = knob(name = "wet mix", value = 0.3, range = 0.0..1.0)
+
+            track("a") {
+                + x.params("cutoff" to open, "resonance" to 0.2)
+                gain = knob("loud", 0.5, 0.0..1.5)
+            }
+            val steps = knob("steps", 4, 1..8)
+            val worked = knob("worked", 2 * 2, 1..8)
+        """.trimIndent()
+        val spans = KotlinHighlighter.spans(text)
+        val sections = TrackSections.of(text)
+        val loose = ScriptKnobs.loose(text, spans, sections)
+        assertEquals(listOf(listOf("open" to "800", "wet mix" to "0.3"), listOf("steps" to "4")),
+            loose.values.map { knobs -> knobs.map { it.title to text.substring(it.start, it.end) } })
+        assertEquals(listOf(1..3, 8..9), loose.keys.map { it.first..it.last }, "up to the track, or to the end")
+        assertEquals(listOf("resonance of a", "loud"), ScriptKnobs.of(text, spans, sections.single()).map { it.title })
+        assertEquals(null, ScriptKnobs.gain(text, spans, sections.single()), "the fader leaves it to its knob")
+    }
+
+    @Test
+    fun aKnobTurnsAsItsRangeIsWritten() {
+        fun range(value: String, range: String) = "val a = knob(\"a\", $value, $range)".let { text ->
+            ScriptKnobs.loose(text, KotlinHighlighter.spans(text), emptyList()).values.singleOrNull()?.single()?.range
+        }
+        assertEquals("894", range("800", "200..4000")?.written(0.5), "ten times over is heard in ratios")
+        assertEquals("0.50", range("0.2", "0.0..1.0")?.written(0.5))
+        assertEquals("0.50", range("0.2", "0..1")?.written(0.5), "a number between whole ends is not a whole one")
+        assertEquals("0.0", range("3.0", "-12.0..12.0")?.written(0.5))
+        assertEquals("0.050", range("0.02", "0.0..0.1")?.written(0.5))
+        assertEquals(true, range("4", "1..8")?.steps)
+        assertEquals(null, range("4", "8..1"))
+    }
 }

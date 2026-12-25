@@ -36,7 +36,7 @@ tasks.named<JavaExec>("run") {
 // (an absolute path, or one from the studio folder),
 // -Plight shows the code on light paper, -Pcompile runs it through the real compiler (still silent),
 // -Ptrack=<name> goes to the code of that track, -Pfold=<name> folds it away, or all with "all",
-// -Punroll=<name> hides the notes over it, or over all, -Pturn=<track>/<knob> drags that knob a little and holds it, -Pmute=<name> mutes one, -Ppage=<name> turns to
+// -Punroll=<name> hides the notes over it, or over all, -Pturn=<track>/<knob>, or -Pturn=<name> for one made with knob(…), drags that knob a little and holds it, -Pmute=<name> mutes one, -Ppage=<name> turns to
 // that page, -Psize=<width>x<height> sizes the window, -Pafter=<ms> plays that long first, and
 // -Ptype=<code> types that at the end of the script, with Enter for each \n in it, and shows what the editor offers for it, and
 // -Pshot=<name> names the picture.

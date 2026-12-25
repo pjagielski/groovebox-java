@@ -353,7 +353,7 @@ Done in phase 2 so far (the studio plays scripts):
   stand in two columns, by the top of the track, or under the code.
 - Ctrl+. plays and stops, and so does Space when the script is not what is typed into. There is no
   pause: the engine starts a jam from its first beat.
-- `studioShot` takes `-Ppage`, `-Pmute`, `-Psize`, `-Pfold=<track>`, `-Punroll=<track>`, `-Pturn=<track>/<knob>` and
+- `studioShot` takes `-Ppage`, `-Pmute`, `-Psize`, `-Pfold=<track>`, `-Punroll=<track>`, `-Pturn=<track>/<knob>` (or `-Pturn=<name>` for a `knob`) and
   `-Pshot=<file name>` too.
 
 - A script plays its own recordings: `sounds("../punkt-work")` names a folder laid out as punkt's,
@@ -438,9 +438,16 @@ publishes through `live-engine`, and draws the real scope and engine. Done when,
     the overloads apart only before them, so `ScriptHost.ways` asks it twice and `Way` puts the two together.
   - In the bench thirty evaluations with a question every third of a second beside them left the same 63 of
     93 ms queued as with nothing compiling.
-- **Knobs from code**: a `knob("cutoff", 200..4000)` in a script shows a knob in the studio, with
-  a range of its own or for a number used in many places. The numbers written out have knobs
-  already.
+- **Knobs from code**: done. `val bright = knob("bright", 800, 200..4000)` in a script is a number with a
+  knob in the studio, of a range of its own, to be used in as many places as one likes. The value is
+  in the call because the script is what holds the sound: a turn writes it there, as with any knob.
+  - What it gives is a `KnobNumber`, a `Number` that remembers its knob and what was reckoned with it, so
+    `bright * 2` turns too. A turn (`Knob.Named`) finds it in every param, gain and effect of the jam and is
+    heard at once. Where a number is no longer one by the time there is a jam (a note's length or `amp`, the
+    pieces of `chop`) it is heard from the next loop, when the script settles.
+  - The knobs made outside the tracks stand by their lines (`ScriptKnobs.loose`), and those in a track with
+    its own, over the six. The knob is found in the text, so its three numbers have to be written out.
+  - Two knobs of one name are an error. MIDI in has these names to drive.
 - **Pattern view**: the notes of the jam on a timeline under the code, with the playhead (punkt
   had this over a websocket). The bands over the code show
   this already; an editor of the notes themselves is what is left.
@@ -476,4 +483,4 @@ publishes through `live-engine`, and draws the real scope and engine. Done when,
 | E. Bench | merged (48db271): `:bench:bench`, `:bench:benchAll`, `-Ppunkt`; 93 ms buffer with ZGC, no heap cap |
 | Phase 1 | done; all six merged into `kotlin-live` |
 | Phase 2 | in progress: the studio plays scripts on the real host and engine; the bench shows no dropout; a script that never ends is stopped; the effects over the mix are in the script; packaging left, put off |
-| Phase 3 | started: completion is in the editor |
+| Phase 3 | started: completion is in the editor, and knobs from code |

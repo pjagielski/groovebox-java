@@ -322,6 +322,15 @@ class ScriptEditor : OpenScript {
         val styles = HashMap<Int, List<String>>()
         val racks = LinkedHashMap<TrackSection, Pair<List<ScriptKnob>, KnobPlan>>()
         val over = HashMap<Int, TrackBand>()
+        // the knobs beside the code of a section, with room under it for what of them hangs over
+        fun stand(section: TrackSection, found: List<ScriptKnob>) {
+            if (found.isEmpty() || area.width <= 0) return
+            val lengths = (section.first..section.last).map { area.getParagraphLength(it) }
+            val at = found.map { area.offsetToPosition(it.start, TwoDimensional.Bias.Forward).major - section.first }
+            val plan = KnobPlan.of(at, lengths, area.width - BarRuler.LEFT - EDGE, lineHeight, LETTER)
+            racks[section] = found to plan
+            if (plan.room > 0) styles[section.last] = styles[section.last].orEmpty() + "$ROOM${plan.room}"
+        }
         for (section in sections) {
             val band = bands[section.name] ?: continue
             over[section.first] = band
@@ -332,14 +341,9 @@ class ScriptEditor : OpenScript {
                 continue
             }
             styles[section.first] = listOf(style(band))
-            val found = ScriptKnobs.of(area.text, spans, section)
-            if (found.isEmpty() || area.width <= 0) continue
-            val lengths = (section.first..section.last).map { area.getParagraphLength(it) }
-            val at = found.map { area.offsetToPosition(it.start, TwoDimensional.Bias.Forward).major - section.first }
-            val plan = KnobPlan.of(at, lengths, area.width - BarRuler.LEFT - EDGE, lineHeight, LETTER)
-            racks[section] = found to plan
-            if (plan.room > 0) styles[section.last] = styles[section.last].orEmpty() + "$ROOM${plan.room}"
+            stand(section, ScriptKnobs.of(area.text, spans, section))
         }
+        ScriptKnobs.loose(area.text, spans, sections).forEach(::stand)
         for (line in 0 until area.paragraphs.size) {
             val wanted = styles[line].orEmpty()
             if (area.getParagraph(line).paragraphStyle.toList() != wanted) area.setParagraphStyle(line, wanted)

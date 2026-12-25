@@ -7,6 +7,9 @@ import io.groovebox.live.engine.LiveEngine
 import io.groovebox.live.host.Evaluation
 import io.groovebox.live.host.ScriptHost
 import io.groovebox.live.host.Timings
+import io.groovebox.live.jam
+import io.groovebox.live.param.knob
+import io.groovebox.live.param.minus
 import io.groovebox.studio.knobs.ScriptKnob
 import io.groovebox.studio.knobs.ScriptKnobs
 import io.groovebox.studio.script.KotlinHighlighter
@@ -123,6 +126,31 @@ class ScriptSessionTest {
     }
 
     @Test
+    fun aKnobTheScriptMakesIsHeardAtOnceWhereverItsNumberWent() {
+        script.text = "val wet = knob(\"wet\", 0.0, 0.0..1.0)\n"
+        host.makes = { source ->
+            val wet = knob("wet", Regex("""wet", ([\d.]+)""").find(source)!!.groupValues[1].toDouble(), 0.0..1.0)
+            jam(beats = 4) {
+                track("bass") { delay(level = wet, echo = 0.5) }
+                track("lead") { gain = 1 - wet }
+                master { dub(wet) }
+            }
+        }
+        play()
+        told.clear()
+        val wet = script.loose().single()
+        session.turn(wet, "0.25")
+        assertTrue("knob(\"wet\", 0.25, 0.0..1.0)" in script.text)
+        assertEquals(listOf(host.makes(script.text)), fake.published, "the jam it has is turned, and no other sent")
+        assertEquals(listOf("redrawn"), told, "as there is dub over the mix now")
+        session.release(script.now(wet))
+        rest()
+        host.answer()
+        assertEquals("settled at 0.25", told.last())
+        assertEquals(1, fake.published.size)
+    }
+
+    @Test
     fun aDeviceThatCannotBeOpenedIsTold() {
         session(object : LiveEngine by fake {
             override fun play() = throw LineUnavailableException("line in use")
@@ -183,10 +211,15 @@ class ScriptSessionTest {
 
         override fun evaluate(source: String) = CompletableFuture<Evaluation>().also { asked += source to it }
 
+        /** The jam a script makes. */
+        var makes: (String) -> LiveJam = { source ->
+            val gain = Regex("""gain = ([\d.]+)""").find(source)?.groupValues?.get(1)?.toFloat() ?: 1f
+            LiveJam(120.0, 4.0, listOf(LiveTrack("bass", emptyList(), gain = gain)))
+        }
+
         fun answer(request: Int = asked.lastIndex) {
             val (source, future) = asked[request]
-            val gain = Regex("""gain = ([\d.]+)""").find(source)?.groupValues?.get(1)?.toFloat() ?: 1f
-            future.complete(Evaluation.Success(LiveJam(120.0, 4.0, listOf(LiveTrack("bass", emptyList(), gain = gain))), Timings(Duration.ZERO, Duration.ZERO)))
+            future.complete(Evaluation.Success(makes(source), Timings(Duration.ZERO, Duration.ZERO)))
         }
     }
 
@@ -212,7 +245,9 @@ class ScriptSessionTest {
 
         override fun filter(add: Boolean): ScriptKnob? = ScriptKnobs.filter(text, spans, sections)
 
-        override fun now(knob: ScriptKnob) = gain(knob.track, add = false) ?: knob
+        fun loose() = ScriptKnobs.loose(text, spans, sections).values.flatten()
+
+        override fun now(knob: ScriptKnob) = loose().firstOrNull { it.knob == knob.knob } ?: gain(knob.track, add = false) ?: knob
 
         override fun endOfTurn() {
             turnsEnded++

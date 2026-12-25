@@ -3,6 +3,8 @@ package io.groovebox.live
 import io.groovebox.live.fx.FXMap
 import io.groovebox.live.fx.WithFX
 import io.groovebox.live.fx.emptyFXMap
+import io.groovebox.live.param.KnobNumber
+import io.groovebox.live.param.Value
 import io.groovebox.live.param.WithParams
 import io.groovebox.live.pattern.Note
 
@@ -43,6 +45,17 @@ data class LiveJam(
         master.compute()
     }
 
+    /** The knobs the script made with `knob(…)` that a param or a gain came from, one for each place it did. */
+    fun knobs(): List<KnobNumber> {
+        fun Map<String, Value>.knobs() = values.mapNotNull { (it as? Value.Fixed)?.value as? KnobNumber }
+        fun FXMap.knobs() = values.flatMap { it.params.knobs() }
+        return tracks.flatMap { track ->
+            listOfNotNull(track.gainKnob) + track.fxs.knobs() + track.notes.flatMap { note ->
+                (note as? WithParams<*>)?.params?.knobs().orEmpty() + (note as? WithFX<*>)?.fxs?.knobs().orEmpty()
+            }
+        } + master.knobs()
+    }
+
     companion object {
         /** A jam with nothing in it, the one that plays before any script has run. */
         fun silent(bpm: Double = 120.0) = LiveJam(bpm, 4.0, emptyList())
@@ -59,4 +72,6 @@ data class LiveTrack(
     val gain: Float = 1.0f,
     val muted: Boolean = false,
     val fxs: FXMap = emptyFXMap(),
+    /** The knob the [gain] came from, if the script gave it one. */
+    val gainKnob: KnobNumber? = null,
 )

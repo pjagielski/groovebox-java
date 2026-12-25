@@ -37,7 +37,7 @@ object StudioShot {
      * Writes the picture to the PNG named first in [args], of the script named after it, if any,
      * with the track `--track=<name>` gone to, `--fold=<name>` folded away, or `all`, the notes of
      * `--unroll=<name>` hidden, or of `all`, `--mute=<name>`
-     * muted, the knob `--turn=<track>/<name>` dragged up a little and still held, and the page `--page=<name>`
+     * muted, the knob `--turn=<track>/<name>`, or `--turn=<name>` for one the script made, dragged up a little and still held, and the page `--page=<name>`
      * under the code, `--after=<ms>` of playing, in a window of `--size=<width>x<height>`. The code in
      * `--type=<code>` is typed at the end of the script, with Enter for each `\n`, and what the editor then offers is in the picture.
      */
@@ -97,9 +97,10 @@ object StudioShot {
             }
             turn?.let {
                 Thread.sleep(400)
-                val (of, name) = it.split('/')
+                // of a track, or by the name the script gave it
+                val called = if ('/' in it) it.split('/').let { (of, name) -> "$name of $of," } else "$it,"
                 Platform.runLater {
-                    val knob = studio().root.lookupAll(".knob").first { node -> node.accessibleText.startsWith("$name of $of,") }
+                    val knob = studio().root.lookupAll(".knob").first { node -> node.accessibleText.startsWith(called) }
                     knob.fireEvent(mouse(MouseEvent.MOUSE_PRESSED, 0.0))
                     knob.fireEvent(mouse(MouseEvent.MOUSE_DRAGGED, -30.0))
                 }

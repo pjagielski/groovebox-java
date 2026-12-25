@@ -426,7 +426,7 @@ class Studio : Application() {
         }
 
         override fun settled(knob: ScriptKnob) =
-            say("${knob.range.label} of ${knob.track} is ${knob.range.read(knob.value.toDouble())}", failed = false)
+            say("${knob.title} is ${knob.range.read(knob.value.toDouble())}", failed = false)
 
         override fun redrawn(jam: LiveJam) = score.show(jam)
 

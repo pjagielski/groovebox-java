@@ -4,6 +4,7 @@ import io.groovebox.live.fx.FX
 import io.groovebox.live.fx.FXMap
 import io.groovebox.live.param.Computable
 import io.groovebox.live.param.Const
+import io.groovebox.live.param.KnobNumber
 import io.groovebox.live.param.ParamMap
 import io.groovebox.live.param.Value
 import io.groovebox.live.param.toValues
@@ -87,7 +88,13 @@ class JamBuilder(var bpm: Number = 120, beats: Number = 8, var beatsPerBar: Int 
                 .sortedWith(compareBy(Note::beat, { it.midinote?.first() ?: 0 }))
             declared?.toTrack(notes) ?: LiveTrack(name, notes)
         }
-        return LiveJam(bpm.toDouble(), beats.toDouble(), liveTracks, beatsPerBar, sounds.toList(), overMix)
+        val jam = LiveJam(bpm.toDouble(), beats.toDouble(), liveTracks, beatsPerBar, sounds.toList(), overMix)
+        for ((name, knobs) in jam.knobs().groupBy { it.name }) {
+            require(knobs.distinctBy { listOf(it.at, it.min, it.max) }.size == 1) {
+                "Two knobs are called $name: a knob is known by its name, so keep one in a val and use it twice"
+            }
+        }
+        return jam
     }
 
     private fun trackOf(note: Note): String = note.track?.toString() ?: when (note) {
@@ -156,5 +163,5 @@ class TrackBuilder(val name: String, beats: Number) : PatternBuilder(beats) {
 
     fun chorus(bright: Number = 0.0, pos: Number = 0.0) = fx("chorus", "bright" to bright, "pos" to pos)
 
-    internal fun toTrack(notes: List<Note>) = LiveTrack(name, notes, gain.toFloat(), muted, fxs)
+    internal fun toTrack(notes: List<Note>) = LiveTrack(name, notes, gain.toFloat(), muted, fxs, gain as? KnobNumber)
 }

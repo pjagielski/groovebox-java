@@ -11,7 +11,9 @@ import io.groovebox.studio.script.TrackSection
 import io.groovebox.studio.script.TrackSections
 import java.util.Locale
 import kotlin.math.abs
+import kotlin.math.ceil
 import kotlin.math.ln
+import kotlin.math.log10
 import kotlin.math.pow
 import kotlin.math.roundToInt
 
@@ -55,12 +57,16 @@ data class KnobRange(
  * A number in the script with a knob to it: which [knob] of the [track] it sets, how that turns, and
  * where, from [start] to [end], the number is now.
  */
-data class ScriptKnob(val track: String, val knob: Knob, val range: KnobRange, val start: Int, val end: Int, val value: Number)
+data class ScriptKnob(val track: String, val knob: Knob, val range: KnobRange, val start: Int, val end: Int, val value: Number) {
+    /** What the knob is called apart from its dial: "cutoff of bass", or only its name if the script gave it one. */
+    val title: String get() = if (knob is Knob.Named) range.label else "${range.label} of $track"
+}
 
 /**
  * Finds the numbers of a track that a knob can turn: those written out as a synth's param, an
  * effect's, or the track's gain. A param that is worked out, or given a name for a number, has no one
- * number to change, and so no knob.
+ * number to change, and so no knob, unless the script makes one with `knob("bright", 800, 200..4000)`:
+ * that has a knob wherever it is written, in a track or outside them all.
  */
 object ScriptKnobs {
     /** The most knobs a track has beside its code. */
@@ -76,7 +82,55 @@ object ScriptKnobs {
     fun of(text: String, spans: List<Span>, section: TrackSection): List<ScriptKnob> {
         val found = all(text, spans, section)
         val shown = found.sortedBy { it.range.rank }.take(if (section.master) MOST_MASTER else MOST).toSet()
-        return found.filter { it in shown }
+        // those the script asks for are shown however many there are
+        val named = named(text, spans).filter { it.start in section.start until section.end }.map { it.copy(track = section.name) }
+        return (found.filter { it in shown } + named).sortedBy { it.start }
+    }
+
+    /**
+     * The knobs the script makes outside its tracks, by the code between two of them, or before the first or after the
+     * last, that they are written in. That code is a section too, from the line of its first knob on, though no track,
+     * and is called what no track can be.
+     */
+    fun loose(text: String, spans: List<Span>, sections: List<TrackSection>): Map<TrackSection, List<ScriptKnob>> {
+        val lines = text.lines()
+        val starts = lines.runningFold(0) { at, line -> at + line.length + 1 }
+        fun line(at: Int) = starts.indexOfLast { it <= at }
+        val outside = named(text, spans).filter { knob -> sections.none { line(knob.start) in it.first..it.last } }
+        return outside.groupBy { knob -> sections.count { it.last < line(knob.start) } }.map { (_, knobs) ->
+            val first = line(knobs.first().start)
+            val next = sections.firstOrNull { it.first > first }
+            // the empty lines before a track are room for the knobs, and at the end of the script there are none to come
+            val last = if (next != null) next.first - 1 else lines.indexOfLast { it.isNotBlank() }
+            val name = "knob \"${knobs.first().range.label}\""
+            val section = TrackSection(name, starts[first], starts[last] + lines[last].length, first, last)
+            section to knobs.map { it.copy(track = name) }
+        }.toMap()
+    }
+
+    // the knobs made with knob(…) all through the script; of two of one name, which it may not have, the first
+    private fun named(text: String, spans: List<Span>): List<ScriptKnob> {
+        val code = TrackSections.code(text, spans)
+        return NAMED.findAll(text).filter { code.startsWith("knob", it.range.first) }.mapNotNull { made ->
+            val (name, _, from, to) = made.destructured
+            val value = number(made.groupValues[2]) ?: return@mapNotNull null
+            val range = named(name, value, from, to) ?: return@mapNotNull null
+            val at = made.groups[2]!!.range
+            ScriptKnob("", Knob.Named(name), range, at.first, at.last + 1, value)
+        }.distinctBy { it.knob }.toList()
+    }
+
+    // how a knob turns that is told only its ends, as the script has them
+    private fun named(name: String, value: Number, from: String, to: String): KnobRange? {
+        val (min, max) = listOf(number(from)?.toDouble() ?: return null, number(to)?.toDouble() ?: return null)
+        if (min >= max) return null
+        val whole = listOf(from, to).all { number(it) is Int } && value is Int
+        val steps = whole && max - min <= MOST_STEPS
+        // a hundred places at least from end to end, and no fewer decimals than the ends are written with
+        val decimals = if (whole) 0 else maxOf(ceil(2 - log10(max - min)).toInt().coerceIn(1, 4),
+            listOf(from, to).maxOf { it.trimEnd('f', 'F').substringAfter('.', "").length })
+        // a frequency or a time is heard in ratios, and one that goes ten times over is taken for one
+        return KnobRange(name, min, max, decimals, 0, exponential = !steps && min > 0 && max / min >= 10, steps = steps)
     }
 
     /** The number of the track's gain, for the fader on its pad; null if it has none, or one worked out. */
@@ -212,9 +266,15 @@ object ScriptKnobs {
         is Knob.Param -> PARAMS[knob.name]
         is Knob.Effect -> EFFECTS[knob.effect]?.get(knob.param)
         is Knob.Master -> MASTER[knob.effect]?.get(knob.param)
+        // its range is written beside it
+        is Knob.Named -> null
     }
 
     private const val LONGEST_NAME = 60
+    private const val MOST_STEPS = 24
+    private const val WRITTEN = """(-?\d[\d_]*(?:\.\d[\d_]*)?[fFL]?)"""
+    private val NAMED = Regex("""\bknob\s*\(\s*(?:name\s*=\s*)?"([^"\\$\n]+)"\s*,\s*(?:value\s*=\s*)?$WRITTEN\s*,\s*""" +
+        """(?:range\s*=\s*)?$WRITTEN\s*\.\.\s*$WRITTEN\s*,?\s*\)""")
     private val PAIR = Regex(""""(\w+)"\s+to\s+$""")
     private val GAIN_SET = Regex("""\bgain\s*=(?!=)""")
     private const val OPEN_FILTER = "djf(cutoff = 0.5)"

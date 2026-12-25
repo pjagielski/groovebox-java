@@ -93,7 +93,7 @@ class KnobNode(private val turned: (String) -> Unit, private val released: () ->
         colours = next
         label.text = knob.range.label
         readout.text = knob.range.read(at)
-        accessibleText = "${knob.range.label} of ${knob.track}, ${readout.text}"
+        accessibleText = "${knob.title}, ${readout.text}"
         draw()
     }
 
