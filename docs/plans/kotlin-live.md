@@ -453,7 +453,8 @@ publishes through `live-engine`, and draws the real scope and engine. Done when,
   this already; an editor of the notes themselves is what is left.
 - **MIDI**: external MIDI out through `ExternalMidiOutput`, MIDI in to audition and to drive
   `knob`s.
-- **Docs**: a user guide for the studio next to `docs/user-guide.md`.
+- **Docs**: done. The studio's guide is a page of the site, `docs/studio.html`, and only there, so nothing is said
+  twice. Its scripts are compiled by `StudioGuideTest`, and the jam it builds is an example in the studio.
 
 ## Working on another computer
 
@@ -483,4 +484,4 @@ publishes through `live-engine`, and draws the real scope and engine. Done when,
 | E. Bench | merged (48db271): `:bench:bench`, `:bench:benchAll`, `-Ppunkt`; 93 ms buffer with ZGC, no heap cap |
 | Phase 1 | done; all six merged into `kotlin-live` |
 | Phase 2 | in progress: the studio plays scripts on the real host and engine; the bench shows no dropout; a script that never ends is stopped; the effects over the mix are in the script; packaging left, put off |
-| Phase 3 | started: completion is in the editor, and knobs from code |
+| Phase 3 | started: completion is in the editor, knobs from code, and the guide |

@@ -1,14 +1,37 @@
-<!DOCTYPE html>
-<!-- The Pages site holds one page worth opening, the audio guide, so its front door leads there. -->
+<!doctype html>
+<!-- The front door of the Pages site: its two guides, the live-coding studio's and the audio engine's. -->
 <html lang="en">
 <head>
   <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Groovebox Java</title>
-  <meta http-equiv="refresh" content="0; url=audio-guide.html">
-  <link rel="canonical" href="audio-guide.html">
+  <style>
+    :root { color-scheme: light dark; --paper: #f5f0e6; --ink: #1d1a16; --muted: #6f675b; --line: #d6cdbd; --signal: #c23a16; }
+    @media (prefers-color-scheme: dark) { :root { --paper: #15130f; --ink: #f0e9dc; --muted: #a39a8b; --line: #3a352c; --signal: #ff7043; } }
+    * { box-sizing: border-box; }
+    body { margin: 0; background: var(--paper); color: var(--ink); font: 1.1rem/1.55 "Iowan Old Style", "Palatino Linotype", Palatino, Georgia, serif; }
+    main { max-width: 62rem; margin: 0 auto; padding: clamp(2.5rem, 9vh, 6rem) 1.25rem; }
+    h1 { font-size: clamp(2.6rem, 8vw, 5rem); line-height: 1; letter-spacing: -.03em; font-weight: 500; margin: 0 0 1.2rem; }
+    p { max-width: 42rem; margin: 0 0 1rem; }
+    ul { list-style: none; margin: 2.5rem 0; padding: 0; }
+    li { border-top: 1px solid var(--line); }
+    li a { display: block; padding: 1.4rem 0; text-decoration: none; color: inherit; }
+    li b { display: block; font-size: clamp(1.4rem, 3vw, 2rem); line-height: 1.15; font-weight: 500; letter-spacing: -.015em; margin-bottom: .3rem; }
+    li span { color: var(--muted); }
+    li a:hover b, li a:focus-visible b { color: var(--signal); }
+    p a { color: inherit; text-decoration-color: var(--signal); text-underline-offset: .2em; }
+    a:focus-visible { outline: 2px solid var(--signal); outline-offset: 4px; }
+  </style>
 </head>
 <body>
-  <p><a href="audio-guide.html">The interactive audio guide</a> ·
-    <a href="https://github.com/pjagielski/groovebox-java">groovebox-java on GitHub</a></p>
+<main>
+  <h1>Groovebox Java</h1>
+  <p>A groovebox and a live-coding studio on one audio engine, with every sound synthesized in code.</p>
+  <ul>
+    <li><a href="studio.html"><b>Write a jam in Kotlin while it plays</b><span>The guide to the live-coding studio, from the first drum to knobs of your own.</span></a></li>
+    <li><a href="audio-guide.html"><b>A Java groovebox, zoomed in 7,000×</b><span>An interactive guide to the audio engine: one note followed from Java code to the speakers.</span></a></li>
+  </ul>
+  <p><a href="https://github.com/pjagielski/groovebox-java">Source and downloads on GitHub</a> · <a href="https://github.com/pjagielski/groovebox-java/blob/main/docs/user-guide.md">Guide to the box</a></p>
+</main>
 </body>
 </html>

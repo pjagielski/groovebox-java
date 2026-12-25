@@ -1,0 +1,548 @@
+<!doctype html>
+<!-- The guide to the live-coding studio. Every script on it is compiled by StudioGuideTest,
+     after the one its data-after names, and the test also looks for every synth, param and effect in the tables. -->
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Write a jam in Kotlin while it plays | Groovebox Java</title>
+  <meta name="description" content="A guide to groovebox live, a live-coding studio in Kotlin: patterns, chords, synths, effects and knobs, played by the groovebox's own engine.">
+  <style>
+    :root {
+      color-scheme: light dark;
+      --paper: #f5f0e6; --ink: #1d1a16; --muted: #6f675b; --line: #d6cdbd;
+      --signal: #c23a16; --amber: #fac775;
+      --screen: #1a221e; --screen-row: #26332d; --screen-text: #d8e6df; --screen-dim: #86a094; --mint: #5dcaa5;
+      --mono: ui-monospace, "Cascadia Mono", "SF Mono", Menlo, Consolas, monospace;
+      --serif: "Iowan Old Style", "Palatino Linotype", Palatino, Georgia, serif;
+    }
+    @media (prefers-color-scheme: dark) {
+      :root { --paper: #15130f; --ink: #f0e9dc; --muted: #a39a8b; --line: #3a352c; --signal: #ff7043; }
+    }
+    * { box-sizing: border-box; }
+    html { scroll-behavior: smooth; scroll-padding-top: 1.5rem; }
+    body { margin: 0; background: var(--paper); color: var(--ink); font: 1.05rem/1.6 var(--serif); }
+    a { color: inherit; text-decoration-color: var(--signal); text-underline-offset: .2em; }
+    a:focus-visible, button:focus-visible { outline: 2px solid var(--signal); outline-offset: 2px; }
+    code { font: .86em var(--mono); }
+    kbd { font: .8em var(--mono); border: 1px solid var(--line); border-bottom-width: 2px; border-radius: .3rem; padding: .08em .4em; white-space: nowrap; }
+
+    .hero { max-width: 74rem; margin: 0 auto; padding: clamp(2.5rem, 8vh, 5rem) 1.25rem 2.5rem; }
+    .home { font: .85rem/1.4 var(--mono); color: var(--muted); margin: 0 0 1.4rem; }
+    h1 { font-size: clamp(2.5rem, 7vw, 5rem); line-height: 1; letter-spacing: -.03em; margin: 0 0 1.3rem; font-weight: 500; text-wrap: balance; }
+    h1 em { font-style: italic; color: var(--signal); }
+    .lede { font-size: clamp(1.15rem, 2.1vw, 1.4rem); line-height: 1.45; max-width: 46rem; margin: 0 0 2rem; }
+    .shot { margin: 1.6rem 0; }
+    .shot img { display: block; width: 100%; height: auto; border-radius: .6rem; border: 1px solid var(--line); }
+    figcaption { color: var(--muted); font-size: .92rem; line-height: 1.45; margin-top: .55rem; }
+
+    .page { max-width: 74rem; margin: 0 auto; padding: 0 1.25rem 5rem; }
+    .toc { border-block: 1px solid var(--line); padding: 1rem 0; margin-bottom: 1rem; }
+    .toc ol { list-style: none; margin: 0; padding: 0; columns: 2 12rem; }
+    .toc a { display: block; padding: .22rem 0; text-decoration: none; }
+    .toc a:hover { color: var(--signal); }
+    main { min-width: 0; }
+    section { padding-top: 2.6rem; }
+    h2 { font-size: clamp(1.7rem, 3.4vw, 2.4rem); line-height: 1.1; letter-spacing: -.02em; font-weight: 500; margin: 0 0 1rem; text-wrap: balance; }
+    h3 { font-size: 1.2rem; line-height: 1.3; margin: 2rem 0 .5rem; }
+    p, ul, .steps { max-width: 44rem; }
+    p { margin: 0 0 1rem; }
+    li { margin-bottom: .35rem; }
+    @media (min-width: 66rem) {
+      .page { display: grid; grid-template-columns: 13rem minmax(0, 1fr); gap: 4rem; }
+      .toc { position: sticky; top: 0; align-self: start; max-height: 100vh; overflow-y: auto; border: 0; padding: 3rem 0 1rem; margin: 0; }
+      .toc ol { columns: auto; }
+    }
+
+    /* the code is on the studio's own screen, in its own colours */
+    .code { position: relative; margin: 1.2rem 0 1.5rem; }
+    pre { margin: 0; padding: 1rem 1.1rem; overflow-x: auto; background: var(--screen); color: var(--screen-text); border-radius: .6rem; font: .84rem/1.6 var(--mono); tab-size: 4; }
+    pre code { font: inherit; }
+    .code button { position: absolute; top: .55rem; right: .55rem; font: .75rem/1 var(--mono); color: var(--screen-text); background: var(--screen-row); border: 1px solid #3d5148; border-radius: 2rem; padding: .4rem .7rem; cursor: pointer; opacity: 0; }
+    .code:hover button, .code button:focus-visible { opacity: 1; }
+    @media (hover: none) { .code button { opacity: 1; } .code pre { padding-top: 2.8rem; } }
+    .k { color: #f0997b; font-weight: 600; } .s { color: var(--amber); } .n { color: #b5a8f0; } .c { color: var(--screen-dim); } .d { color: var(--mint); }
+
+    .scroll { overflow-x: auto; margin: 1rem 0 1.5rem; }
+    table { border-collapse: collapse; width: 100%; font-size: .97rem; }
+    th, td { text-align: left; vertical-align: top; padding: .5rem 1rem .5rem 0; border-bottom: 1px solid var(--line); }
+    thead th { font-weight: 600; color: var(--muted); }
+    tbody th { font-weight: 400; white-space: nowrap; }
+    .strip { display: grid; grid-template-columns: repeat(16, 1fr); gap: 2px; width: 13rem; height: 1.3rem; padding: 3px; background: var(--screen); border-radius: .3rem; }
+    .strip i { background: var(--mint); border-radius: 2px; }
+    .note { border-left: 3px solid var(--signal); padding-left: 1rem; }
+    footer { max-width: 74rem; margin: 0 auto; padding: 1.5rem 1.25rem 4rem; border-top: 1px solid var(--line); color: var(--muted); }
+    @media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } }
+  </style>
+</head>
+<body>
+<header class="hero">
+  <p class="home"><a href="https://github.com/pjagielski/groovebox-java">Groovebox Java</a></p>
+  <h1>Write a jam in Kotlin <em>while it plays</em></h1>
+  <p class="lede">groovebox live is a studio for music written as code. A script makes the tracks, the box's engine plays them, and a change is heard from the next loop, without a stop. This guide builds a jam a track at a time, then goes through everything a script can say.</p>
+  <figure class="shot">
+    <img src="studio.png" width="1220" height="860" alt="The studio playing a disco: the script on a dark screen with bands of notes over each track, knobs beside the code, and a row of track pads under it.">
+    <figcaption>The words that sound are lit. Over each track's code are its notes, and beside it knobs to its numbers.</figcaption>
+  </figure>
+</header>
+
+<div class="page">
+<nav class="toc" aria-label="Contents">
+  <ol>
+    <li><a href="#start">Start the studio</a></li>
+    <li><a href="#first-jam">Your first jam</a></li>
+    <li><a href="#rhythm">Rhythm</a></li>
+    <li><a href="#melody">Chords and melody</a></li>
+    <li><a href="#synths">Synths</a></li>
+    <li><a href="#effects">Effects</a></li>
+    <li><a href="#movement">Movement</a></li>
+    <li><a href="#knobs">Knobs</a></li>
+    <li><a href="#screen">The screen</a></li>
+    <li><a href="#editor">The editor</a></li>
+    <li><a href="#recordings">Your recordings</a></li>
+    <li><a href="#keys">Keys</a></li>
+    <li><a href="#trouble">When something is wrong</a></li>
+  </ol>
+</nav>
+
+<main>
+<section id="start">
+  <h2>Start the studio</h2>
+  <p>The studio runs from source for now. You need <a href="https://github.com/pjagielski/groovebox-java">the repository</a> and JDK 25, which Gradle fetches if it is missing. The Kotlin compiler runs inside the studio, so leave it about 2 GB of memory.</p>
+  <div class="code"><pre class="shell"><code>./gradlew :studio:run</code></pre></div>
+  <p>It opens on a disco with nothing playing. Three keys are enough to begin:</p>
+  <ul>
+    <li><kbd>Ctrl</kbd> <kbd>.</kbd> plays and stops.</li>
+    <li><kbd>Ctrl</kbd> <kbd>Enter</kbd> evaluates the script. The change is heard when the loop comes round.</li>
+    <li><kbd>Ctrl</kbd> <kbd>Shift</kbd> <kbd>Enter</kbd> does the same, and is heard at once.</li>
+  </ul>
+  <p>Press play, change a number, press <kbd>Ctrl</kbd> <kbd>Enter</kbd>. The first evaluation takes a few seconds while the compiler warms up, and later ones a fraction of one. On a Mac, use <kbd>Cmd</kbd> for <kbd>Ctrl</kbd>, but for <kbd>Ctrl</kbd> <kbd>Space</kbd>.</p>
+</section>
+
+<section id="first-jam">
+  <h2>Your first jam</h2>
+  <p>Select everything in the editor and delete it. Then add these pieces one after another, with <kbd>Ctrl</kbd> <kbd>Enter</kbd> after each, while it plays. The finished script is under <b>Examples → The jam of the guide</b>.</p>
+
+  <h3>Drums</h3>
+  <p>A script sets the tempo and the length of the loop in beats, then makes tracks. Inside a track, <code>+</code> adds a pattern. <code>repeat(1)</code> is a step on every beat. A pattern in a string lasts a bar, which its words share equally: here a clap on two and four, and sixteen hats.</p>
+  <div class="code"><pre class="script" id="s-drums"><code>bpm = 118
+beats = 16 // four bars of four
+
+track("drums") {
+    + repeat(1).sample(kick)
+    + s("~ cp ~ cp").amp(0.6)
+    + s("hh*16").amp("[0.5 0.2 0.35 0.2]*4")
+}</code></pre></div>
+
+  <h3>Chords and a bass</h3>
+  <p>A progression is written as a lead sheet has it, a chord to a bar. The bass is a <code>line</code> over it: 0 is the root of whatever chord is under the note, 1 the chord's next note up. When the chords change, the line follows. The bass ducks under each kick.</p>
+  <div class="code"><pre class="script" id="s-bass" data-after="s-drums"><code>val chords = progression("Fm9 Dbmaj9 Abmaj7 Eb9")
+
+track("bass") {
+    + line("0@3 0@3 0@4 0@2 3@2 1@2")
+        .over(chords, from = F - 36)
+        .length(0.3)
+        .synth("acid")
+        .params("cutoff" to 900, "resonance" to 0.5)
+    gain = 0.8
+    fx("duck", "depth" to 0.4, "millis" to 250)
+}</code></pre></div>
+
+  <h3>A pad</h3>
+  <p><code>voiced</code> plays the same chords as a pad would, each voice moving as little as it can. An <code>LFO</code> opens and closes the filter as the jam plays.</p>
+  <div class="code"><pre class="script" id="s-pad" data-after="s-bass"><code>track("pad") {
+    + chords.voiced(around = C, gap = 0.1)
+        .synth("pad", amp = 0.5)
+        .params("cutoff" to LFO(600, 2400, length = 4))
+    gain = 0.6
+    fx("reverb", "size" to 0.8, "mix" to 0.3)
+    fx("duck", "depth" to 0.7, "millis" to 400)
+}</code></pre></div>
+
+  <h3>A lead</h3>
+  <p>In a string of several lines each line is a bar, and so is each side of a <code>|</code>. The delay repeats every three quarters of a beat.</p>
+  <div class="code"><pre class="script" id="s-lead" data-after="s-pad"><code>track("lead") {
+    + line("""
+        ~@2 3@3 4@11 | ~@6 5@2 4@2 3@6
+        ~@2 2@3 3@11 | 5@3 4@3 3@2 1@8
+    """).over(chords)
+        .length(0.25)
+        .synth("pluck")
+        .params("cutoff" to 1800)
+    gain = 0.8
+    delay(level = 0.3, echo = 0.75, echotime = 5)
+}</code></pre></div>
+
+  <h3>Knobs of your own, and the whole mix</h3>
+  <p>The bass and the lead could open together, and the reverb, the delay and the dub could be one amount of space. Give each of those numbers a name with <code>knob</code>, use it wherever it belongs, and the studio puts a knob beside the line. Here is the whole script, with <code>master</code> effects over all the tracks and a stutter on the last beat.</p>
+  <div class="code"><pre class="script" id="s-whole" data-example="first-jam.live.kts"><code>bpm = 118
+beats = 16 // four bars of four
+
+val chords = progression("Fm9 Dbmaj9 Abmaj7 Eb9")
+
+val bright = knob("bright", 900, 200..6000)
+val space = knob("space", 0.3, 0.0..1.0)
+
+track("drums") {
+    + repeat(1).sample(kick)
+    + s("~ cp ~ cp").amp(0.6)
+    + s("hh*16").amp("[0.5 0.2 0.35 0.2]*4")
+}
+
+track("bass") {
+    + line("0@3 0@3 0@4 0@2 3@2 1@2")
+        .over(chords, from = F - 36)
+        .length(0.3)
+        .synth("acid")
+        .params("cutoff" to bright, "resonance" to 0.5)
+    gain = 0.8
+    fx("duck", "depth" to 0.4, "millis" to 250)
+}
+
+track("pad") {
+    + chords.voiced(around = C, gap = 0.1)
+        .synth("pad", amp = 0.5)
+        .params("cutoff" to LFO(600, 2400, length = 4))
+    gain = 0.6
+    fx("reverb", "size" to 0.8, "mix" to space)
+    fx("duck", "depth" to 0.7, "millis" to 400)
+}
+
+track("lead") {
+    + line("""
+        ~@2 3@3 4@11 | ~@6 5@2 4@2 3@6
+        ~@2 2@3 3@11 | 5@3 4@3 3@2 1@8
+    """).over(chords)
+        .length(0.25)
+        .synth("pluck")
+        .params("cutoff" to bright * 2)
+    gain = 0.8
+    delay(level = space, echo = 0.75, echotime = 5)
+}
+
+master {
+    dub(space / 3)
+    stutter(times = 4, at = 15)
+}</code></pre></div>
+  <figure class="shot">
+    <img src="studio-knobs.png" width="1220" height="860" loading="lazy" alt="The finished jam in the studio. The knob called bright is held, and its number in the script is lit.">
+    <figcaption>Turning <code>bright</code>: the number is lit in the script and changes as the knob moves.</figcaption>
+  </figure>
+</section>
+
+<section id="rhythm">
+  <h2>Rhythm</h2>
+  <p>There are two ways to write a rhythm, and a track may mix them. An even beat reads best as Kotlin, a phrase as a pattern in a string.</p>
+
+  <h3>As Kotlin</h3>
+  <p>A sequence of numbers is the beats from each note to the next. <code>repeat</code> says one number for ever and <code>cycle</code> several in turn. <code>at</code> is where the first note falls, counted from 0.</p>
+  <div class="code"><pre class="script" id="s-kotlin"><code>track("drums") {
+    + repeat(1).sample(kick)                        // every beat
+    + repeat(2).sample(clap, at = 1.0)              // every other, from the second
+    + cycle(0.75, 0.75, 0.5).sample(snare, amp = 0.3) // three, three, two
+    + cycle(3.of(0.5).then(0.25, 0.25)).sample(closedHat, amp = 0.4)
+}</code></pre></div>
+  <p><code>3.of(0.5).then(0.25, 0.25)</code> is three halves and then two quarters. The drums are <code>kick</code>, <code>snare</code>, <code>clap</code>, <code>closedHat</code>, <code>openHat</code> and <code>fatKick</code>, all synthesized.</p>
+
+  <h3>As a pattern</h3>
+  <p><code>s("…")</code> plays drums by their short names: <code>bd</code>, <code>sd</code>, <code>cp</code>, <code>hh</code>, <code>oh</code> and <code>fbd</code>. The words of a pattern share a bar equally, unless they say otherwise:</p>
+  <div class="scroll"><table>
+    <thead><tr><th>Write</th><th>For</th><th>In a bar of sixteen</th></tr></thead>
+    <tbody>
+      <tr><th><code>bd ~ sd ~</code></th><td>Steps of the same length; <code>~</code> is a rest</td><td><div class="strip" data-hits="0:4 8:4"></div></td></tr>
+      <tr><th><code>hh*8</code></th><td>A step played eight times in its place</td><td><div class="strip" data-hits="0:2 2:2 4:2 6:2 8:2 10:2 12:2 14:2"></div></td></tr>
+      <tr><th><code>bd [~ bd] sd ~</code></th><td>A step divided again</td><td><div class="strip" data-hits="0:4 6:2 8:4"></div></td></tr>
+      <tr><th><code>bd@6 bd@10</code></th><td>Steps as long as they say</td><td><div class="strip" data-hits="0:6 6:10"></div></td></tr>
+      <tr><th><code>[~ bd]!3 sd</code></th><td>A step written three times over</td><td><div class="strip" data-hits="2:2 6:2 10:2 12:4"></div></td></tr>
+      <tr><th><code>bd(3,8)</code></th><td>Three hits spread over eight steps</td><td><div class="strip" data-hits="0:2 6:2 12:2"></div></td></tr>
+      <tr><th><code>[bd, hh*4]</code></th><td>Two patterns at once</td><td><div class="strip" data-hits="0:4 4:4 8:4 12:4"></div></td></tr>
+      <tr><th><code>bd ~ | sd ~</code></th><td>Two bars, one after the other</td><td></td></tr>
+    </tbody>
+  </table></div>
+
+  <h3>Louder, shorter, later</h3>
+  <p>Loudness and length take one number, a <code>cycle</code> with the next number for each note, or a pattern that runs beside the notes.</p>
+  <div class="code"><pre class="script" id="s-shape"><code>track("hats") {
+    + s("hh*16").amp("[0.5 0.25]*8").swing(0.03) // every other one a little late
+}
+track("bass") {
+    + line("0 ~ 0 3").over(progression("Am7 Fmaj7"), from = A - 36)
+        .bars(1..2)          // only these bars of the loop, counted from 1
+        .length("0.8 0.3!3") // in beats
+        .synth("sub").amp(cycle(0.9, 0.7))
+}</code></pre></div>
+  <p>To silence a pattern, put <code>.mute()</code> at its end. To silence a track, call <code>mute()</code> in it.</p>
+</section>
+
+<section id="melody">
+  <h2>Chords and melody</h2>
+  <h3>Over chords</h3>
+  <p><code>progression("Am9 Fmaj9 Dm9 E7b9")</code> reads chords by name, one to a bar; <code>-</code> is a bar with none. After the root, with <code>#</code> or <code>b</code>, a name may have: nothing for major, <code>m</code>, <code>dim</code>, <code>aug</code>, <code>sus2</code>, <code>sus4</code>, <code>6</code>, <code>m6</code>, <code>7</code>, <code>maj7</code>, <code>m7</code>, <code>mmaj7</code>, <code>m7b5</code>, <code>dim7</code>, <code>7sus4</code>, <code>add9</code>, <code>9</code>, <code>maj9</code>, <code>m9</code>, <code>7b9</code> or <code>7#9</code>.</p>
+  <p>Three ways to play one:</p>
+  <div class="code"><pre class="script" id="s-chords"><code>beats = 16
+val chords = progression("Am9 Fmaj9 Dm9 E7b9")
+
+track("pad")   { + chords.voiced(around = G.low(), voices = 4).synth("pad", amp = 0.5) }
+track("lead")  { + line("0 ~ 3 1").over(chords).synth("pluck") }
+track("chime") { + chords.phrase(cycle(0, 3, 4), cycle(1.5, 1.5, 1)).synth("chords", amp = 0.4) }</code></pre></div>
+  <p>In a line and in a phrase the numbers count the chord's own notes: 0 is the root, 1 the next note up, −1 the next one down. <code>from</code> says where the root is looked for, middle <code>C</code> if you leave it out.</p>
+
+  <h3>Over a scale</h3>
+  <p>The same line can be written in the degrees of a <code>major</code>, <code>minor</code> or <code>pentatonic</code> scale. The notes are <code>C</code> to <code>B</code> from middle C up, with <code>.sharp()</code>, <code>.flat()</code>, <code>.low()</code> and <code>.high()</code>.</p>
+  <div class="code"><pre class="script" id="s-scale"><code>val scale = Scale(C.sharp(), minor)
+
+track("lead") {
+    + line("0 2 4 [5 4]").over(scale).synth("lead", amp = 0.4)
+}
+track("bass") {
+    + scale.low().phrase(degrees(cycle(0, 0, 3, 4)), cycle(1.5, 1.5, 1))
+        .every(4, { it.low() }) // the first of every four, an octave down
+        .synth("sub")
+}</code></pre></div>
+</section>
+
+<section id="synths">
+  <h2>Synths</h2>
+  <p>A pattern gets its sound from <code>.synth("name", amp = 0.5)</code>. Each is a patch of the box's own synth, except the piano, which is a model of strings and hammers.</p>
+  <div class="scroll"><table>
+    <thead><tr><th>Name</th><th>Sound</th><th>Also called, after punkt</th></tr></thead>
+    <tbody>
+      <tr><th><code>anthem</code></th><td>A wide lead</td><td><code>lead</code></td></tr>
+      <tr><th><code>pluck</code></th><td>A short trance pluck</td><td><code>plucklead</code></td></tr>
+      <tr><th><code>chords</code></th><td>Stabs and keys</td><td><code>rhodes</code></td></tr>
+      <tr><th><code>pad</code></th><td>A wide, slow pad</td><td></td></tr>
+      <tr><th><code>acid</code></th><td>An acid bass</td><td><code>tb303</code></td></tr>
+      <tr><th><code>sub</code></th><td>A deep bass</td><td><code>tr808</code>, <code>bass8</code></td></tr>
+      <tr><th><code>funk</code></th><td>A wah lead</td><td><code>dafunk</code>, <code>da-funk</code></td></tr>
+      <tr><th><code>piano</code></th><td>A piano; it has no params but <code>pan</code></td><td></td></tr>
+    </tbody>
+  </table></div>
+  <p>Turn a patch with <code>.params("name" to value, …)</code>:</p>
+  <div class="scroll"><table>
+    <thead><tr><th>Param</th><th>What it does</th></tr></thead>
+    <tbody>
+      <tr><th><code>cutoff</code></th><td>Where the filter closes, in hertz</td></tr>
+      <tr><th><code>resonance</code> or <code>res</code></th><td>The peak at the cutoff, 0 to 0.95</td></tr>
+      <tr><th><code>envAmount</code> or <code>start</code></th><td>How far each note opens the filter, in hertz; below 0 it closes it</td></tr>
+      <tr><th><code>keyTrack</code></th><td>How much further the filter opens for higher notes, in hertz a semitone</td></tr>
+      <tr><th><code>wave</code></th><td>0 is a saw, 1 a square, 2 a sine</td></tr>
+      <tr><th><code>voices</code>, <code>detune</code></th><td>How many oscillators, 1 to 7, and how far apart they are tuned, in cents</td></tr>
+      <tr><th><code>sub</code>, <code>drive</code></th><td>How much of an octave below, and how hard it is driven</td></tr>
+      <tr><th><code>attack</code>, <code>decay</code> or <code>dec</code>, <code>release</code> or <code>rel</code></th><td>The times of a note's envelope, in seconds</td></tr>
+      <tr><th><code>sustain</code> or <code>sus</code></th><td>The level a held note settles at, 0 to 1</td></tr>
+      <tr><th><code>vibrato</code>, <code>vibratoRate</code>, <code>motion</code></th><td>How deep and how fast the pitch wavers, and how much the patch moves by itself</td></tr>
+    </tbody>
+  </table></div>
+  <p class="note">A synth on a track has one set of params. If two patterns of one track play the same synth with different numbers, the first note's count, so give the second pattern a track of its own.</p>
+</section>
+
+<section id="effects">
+  <h2>Effects</h2>
+  <p>Effects go on a pattern, on a track or over the whole mix.</p>
+  <div class="code"><pre class="script" id="s-effects"><code>track("drums") {
+    + repeat(1).sample(kick)
+    + s("~ sd ~ sd").dist(0.8)          // only the snare
+    fx("reverb", "size" to 0.4, "mix" to 0.1) // the whole track
+}
+track("lead") {
+    + line("0 3 ~ 1").over(progression("Am9 Fmaj9")).synth("lead").chop(4)
+    delay(level = 0.4, echo = 0.75)
+    pan(-0.3)
+}
+master {
+    djf(0.42)
+    beatRepeat(times = 2, at = 7)
+}</code></pre></div>
+  <div class="scroll"><table>
+    <thead><tr><th>Effect</th><th>Params</th><th>What it does</th></tr></thead>
+    <tbody>
+      <tr><th><code>lpf</code>, <code>ladder</code></th><td><code>cutoff</code>, <code>res</code></td><td>Takes out what is above the cutoff; the ladder is the steeper</td></tr>
+      <tr><th><code>hpf</code></th><td><code>cutoff</code>, <code>res</code></td><td>Takes out what is below it</td></tr>
+      <tr><th><code>djf</code></th><td><code>cutoff</code>, <code>res</code></td><td>One knob for both: a low-pass under 0.5, off at 0.5, a high-pass above</td></tr>
+      <tr><th><code>delay</code></th><td><code>level</code>, <code>echo</code>, <code>echotime</code>, <code>feedback</code>, <code>tone</code></td><td>Repeats <code>echo</code> beats apart that die away in <code>echotime</code> beats</td></tr>
+      <tr><th><code>reverb</code></th><td><code>mix</code>, <code>size</code>, <code>damp</code></td><td>A room</td></tr>
+      <tr><th><code>duck</code></th><td><code>depth</code>, <code>millis</code></td><td>Dips the track under each kick</td></tr>
+      <tr><th><code>dist</code></th><td><code>drive</code>, <code>trim</code></td><td>Distortion</td></tr>
+      <tr><th><code>waveDist</code></th><td><code>shape</code></td><td>Distortion that folds the wave back</td></tr>
+      <tr><th><code>crush</code></th><td><code>crush</code></td><td>Fewer bits and samples, 0 to 1</td></tr>
+      <tr><th><code>krush</code></th><td><code>bits</code>, <code>crush</code></td><td>The same, given as bits and a divided sample rate</td></tr>
+      <tr><th><code>pan</code></th><td><code>pos</code></td><td>Left is −1, right is 1</td></tr>
+      <tr><th><code>chop</code></th><td><code>chop</code></td><td>Opens and closes a note so many times a beat; for synths and recordings</td></tr>
+    </tbody>
+  </table></div>
+  <p>Any of them goes on a track as <code>fx("name", "param" to value)</code>. A pattern takes <code>.lpf()</code>, <code>.hpf()</code>, <code>.djf()</code>, <code>.dist()</code>, <code>.waveDist()</code>, <code>.krush()</code> and <code>.chop()</code> by name, and the rest with <code>.fx()</code>.</p>
+  <h3>Over the whole mix</h3>
+  <p>A <code>master { }</code> block has the box's performance pads: <code>djf</code>, <code>dub</code>, <code>crush</code>, <code>dirty</code>, <code>talkbox</code> and <code>scatter</code>, each from 0 to 1. <code>stutter(times, at, length)</code> and <code>beatRepeat(times, at, length)</code> come round with the loop. <code>at</code> is a beat counted from 0, and without it they take the loop's last beat.</p>
+</section>
+
+<section id="movement">
+  <h2>Movement</h2>
+  <p>An <code>LFO(min, max, length)</code> goes wherever a param of a synth or most effects takes a number. It starts half way, reaches its top <code>length</code> beats later, and goes round in four times that.</p>
+  <div class="code"><pre class="script" id="s-lfo"><code>beats = 16
+val chords = progression("Am9 Fmaj9 Dm9 E7b9")
+
+track("acid") {
+    + line("0*4 0*4 3*4 1*4").over(chords, from = A - 36)
+        .synth("acid")
+        .params("cutoff" to LFO(300, 3000, length = 4))
+        .params("resonance" to 0.7)
+}
+master { djf(LFO(0.35, 0.5, length = 8)) }</code></pre></div>
+  <p>Numbers and LFOs do not mix in one call of <code>params</code>, so give the LFOs a call of their own, as here.</p>
+</section>
+
+<section id="knobs">
+  <h2>Knobs</h2>
+  <p>A number written out in <code>params</code>, in an effect or as a track's <code>gain</code> has a knob beside the code, six to a track. Drag it up or down, with <kbd>Shift</kbd> for small steps, or click it and use the arrow keys. The sound changes at once and so does the number, so a saved script sounds as you left it. <kbd>Ctrl</kbd> <kbd>Z</kbd> takes a turn back.</p>
+  <h3>Make your own</h3>
+  <p><code>knob(name, value, range)</code> is a number with a knob that turns as far as you say. It can go to many places at once, and you can reckon with it.</p>
+  <div class="code"><pre class="script" id="s-knob"><code>val chords = progression("Am9 Fmaj9")
+val bright = knob("bright", 800, 200..4000)
+val wet = knob("wet", 0.3, 0.0..1.0)
+
+track("bass") {
+    + line("0 ~ 0 3").over(chords, from = A - 36).synth("acid").params("cutoff" to bright)
+}
+track("lead") {
+    + line("3 1 ~ 4").over(chords).synth("pluck").params("cutoff" to bright * 2)
+    gain = 1 - wet / 2
+    delay(level = wet, echo = 0.5)
+}</code></pre></div>
+  <ul>
+    <li>A range of whole numbers up to 24 apart, such as <code>1..8</code>, gives a knob that clicks from one to the next.</li>
+    <li>A range that goes ten times over or more, such as <code>200..4000</code>, turns in ratios, as a filter is heard.</li>
+    <li>Write the value and both ends as plain numbers. The studio finds the knob by reading them, and writes the value back.</li>
+    <li>A name belongs to one knob. To use it twice, keep it in a <code>val</code>.</li>
+    <li>In params, effects and gains a turn is heard at once. As a note's length or loudness, or in <code>chop</code>, it is heard from the next loop after you let go.</li>
+  </ul>
+</section>
+
+<section id="screen">
+  <h2>The screen</h2>
+  <h3>Score</h3>
+  <p>Along the top are the bars of the loop and their chords. Over the code of each <code>track("name")</code> is a band with its notes, the playhead and the name of what sounds. The arrow in the band folds the code away, and the button beside the name hides the notes.</p>
+  <p>When a script you sent begins to be heard, its new lines flash.</p>
+  <h3>Pads</h3>
+  <p>Each track has a pad in the bottom row. Click its name to go to its code. <b>M</b> mutes it at once. The handle along the bottom is the track's gain: move it and the studio writes <code>gain = …</code> in the script. The <b>filter</b> pad does the same with <code>djf</code> in <code>master { }</code>: a low-pass to the left, a high-pass to the right.</p>
+  <h3>Scope and Engine</h3>
+  <p><b>Scope</b> draws the sound of the mix, as waves or as a spectrum in which you see where two tracks meet. <b>Engine</b> follows the signal from the tracks through their effects to the sound card.</p>
+  <figure class="shot">
+    <img src="studio-engine.png" width="1220" height="860" loading="lazy" alt="The studio with the Engine page open under the code, showing each track's channel, the master effects and the output.">
+    <figcaption>The Engine page under the code. The picture was taken with the sound off, so the meters stand still.</figcaption>
+  </figure>
+  <p>For a bright room, <b>View → Light paper</b> shows the code on a light page.</p>
+</section>
+
+<section id="editor">
+  <h2>The editor</h2>
+  <p>After a dot the editor lists what can come next, and <kbd>Ctrl</kbd> <kbd>Space</kbd> asks for the list anywhere. In the string of a synth, a sample, an effect or a param it lists the names there are. <kbd>Enter</kbd> or <kbd>Tab</kbd> writes the one picked, and <kbd>Esc</kbd> puts the list away.</p>
+  <p>Between the brackets of a call the editor shows what it takes, with the parameter you are writing the brightest. <kbd>Ctrl</kbd> <kbd>P</kbd> brings it back.</p>
+  <figure class="shot">
+    <img src="studio-hint.png" width="962" height="350" loading="lazy" alt="A call of delay being typed, with its parameters level, echo and echotime shown beside it.">
+    <figcaption>What <code>delay</code> takes, while it is typed.</figcaption>
+  </figure>
+  <p>A script is plain Kotlin in a file that ends in <code>.live.kts</code>. Use <code>val</code>, functions, lists and loops as you would anywhere; the DSL needs no imports.</p>
+</section>
+
+<section id="recordings">
+  <h2>Your recordings</h2>
+  <p>The studio ships no samples. To play your own, name a folder with <code>sounds</code>, counted from where the studio was started. It looks for one-shots in the folder's <code>samples</code> and for loops in <code>loops</code>.</p>
+  <div class="code"><pre class="script" id="s-sounds" data-needs="recordings"><code>sounds("../my-sounds")
+
+track("break") {
+    + repeat(8).loop("amen", beats = 8)   // loops/170_8_amen.wav
+}
+track("hits") {
+    + repeat(4).sample("glass", at = 3.0) // samples/glass.wav
+}</code></pre></div>
+  <p>A loop's file says how fast and how long it is, <code>&lt;bpm&gt;_&lt;beats&gt;_&lt;name&gt;.wav</code>. It is stretched to the jam's tempo as a tape is, so its pitch moves too. A file you add is found at the next evaluation.</p>
+</section>
+
+<section id="keys">
+  <h2>Keys</h2>
+  <div class="scroll"><table>
+    <thead><tr><th>Key</th><th>Does</th></tr></thead>
+    <tbody>
+      <tr><th><kbd>Ctrl</kbd> <kbd>.</kbd></th><td>Play or stop; so does <kbd>Space</kbd> when you are not typing in the code</td></tr>
+      <tr><th><kbd>Ctrl</kbd> <kbd>Enter</kbd></th><td>Evaluate, heard from the next loop</td></tr>
+      <tr><th><kbd>Ctrl</kbd> <kbd>Shift</kbd> <kbd>Enter</kbd></th><td>Evaluate, heard at once</td></tr>
+      <tr><th><kbd>Ctrl</kbd> <kbd>Space</kbd></th><td>List what can be written here</td></tr>
+      <tr><th><kbd>Ctrl</kbd> <kbd>P</kbd></th><td>Show the parameters of the call</td></tr>
+      <tr><th><kbd>Ctrl</kbd> <kbd>/</kbd></th><td>Comment lines out, and back in</td></tr>
+      <tr><th><kbd>Ctrl</kbd> <kbd>Z</kbd>, <kbd>Ctrl</kbd> <kbd>Shift</kbd> <kbd>Z</kbd></th><td>Undo and redo, turns of a knob too</td></tr>
+      <tr><th><kbd>Ctrl</kbd> <kbd>Shift</kbd> <kbd>−</kbd>, <kbd>Ctrl</kbd> <kbd>Shift</kbd> <kbd>=</kbd></th><td>Fold and unfold all tracks</td></tr>
+      <tr><th><kbd>Ctrl</kbd> <kbd>Shift</kbd> <kbd>P</kbd></th><td>Show or hide the notes over all tracks</td></tr>
+      <tr><th><kbd>Ctrl</kbd> <kbd>O</kbd>, <kbd>Ctrl</kbd> <kbd>S</kbd>, <kbd>Ctrl</kbd> <kbd>Shift</kbd> <kbd>S</kbd></th><td>Open, save, save as</td></tr>
+    </tbody>
+  </table></div>
+</section>
+
+<section id="trouble">
+  <h2>When something is wrong</h2>
+  <ul>
+    <li><b>The script has an error.</b> It is underlined, its line has a red dot, and the status line says what it is. The old jam plays on, so fix it and evaluate again.</li>
+    <li><b>A name is not known.</b> The message lists the names there are.</li>
+    <li><b>The script never ends.</b> After two seconds it is stopped and the line it was on is marked.</li>
+    <li><b>Nothing changed after an edit.</b> Edits wait for <kbd>Ctrl</kbd> <kbd>Enter</kbd>, and then for the loop to come round. <kbd>Ctrl</kbd> <kbd>Shift</kbd> <kbd>Enter</kbd> does not wait.</li>
+    <li><b>A number has no knob.</b> It may be worked out, held in a <code>val</code>, or the seventh of its track. Give it a <code>knob</code> of its own.</li>
+    <li><b>A script from punkt fails on <code>squiz</code>, <code>comp</code> or <code>chorus</code>.</b> The engine has nothing to play them with yet.</li>
+  </ul>
+</section>
+</main>
+</div>
+
+<footer>
+  <a href="https://github.com/pjagielski/groovebox-java">Source on GitHub</a> ·
+  <a href="https://github.com/pjagielski/groovebox-java/blob/main/docs/user-guide.md">Guide to the box</a> ·
+  <a href="audio-guide.html">How the engine makes a sound</a>
+</footer>
+
+<script>
+(() => {
+  // the studio's own colours, by a scan of the code as its highlighter makes
+  const keywords = new Set('val var fun if else for in while return true false'.split(' '));
+  const dsl = new Set(('bpm beats track master sounds knob progression chord line over voiced phrase degrees Scale LFO major minor pentatonic ' +
+    'repeat cycle of then s sample synth loop amp length swing bars every params fx gain mute low high sharp flat ' +
+    'kick snare clap closedHat openHat fatKick delay reverb pan lpf hpf djf dist waveDist krush chop dub crush dirty talkbox scatter stutter beatRepeat').split(' '));
+  const token = /(\/\/[^\n]*)|("""[\s\S]*?"""|"[^"\n]*")|(\d+(?:\.\d+)?)|([A-Za-z_]\w*)/g;
+  const escaped = text => text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+  for (const code of document.querySelectorAll('pre.script code')) {
+    const text = code.textContent;
+    let html = '', at = 0;
+    for (const m of text.matchAll(token)) {
+      const style = m[1] ? 'c' : m[2] ? 's' : m[3] ? 'n' : keywords.has(m[4]) ? 'k' : dsl.has(m[4]) ? 'd' : '';
+      html += escaped(text.slice(at, m.index)) + (style ? `<span class="${style}">${escaped(m[0])}</span>` : escaped(m[0]));
+      at = m.index + m[0].length;
+    }
+    code.innerHTML = html + escaped(text.slice(at));
+  }
+  for (const block of document.querySelectorAll('.code')) {
+    const pre = block.querySelector('pre'), button = document.createElement('button');
+    pre.tabIndex = 0; // so a long line can be scrolled from the keyboard
+    button.type = 'button';
+    button.textContent = 'Copy';
+    button.addEventListener('click', async () => {
+      try {
+        await navigator.clipboard.writeText(pre.textContent + '\n');
+        button.textContent = 'Copied';
+      } catch {
+        getSelection().selectAllChildren(pre); // no clipboard here: it is selected, to be copied by hand
+        button.textContent = 'Selected';
+      }
+      setTimeout(() => button.textContent = 'Copy', 1500);
+    });
+    block.append(button);
+  }
+  for (const strip of document.querySelectorAll('.strip')) {
+    strip.setAttribute('aria-hidden', 'true');
+    for (const hit of strip.dataset.hits.split(' ')) {
+      const [start, length] = hit.split(':').map(Number), cell = document.createElement('i');
+      cell.style.gridColumn = `${start + 1} / span ${length}`;
+      cell.style.gridRow = 1;
+      strip.append(cell);
+    }
+  }
+})();
+</script>
+</body>
+</html>

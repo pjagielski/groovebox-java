@@ -2,6 +2,8 @@
 
 [Back to README](../README.md)
 
+This guide is to the box. The live-coding studio has [a guide of its own](https://pjagielski.github.io/groovebox-java/studio.html).
+
 ## Showcase
 
 Click **Showcase** in the top bar to hear the disco demo build up over 44 seconds. Watch the

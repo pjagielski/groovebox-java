@@ -36,6 +36,13 @@ the same engine is being built beside it, by [the plan](docs/plans/kotlin-live.m
   from the drop out of `demo.mp4`. The code is in `box/src/film`.
 - `./gradlew readmeShots` takes `drums.png`, `melody.png` and `loop.png` for the README and the
   user guide into `build/shots`, silently, from `box/src/film`; they are copied to `docs` by hand.
+- The Pages site is `docs`: `index.html` leads to the audio guide and to the studio's guide, `studio.html`.
+  `StudioGuideTest` compiles every script in the studio's guide and looks for every synth, param and effect
+  in it, so what the DSL gains or loses goes into the guide too. Its finished jam is the example
+  `first-jam.live.kts`, and is changed in both. Its pictures are taken silently by
+  `./gradlew :studio:studioShot -Pcompile -Pshot=<name>` into `build/shots` and copied to `docs` by hand:
+  `studio` as it opens, `studio-knobs` with `-Pscript=<first-jam> -Pturn=bright`, `studio-engine` with
+  `-Pscript=<first-jam> -Ppage=Engine -Ptrack=bass`, and `studio-hint` with a short script and `-Ptype`, cut to its upper half.
 - `./gradlew demoReel` is the older film, from `box/src/reel`, into `build/reel/demo.mp4`. It takes
   over the screen and plays out loud; `-Psilent` never presses Play.
 

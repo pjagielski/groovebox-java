@@ -30,6 +30,7 @@ object ScriptFiles {
         START_NAME to "Disco in A minor (the box's demo)",
         "disco.live.kts" to "The same disco in patterns",
         "sample.live.kts" to "A small jam of two bars",
+        "first-jam.live.kts" to "The jam of the guide, with knobs of its own",
     )
 
     /** The text of the example script [name], one of [EXAMPLES], from the studio's resources. */

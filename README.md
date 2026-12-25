@@ -14,7 +14,7 @@ Java computes every sample and hands the PCM to Java Sound's `SourceDataLine`.
 [![Groovebox playing Disco and Da Funk with live effects and the Java audio engine view](docs/demo.gif)](https://www.youtube.com/watch?v=71gfYQYVhEg)
 
 **▶️ [Watch it with sound on YouTube (1:16)](https://www.youtube.com/watch?v=71gfYQYVhEg)** · **📦 [Download](#-run)** for Windows, macOS
-and Linux · 📖 [User guide](docs/user-guide.md) · 🔬 [Audio guide](https://pjagielski.github.io/groovebox-java/audio-guide.html)
+and Linux · 📖 [User guide](docs/user-guide.md) · 💻 [Live-coding studio](#-the-live-coding-studio) · 🔬 [Audio guide](https://pjagielski.github.io/groovebox-java/audio-guide.html)
 
 ## 🎹 What's in the box
 
@@ -76,6 +76,25 @@ custom drum kits and configuration examples.
 🔬 The [interactive audio guide](https://pjagielski.github.io/groovebox-java/audio-guide.html) zooms in 7,000× on one bar of a
 pattern and follows a note from Java code to the speakers, with the real code beside each scene.
 **P** starts presenter mode.
+
+## 💻 The live-coding studio
+
+The same engine also plays jams written in Kotlin. The studio is an editor with the notes of each
+track over its code and knobs beside it. A change is heard from the next loop, without a stop.
+
+```kotlin
+val chords = progression("Am9 Fmaj9 Dm9 E7b9")
+val bright = knob("bright", 900, 200..6000)
+
+track("drums") { + s("bd*4"); + s("hh*16").amp("[0.5 0.25]*8") }
+track("bass")  { + line("0 ~ 0 3").over(chords, from = A - 36).synth("acid").params("cutoff" to bright) }
+```
+
+![The studio with a script playing: the notes of each track over its code, knobs beside it and a row of track pads](docs/studio-knobs.png)
+
+It runs from source: `./gradlew :studio:run`. The
+[studio guide](https://pjagielski.github.io/groovebox-java/studio.html) builds a jam a track at a time and lists
+everything a script can say.
 
 ## 🛠️ Built with
 
