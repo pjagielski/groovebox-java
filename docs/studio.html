@@ -5,7 +5,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Write a jam in Kotlin while it plays | Groovebox Java</title>
+  <title>Music: live-coded in Kotlin, played on the JVM | Groovebox Java</title>
   <meta name="description" content="A guide to groovebox live, a live-coding studio in Kotlin: patterns, chords, synths, effects and knobs, played by the groovebox's own engine.">
   <style>
     :root {
@@ -31,6 +31,9 @@
     .home { font: .85rem/1.4 var(--mono); color: var(--muted); margin: 0 0 1.4rem; }
     h1 { font-size: clamp(2.5rem, 7vw, 5rem); line-height: 1; letter-spacing: -.03em; margin: 0 0 1.3rem; font-weight: 500; text-wrap: balance; }
     h1 em { font-style: italic; color: var(--signal); }
+    .whole { white-space: nowrap; }
+    /* a line to each half, but on a phone, which has no room for it at this size */
+    @media (min-width: 34rem) { h1 .line { display: block; white-space: nowrap; } }
     .lede { font-size: clamp(1.15rem, 2.1vw, 1.4rem); line-height: 1.45; max-width: 46rem; margin: 0 0 2rem; }
     .shot { margin: 1.6rem 0; }
     .shot img { display: block; width: 100%; height: auto; border-radius: .6rem; border: 1px solid var(--line); }
@@ -68,6 +71,7 @@
     th, td { text-align: left; vertical-align: top; padding: .5rem 1rem .5rem 0; border-bottom: 1px solid var(--line); }
     thead th { font-weight: 600; color: var(--muted); }
     tbody th { font-weight: 400; white-space: nowrap; }
+    #keys tbody th { white-space: normal; }
     .strip { display: grid; grid-template-columns: repeat(16, 1fr); gap: 2px; width: 13rem; height: 1.3rem; padding: 3px; background: var(--screen); border-radius: .3rem; }
     .strip i { background: var(--mint); border-radius: 2px; }
     .note { border-left: 3px solid var(--signal); padding-left: 1rem; }
@@ -78,7 +82,7 @@
 <body>
 <header class="hero">
   <p class="home"><a href="https://github.com/pjagielski/groovebox-java">Groovebox Java</a></p>
-  <h1>Write a jam in Kotlin <em>while it plays</em></h1>
+  <h1><span class="line">Music: <span class="whole">live-coded</span> in Kotlin,</span> <em>played on the JVM</em></h1>
   <p class="lede">groovebox live is a studio for music written as code. A script makes the tracks, the box's engine plays them, and a change is heard from the next loop, without a stop. This guide builds a jam a track at a time, then goes through everything a script can say.</p>
   <figure class="shot">
     <img src="studio.png" width="1220" height="860" alt="The studio playing a disco: the script on a dark screen with bands of notes over each track, knobs beside the code, and a row of track pads under it.">
