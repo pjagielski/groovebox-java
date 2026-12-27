@@ -9,7 +9,7 @@ repositories {
 
 dependencies {
     implementation("pl.pjagielski:punkt:0.4.0-SNAPSHOT")
-    implementation("io.groovebox:groovebox-java:0.1.0-SNAPSHOT")
+    implementation("io.groovebox:core:0.1.0-SNAPSHOT")
 }
 
 kotlin {

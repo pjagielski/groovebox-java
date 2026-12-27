@@ -1,3 +1,7 @@
+plugins {
+    kotlin("jvm") version "2.3.0" apply false
+}
+
 // JavaFX is not part of the JDK. Its artifacts are per platform, and Gradle does not resolve the
 // Maven profiles openjfx picks its classifier with, hence the modules listed with a classifier.
 val javafxVersion = "25.0.4"

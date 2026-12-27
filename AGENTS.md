@@ -1,7 +1,8 @@
 # groovebox-java
 
 A groovebox in plain Java 25: JavaFX for the box, Java Sound for the output, every sound
-synthesized in code. No samples and no MIDI files are shipped.
+synthesized in code. No samples and no MIDI files are shipped. A live-coding studio in Kotlin on
+the same engine is being built beside it, by [the plan](docs/plans/kotlin-live.md).
 
 ## Build, test, look
 
@@ -43,10 +44,12 @@ synthesized in code. No samples and no MIDI files are shipped.
 Gradle modules, from the bottom up; dependencies run one way only:
 
 - `core` is everything from `session` down, plain Java with no JavaFX.
-- `ui` holds the JavaFX views that know nothing of the box around them: `controls`, and in `io.groovebox.ui`
+- `ui` holds the JavaFX views the box and the studio share: `controls`, and in `io.groovebox.ui`
   the scope, the engine page and the box's colours (`Look`).
 - `box` is the groovebox app, its packaging, the film, the shots and the reel. Its tasks start
   the box in the root folder, where it looks for `samples` and `loops`.
+- `live-dsl`, `live-engine`, `live-host` and `studio` are the Kotlin live-coding studio, empty
+  but for the contracts and their fakes until the plan's phase 1.
 
 Packages under `io.groovebox`, from the bottom up:
 
@@ -60,8 +63,9 @@ Packages under `io.groovebox`, from the bottom up:
 - `controls` holds the JavaFX knobs and the theme.
 - `ui` holds the scope and the engine page, which reads a jam through `session.EngineSource`.
 - `app` is the box itself.
+- `live` and below are the studio's, in Kotlin.
 
-JavaFX belongs to `controls`, `ui` and `app`. Everything from `session` down is plain Java, so it can
+JavaFX belongs to `controls`, `ui`, `app` and the studio. Everything from `session` down is plain Java, so it can
 be tested without a window.
 
 ## Conventions
