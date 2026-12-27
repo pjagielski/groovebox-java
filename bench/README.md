@@ -101,17 +101,17 @@ zgc-2 matched the first (3.2 ms lowest, 8.3 ms lag, longest pause 1.0 ms).
 - Nothing changed at eight blocks. Both collectors kept 48 ms or more queued through every
   recompile, and the device never fell behind. G1's pauses (up to 16 ms) fit easily in a 93 ms
   buffer. Under G1 the lowest queue was 14 ms below its baseline, under ZGC about 1 ms.
-- At two blocks G1 drops out: young pauses of 13–16 ms against a 23 ms buffer, and the device
+- At two blocks G1 drops out: young pauses of 13â€“16 ms against a 23 ms buffer, and the device
   fell more than two seconds behind over the run. ZGC's pauses stayed under 3 ms and it held
   on, with 3 ms to spare.
 - ZGC with a 512 MB heap underran once (8 ms, reload 4) with no pause longer than 3.3 ms, so
   the cause was the CPU, not the collector: ZGC's concurrent threads, cycling five times as often
   in the small heap, and the compiler beside the audio thread. Don't cap the heap.
-- Compiles: 3.1–3.8 s for the first, cold, then about 200 ms (150–500 ms). A warm-up compile in
+- Compiles: 3.1â€“3.8 s for the first, cold, then about 200 ms (150â€“500 ms). A warm-up compile in
   live-host (workstream C) is worth it.
-- The longest block, 12–21 ms, is over a two-block buffer's 11.6 ms per block in every run, but
+- The longest block, 12â€“21 ms, is over a two-block buffer's 11.6 ms per block in every run, but
   only briefly and with the queue covering it. It is no worse while compiling than in the
-  baseline (7–15 ms there).
+  baseline (7â€“15 ms there).
 
 ### What to launch with
 

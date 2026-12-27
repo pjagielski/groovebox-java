@@ -11,7 +11,7 @@ in parallel, and phase 2 puts them together.
 ## What is already known
 
 Measured on 2026-12-21 (Windows 11, JDK 25 from IntelliJ's JBR) with the harness in
-[`kotlin-live-bench/`](kotlin-live-bench/): DemoJam playing on the engine, silent but fully
+[`bench/`](../../bench/): DemoJam playing on the engine, silent but fully
 rendered, while punkt's own `executeScript` recompiled a `live.kts` written in punkt's DSL thirty
 times, every two seconds, in the same JVM.
 
@@ -71,7 +71,7 @@ the new DSL module.
 | `live-engine` | Kotlin | DSL notes and params to `Song`/`Jam`, transport | new |
 | `live-host` | Kotlin | compiling and evaluating `*.live.kts` | new, from punkt's `live` |
 | `studio` | Kotlin | the editor app | new |
-| `bench` | Kotlin | the measurement harness, not in `test` | `kotlin-live-bench/` |
+| `bench` | Kotlin | the measurement harness, not in `test` | `docs/plans/kotlin-live-bench/`, done |
 
 Dependencies run one way: `studio` → `live-host`, `live-engine`, `ui`; `live-host` → `live-dsl`;
 `live-engine` → `live-dsl`, `core`; `box` → `ui` → `core`.
@@ -200,7 +200,7 @@ and draws the scope and diagram from a fake engine.
 
 ### E. Bench (`bench/**`)
 
-Move [`kotlin-live-bench/`](kotlin-live-bench/) into the build as the `bench` module (its own
+Move the harness that was in `docs/plans/kotlin-live-bench/` (now [`bench/`](../../bench/)) into the build as the `bench` module (its own
 task, never part of `test`), playing through `live-engine` and `live-host` once they exist and
 through punkt's `executeScript` until then. Keep the report: compile times, the lowest device
 queue, the longest block, and the pauses from `-Xlog:safepoint`. It is how phase 2 shows it did
@@ -272,5 +272,6 @@ publishes through `live-engine`, and draws the real scope and engine. Done when,
 | Measurement in one JVM | done, results above |
 | Engine renders a new synth's notes ahead | done, eb6b8a0 |
 | Phase 0 | done on `live/0-split`, see "Phase 0 as built" |
-| A–F | not started |
+| E. Bench | done: `:bench:bench`, `:bench:benchAll`, `-Ppunkt`; 93 ms buffer with ZGC, no heap cap |
+| A–D, F | not started |
 | Phase 2, 3 | not started |
