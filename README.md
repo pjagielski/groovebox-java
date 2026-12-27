@@ -92,8 +92,15 @@ track("bass")  { + line("0 ~ 0 3").over(chords, from = A - 36).synth("acid").par
 
 ![The studio with a script playing: the notes of each track over its code, knobs beside it and a row of track pads](docs/studio-knobs.png)
 
-It runs from source: `./gradlew :studio:run`. The
-[studio guide](https://pjagielski.github.io/groovebox-java/studio.html) builds a jam a track at a time and lists
+📦 **Without Java:** download it for [Windows](https://github.com/pjagielski/groovebox-java/releases/latest/download/groovebox-live-windows-x64.zip),
+[macOS (Apple silicon)](https://github.com/pjagielski/groovebox-java/releases/latest/download/groovebox-live-macos-arm64.dmg) or Linux
+([deb](https://github.com/pjagielski/groovebox-java/releases/latest/download/groovebox-live-linux-x64.deb),
+[tar.gz](https://github.com/pjagielski/groovebox-java/releases/latest/download/groovebox-live-linux-x64.tar.gz)).
+It starts as the box does, warnings of an unsigned app and all; the program is called GrooveboxLive.
+
+🛠️ **From source:** `./gradlew :studio:run`.
+
+📖 The [studio guide](https://pjagielski.github.io/groovebox-java/studio.html) builds a jam a track at a time and lists
 everything a script can say.
 
 ## 🛠️ Built with

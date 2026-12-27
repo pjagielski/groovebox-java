@@ -112,7 +112,13 @@
 <main>
 <section id="start">
   <h2>Start the studio</h2>
-  <p>The studio runs from source for now. You need <a href="https://github.com/pjagielski/groovebox-java">the repository</a> and JDK 25, which Gradle fetches if it is missing. The Kotlin compiler runs inside the studio, so leave it about 2 GB of memory.</p>
+  <p>Download the studio for your system. It carries its own Java and Kotlin, so there is nothing else to install. The compiler runs inside it, so leave it about 2 GB of memory.</p>
+  <ul>
+    <li><a href="https://github.com/pjagielski/groovebox-java/releases/latest/download/groovebox-live-windows-x64.zip"><b>Windows</b></a>: unzip it and start <code>GrooveboxLive.exe</code>. If Windows warns about an unknown publisher, choose <b>More info → Run anyway</b>.</li>
+    <li><a href="https://github.com/pjagielski/groovebox-java/releases/latest/download/groovebox-live-macos-arm64.dmg"><b>macOS</b></a> (Apple silicon): open the image and drag GrooveboxLive to Applications. The app is not signed. If macOS refuses to open it, go to <b>System Settings → Privacy &amp; Security</b> and choose <b>Open Anyway</b>.</li>
+    <li><b>Linux</b>: install <a href="https://github.com/pjagielski/groovebox-java/releases/latest/download/groovebox-live-linux-x64.deb">the deb</a> and start <code>/opt/grooveboxlive/bin/GrooveboxLive</code>, or unpack <a href="https://github.com/pjagielski/groovebox-java/releases/latest/download/groovebox-live-linux-x64.tar.gz">the tar.gz</a> and start <code>GrooveboxLive/bin/GrooveboxLive</code>.</li>
+  </ul>
+  <p>To run it from <a href="https://github.com/pjagielski/groovebox-java">the source</a> you need JDK 25, which Gradle fetches if it is missing:</p>
   <div class="code"><pre class="shell"><code>./gradlew :studio:run</code></pre></div>
   <p>It opens on a disco with nothing playing. Three keys are enough to begin:</p>
   <ul>
@@ -450,7 +456,7 @@ track("lead") {
 
 <section id="recordings">
   <h2>Your recordings</h2>
-  <p>The studio ships no samples. To play your own, name a folder with <code>sounds</code>, counted from where the studio was started. It looks for one-shots in the folder's <code>samples</code> and for loops in <code>loops</code>.</p>
+  <p>The studio ships no samples. To play your own, name a folder with <code>sounds</code>, by its full path, or by one counted from the folder the studio was started in. It looks for one-shots in the folder's <code>samples</code> and for loops in <code>loops</code>.</p>
   <div class="code"><pre class="script" id="s-sounds" data-needs="recordings"><code>sounds("../my-sounds")
 
 track("break") {

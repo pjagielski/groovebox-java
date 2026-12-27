@@ -21,7 +21,7 @@ extra["javafx"] = listOf("base", "graphics", "controls").map {
 // tests, since a test may bring JavaFX up and JavaFX loads its libraries through System.load.
 subprojects {
     group = "io.groovebox"
-    version = "0.1.1-SNAPSHOT"
+    version = "0.2.0-SNAPSHOT"
 
     repositories {
         mavenCentral()

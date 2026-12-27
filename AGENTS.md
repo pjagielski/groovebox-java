@@ -16,10 +16,14 @@ the same engine is being built beside it, by [the plan](docs/plans/kotlin-live.m
 - To see the box start without sound, run `./gradlew installDist`, then start
   `box/build/install/groovebox-java/bin/groovebox-java` under a timeout. It stays silent until Play
   or Space is pressed. A click on the screen or on a pad auditions a sound.
-- `./gradlew packageApp` puts the box and a trimmed Java runtime into `build/package/Groovebox`
-  with jpackage, for the system it runs on; `-PpackageType=dmg` or `deb` makes an installer.
-  The runtime holds only the modules in `--add-modules`: a class from another module fails at
-  run time, not in the build. The package lands in the root's `build`, as the box's other
+- `./gradlew packageApp` puts the box into `build/package/Groovebox` and the studio into
+  `build/package/GrooveboxLive`, each with a trimmed Java runtime, with jpackage, for the system it
+  runs on; `:box:packageApp` or `:studio:packageApp` makes one, and `-PpackageType=dmg` or `deb` an
+  installer. It wants a full JDK 25: the runtime of an IDE has no jpackage. The task is in
+  `gradle/package.gradle.kts`, and each module says what goes in. The runtime holds only the modules in
+  `packageModules`: a class from another module fails at run time, not in the build. So start the
+  packaged studio with `--check`, which runs its examples with no window and no sound, and ends with 1
+  if one fails. The packages workflow does that on every system. The package lands in the root's `build`, as the box's other
   outputs do: the takes, the shots and the reel. `.github/workflows/package.yml` packages for Windows, macOS and
   Linux, and a tag `v*` drafts a release with the packages.
 

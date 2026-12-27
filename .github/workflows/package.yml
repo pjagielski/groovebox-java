@@ -1,7 +1,7 @@
 name: Package
 
-# Builds the box with its own Java runtime on each system, since jpackage only packages for
-# the system it runs on. A tag such as v0.1.0 also drafts a release with the packages attached;
+# Builds the box and the live-coding studio, each with its own Java runtime, on each system, since
+# jpackage only packages for the system it runs on. A tag such as v0.1.0 also drafts a release with the packages attached;
 # the draft is published by hand.
 on:
   push:
@@ -15,20 +15,20 @@ jobs:
   package:
     name: Package for ${{ matrix.name }}
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 20
+    timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:
         include:
           - name: Windows
             os: windows-latest
-            artifact: groovebox-windows-x64
+            platform: windows-x64
           - name: macOS
             os: macos-latest
-            artifact: groovebox-macos-arm64
+            platform: macos-arm64
           - name: Linux
             os: ubuntu-24.04
-            artifact: groovebox-linux-x64
+            platform: linux-x64
     steps:
       - name: Check out source
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -40,40 +40,55 @@ jobs:
           java-version: '25'
           cache: gradle
 
-      - name: Package a folder that runs without installing
+      - name: Package folders that run without installing
         shell: bash
         run: ./gradlew --no-daemon packageApp
 
-      - name: Zip the Windows folder
+      # a module missing from the studio's runtime shows only when it runs
+      - name: Run the examples in the packaged studio
+        shell: bash
+        run: |
+          case "$RUNNER_OS" in
+            Windows) studio=build/package/GrooveboxLive/GrooveboxLive.exe ;;
+            macOS) studio=build/package/GrooveboxLive.app/Contents/MacOS/GrooveboxLive ;;
+            *) studio=build/package/GrooveboxLive/bin/GrooveboxLive ;;
+          esac
+          "$studio" --check
+
+      - name: Zip the Windows folders
         if: runner.os == 'Windows'
         shell: pwsh
         run: |
           New-Item -ItemType Directory -Force dist | Out-Null
-          Compress-Archive -Path build/package/Groovebox -DestinationPath "dist/${{ matrix.artifact }}.zip"
+          Compress-Archive -Path build/package/Groovebox -DestinationPath "dist/groovebox-${{ matrix.platform }}.zip"
+          Compress-Archive -Path build/package/GrooveboxLive -DestinationPath "dist/groovebox-live-${{ matrix.platform }}.zip"
 
-      - name: Make the macOS disk image
+      - name: Make the macOS disk images
         if: runner.os == 'macOS'
         shell: bash
         run: |
           ./gradlew --no-daemon packageApp -PpackageType=dmg
           mkdir -p dist
-          mv build/package/*.dmg "dist/${{ matrix.artifact }}.dmg"
+          mv build/package/Groovebox-*.dmg "dist/groovebox-${{ matrix.platform }}.dmg"
+          mv build/package/GrooveboxLive-*.dmg "dist/groovebox-live-${{ matrix.platform }}.dmg"
 
-      - name: Archive the Linux folder and make the deb
+      - name: Archive the Linux folders and make the debs
         if: runner.os == 'Linux'
         shell: bash
         run: |
           mkdir -p dist
-          tar -C build/package -czf "dist/${{ matrix.artifact }}.tar.gz" Groovebox
+          tar -C build/package -czf "dist/groovebox-${{ matrix.platform }}.tar.gz" Groovebox
+          tar -C build/package -czf "dist/groovebox-live-${{ matrix.platform }}.tar.gz" GrooveboxLive
           sudo apt-get update
           sudo apt-get install --no-install-recommends -y fakeroot
           ./gradlew --no-daemon packageApp -PpackageType=deb
-          mv build/package/*.deb "dist/${{ matrix.artifact }}.deb"
+          mv build/package/groovebox_*.deb "dist/groovebox-${{ matrix.platform }}.deb"
+          mv build/package/grooveboxlive_*.deb "dist/groovebox-live-${{ matrix.platform }}.deb"
 
       - name: Upload the packages
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: ${{ matrix.artifact }}
+          name: packages-${{ matrix.platform }}
           path: dist/*
           if-no-files-found: error
           retention-days: 14

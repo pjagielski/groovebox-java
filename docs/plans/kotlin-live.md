@@ -405,8 +405,9 @@ Done in phase 2 so far (the studio plays scripts):
   `ScriptDocument` knows the script's file and whether it is saved. The rest of `io.groovebox.studio`
   is in packages that depend one way, listed in `AGENTS.md`.
 
-Still open: `packageApp` for the studio, put off for now. Its runtime needs `jdk.management` too,
-for what a script allocates.
+`packageApp` packages the studio beside the box, as GrooveboxLive, and a release carries both. Its
+runtime needs `jdk.management` too, for what a script allocates. The packaged studio's `--check` runs
+the examples on that runtime, so a module left out is found before a release.
 
 Merge A, B, C, D (in that order), then wire them: the studio evaluates through `live-host`,
 publishes through `live-engine`, and draws the real scope and engine. Done when, end to end:
@@ -483,5 +484,5 @@ publishes through `live-engine`, and draws the real scope and engine. Done when,
 | F. Loop lookahead | merged (50649e1): the next loop's jam is settled 300 ms before its boundary; a late jam with notes to render plays a loop later, one without plays on time |
 | E. Bench | merged (48db271): `:bench:bench`, `:bench:benchAll`, `-Ppunkt`; 93 ms buffer with ZGC, no heap cap |
 | Phase 1 | done; all six merged into `kotlin-live` |
-| Phase 2 | in progress: the studio plays scripts on the real host and engine; the bench shows no dropout; a script that never ends is stopped; the effects over the mix are in the script; packaging left, put off |
+| Phase 2 | done: the studio plays scripts on the real host and engine; the bench shows no dropout; a script that never ends is stopped; the effects over the mix are in the script; the studio is packaged with the box |
 | Phase 3 | started: completion is in the editor, knobs from code, and the guide |
