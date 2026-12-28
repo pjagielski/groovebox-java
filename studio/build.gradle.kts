@@ -21,6 +21,17 @@ application {
     applicationDefaultJvmArgs = listOf("-XX:+UseZGC", "--enable-native-access=ALL-UNNAMED")
 }
 
+// packageApp, the studio for people with no JDK. The Kotlin compiler in it needs modules the box does not:
+// it reads the JDK's classes through jrt:/ and jars through jdk.zipfs, and names some of the others in code it
+// may never reach. jdk.management is for what a script allocates, java.prefs for the choice of paper.
+// A module missing here fails only when it runs, so CI starts what it packaged with --check.
+extra["packageName"] = "GrooveboxLive"
+extra["packageDescription"] = "Music live-coded in Kotlin, played on the JVM."
+extra["packageModules"] = listOf("java.base", "java.desktop", "java.instrument", "java.logging", "java.management",
+    "java.prefs", "java.rmi", "java.scripting", "java.xml", "jdk.compiler", "jdk.jfr", "jdk.management",
+    "jdk.unsupported", "jdk.zipfs")
+apply(from = rootDir.resolve("gradle/package.gradle.kts"))
+
 // Gradle runs a task named on its own in every project that has one, so with the application
 // plugin here `./gradlew run` at the root would start the studio beside the box. The root's run
 // stays the box's; the studio starts when its run is named by path, `./gradlew :studio:run`.

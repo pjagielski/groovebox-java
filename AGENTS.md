@@ -16,10 +16,14 @@ the same engine is being built beside it, by [the plan](docs/plans/kotlin-live.m
 - To see the box start without sound, run `./gradlew installDist`, then start
   `box/build/install/groovebox-java/bin/groovebox-java` under a timeout. It stays silent until Play
   or Space is pressed. A click on the screen or on a pad auditions a sound.
-- `./gradlew packageApp` puts the box and a trimmed Java runtime into `build/package/Groovebox`
-  with jpackage, for the system it runs on; `-PpackageType=dmg` or `deb` makes an installer.
-  The runtime holds only the modules in `--add-modules`: a class from another module fails at
-  run time, not in the build. The package lands in the root's `build`, as the box's other
+- `./gradlew packageApp` puts the box into `build/package/Groovebox` and the studio into
+  `build/package/GrooveboxLive`, each with a trimmed Java runtime, with jpackage, for the system it
+  runs on; `:box:packageApp` or `:studio:packageApp` makes one, and `-PpackageType=dmg` or `deb` an
+  installer. It wants a full JDK 25: the runtime of an IDE has no jpackage. The task is in
+  `gradle/package.gradle.kts`, and each module says what goes in. The runtime holds only the modules in
+  `packageModules`: a class from another module fails at run time, not in the build. So start the
+  packaged studio with `--check`, which runs its examples with no window and no sound, and ends with 1
+  if one fails. The packages workflow does that on every system. The package lands in the root's `build`, as the box's other
   outputs do: the takes, the shots and the reel. `.github/workflows/package.yml` packages for Windows, macOS and
   Linux, and a tag `v*` drafts a release with the packages.
 
@@ -36,6 +40,13 @@ the same engine is being built beside it, by [the plan](docs/plans/kotlin-live.m
   from the drop out of `demo.mp4`. The code is in `box/src/film`.
 - `./gradlew readmeShots` takes `drums.png`, `melody.png` and `loop.png` for the README and the
   user guide into `build/shots`, silently, from `box/src/film`; they are copied to `docs` by hand.
+- The Pages site is `docs`: `index.html` leads to the audio guide and to the studio's guide, `studio.html`.
+  `StudioGuideTest` compiles every script in the studio's guide and looks for every synth, param and effect
+  in it, so what the DSL gains or loses goes into the guide too. Its finished jam is the example
+  `first-jam.live.kts`, and is changed in both. Its pictures are taken silently by
+  `./gradlew :studio:studioShot -Pcompile -Pshot=<name>` into `build/shots` and copied to `docs` by hand:
+  `studio` as it opens, `studio-knobs` with `-Pscript=<first-jam> -Pturn=bright`, `studio-engine` with
+  `-Pscript=<first-jam> -Ppage=Engine -Ptrack=bass`, and `studio-hint` with a short script and `-Ptype`, cut to its upper half.
 - `./gradlew demoReel` is the older film, from `box/src/reel`, into `build/reel/demo.mp4`. It takes
   over the screen and plays out loud; `-Psilent` never presses Play.
 
