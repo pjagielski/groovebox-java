@@ -14,9 +14,6 @@ import pl.pjagielski.punkt.config.TrackConfig
 import pl.pjagielski.punkt.jam.Tracks
 import pl.pjagielski.punkt.live.executeScript
 import java.io.File
-import java.util.concurrent.CompletableFuture
-import java.util.concurrent.Executors
-import java.util.concurrent.atomic.AtomicLong
 import kotlin.script.experimental.api.ResultValue
 import kotlin.script.experimental.api.ResultWithDiagnostics
 import kotlin.script.experimental.api.ScriptDiagnostic
@@ -34,22 +31,15 @@ import pl.pjagielski.punkt.pattern.Synth as PunktSynth
  * [LiveJam] of [loopBeats]: the samples on one track, `drums`, and each synth on a track of its
  * own name.
  */
-class PunktScriptHost(private val loopBeats: Double = 8.0) : ScriptHost {
+class PunktScriptHost(loopBeats: Double = 8.0) : ScriptHost by PunktCompiler(PunktScript(loopBeats)::evaluate)
+
+private class PunktScript(private val loopBeats: Double) {
     private val host = BasicJvmScriptingHost()
     private val config = TrackConfig(120, 4, Metronome(120, 4), Tracks(emptyMap()))
-    private val compiler = Executors.newSingleThreadExecutor { Thread(it, "punkt-compile").apply { isDaemon = true } }
-    private val latest = AtomicLong()
     // executeScript reads a file; one of our own, so the script asked for is left as it is
     private val file = File.createTempFile("bench", ".kts").apply { deleteOnExit() }
 
-    override fun evaluate(source: String): CompletableFuture<Evaluation> {
-        val request = latest.incrementAndGet()
-        return CompletableFuture.supplyAsync({
-            if (request != latest.get()) Evaluation.Superseded else evaluateNow(source)
-        }, compiler)
-    }
-
-    private fun evaluateNow(source: String): Evaluation {
+    fun evaluate(source: String): Evaluation {
         val t0 = System.nanoTime()
         return try {
             file.writeText(source)
@@ -82,8 +72,4 @@ class PunktScriptHost(private val loopBeats: Double = 8.0) : ScriptHost {
         if (d.severity >= ScriptDiagnostic.Severity.ERROR) Diagnostic.Severity.ERROR else Diagnostic.Severity.WARNING,
         d.message, d.location?.start?.line, d.location?.start?.col, d.location?.end?.line, d.location?.end?.col,
     )
-
-    override fun close() {
-        compiler.shutdownNow()
-    }
 }

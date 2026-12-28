@@ -33,6 +33,18 @@ val CONFIGURATIONS = listOf(
  * argument goes to each run as it is (`--host`, `--engine`, `--reloads`, `--prewarm`, ...).
  */
 fun main(args: Array<String>) {
+    runSuite(args, ::runChild)
+}
+
+// A child killed at the deadline has no exit code of its own.
+private fun runChild(command: List<String>, output: File, timeout: Long): Int? {
+    val process = ProcessBuilder(command).redirectErrorStream(true).redirectOutput(output).start()
+    if (process.waitFor(timeout, TimeUnit.SECONDS)) return process.exitValue()
+    process.destroyForcibly().waitFor()
+    return null
+}
+
+internal fun runSuite(args: Array<String>, run: (List<String>, File, Long) -> Int?) {
     val own = mutableMapOf<String, String>()
     val passed = mutableListOf<String>()
     var i = 0
@@ -53,6 +65,12 @@ fun main(args: Array<String>) {
     val java = File(System.getProperty("java.home"), "bin/java").path
     val classpath = System.getProperty("java.class.path")
     val report = mutableListOf<String>()
+    val failed = mutableListOf<String>()
+    fun record(line: String) {
+        println(line)
+        report += line
+    }
+
     for (config in CONFIGURATIONS.filter { only == null || it.label in only }) {
         val log = File(out, "${config.label}-safepoint.log")
         val output = File(out, "${config.label}.txt")
@@ -61,18 +79,24 @@ fun main(args: Array<String>) {
         val command = listOf(java, "--enable-native-access=ALL-UNNAMED") + config.jvm +
             listOf("-Xlog:safepoint:file=$logPath", "-cp", classpath, "io.groovebox.bench.BenchKt",
                 "--label", config.label, "--buffer", config.buffer) + passed
-        val process = ProcessBuilder(command).redirectErrorStream(true).redirectOutput(output).start()
-        if (!process.waitFor(timeout, TimeUnit.SECONDS)) {
-            process.destroyForcibly().waitFor()
-            report += "[${config.label}] timed out after $timeout s"
+        val exit = run(command, output, timeout)
+        val prefix = "[${config.label}] "
+        val summary = output.readLines().lastOrNull { it.startsWith(prefix + "SUMMARY ") }
+        val problem = when {
+            exit == null -> "timed out after $timeout s"
+            exit != 0 -> "exit code $exit"
+            summary == null -> "no summary"
+            else -> null
         }
-        val summary = output.readLines().lastOrNull { "SUMMARY" in it } ?: "[${config.label}] no summary, see ${output.path}"
+        if (problem != null) {
+            failed += config.label
+            record("$prefix$problem, see ${output.path}")
+        }
         val pauses = if (log.isFile) "[${config.label}] ${Pauses.of(log)}" else "[${config.label}] no safepoint log"
-        println(summary)
-        println(pauses)
-        report += summary
-        report += pauses
+        if (summary != null) record(summary)
+        record(pauses)
     }
     File(out, "report.txt").writeText(report.joinToString("\n", postfix = "\n"))
+    check(failed.isEmpty()) { "Failed runs: ${failed.joinToString()}, see ${out.resolve("report.txt")}" }
     println("ALL DONE, in ${out.path}")
 }

@@ -73,8 +73,10 @@ fun main(args: Array<String>) {
             }
             engine.play()
             val live = engine.live() ?: error("${options.engine} has no live session to watch")
+            fun checkSession() = checkRendering(live.failure().orElse(null), ::say)
             Watch(live).use { watch ->
                 Thread.sleep(3000) // let the line fill and the JIT settle a little
+                checkSession()
                 watch.startLag()
                 watch.reset()
                 val gcs = ManagementFactory.getGarbageCollectorMXBeans().joinToString("/") { it.name }
@@ -82,6 +84,7 @@ fun main(args: Array<String>) {
                     "buffer=${options.buffer} (%.1f ms), gc=$gcs".format(Locale.ROOT, live.diagnostics().bufferMillis()))
 
                 Thread.sleep(options.baselineSeconds * 1000)
+                checkSession()
                 val baseline = watch.reset()
                 say("baseline %ds: minQueued=%.1f ms maxRender=%.2f ms low=%d lag=%.1f ms".format(Locale.ROOT,
                     options.baselineSeconds, baseline.minQueuedMillis, baseline.maxRenderMillis, baseline.lowSamples,
@@ -93,6 +96,7 @@ fun main(args: Array<String>) {
                 for (i in 0 until options.reloads) {
                     val t0 = System.nanoTime()
                     val evaluation = host.evaluate(original.replace("val variant = 0", "val variant = $i")).get()
+                    checkSession()
                     val notes = when (evaluation) {
                         is Evaluation.Success -> {
                             engine.publish(evaluation.jam)
@@ -107,13 +111,14 @@ fun main(args: Array<String>) {
                     val ms = (System.nanoTime() - t0) / 1_000_000
                     compileTimes += ms
                     Thread.sleep(options.pauseMillis)
+                    checkSession()
                     val window = watch.reset()
                     worst = Watch.Window(minOf(worst.minQueuedMillis, window.minQueuedMillis),
                         maxOf(worst.maxRenderMillis, window.maxRenderMillis), worst.lowSamples + window.lowSamples)
                     say("reload %2d: compile=%5d ms notes=%s minQueued=%5.1f ms maxRender=%5.2f ms low=%d lag=%.1f ms".format(Locale.ROOT,
                         i, ms, notes, window.minQueuedMillis, window.maxRenderMillis, window.lowSamples, watch.maxLagMillis))
                 }
-                live.failure().ifPresent { say("render failure: $it") }
+                checkSession()
                 val sorted = compileTimes.sorted()
                 say(("SUMMARY compile first=%d median=%d max=%d ms | worst minQueued=%.1f ms (baseline %.1f) | " +
                     "low samples=%d | worst render=%.2f ms | lag growth=%.1f ms | clock jumps=%d | failures=%d").format(Locale.ROOT,
@@ -123,4 +128,12 @@ fun main(args: Array<String>) {
             }
         }
     }
+}
+
+internal fun checkRendering(failure: Throwable?, say: (String) -> Unit) {
+    if (failure == null) return
+    // An evaluation can fail while the old jam plays on. A stopped renderer leaves
+    // nothing to measure, so the suite needs both the reason and a failed exit.
+    say("SUMMARY INVALID render failure: $failure")
+    throw IllegalStateException("render failure", failure)
 }

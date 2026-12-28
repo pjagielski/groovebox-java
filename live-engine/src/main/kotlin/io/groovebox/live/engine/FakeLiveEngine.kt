@@ -65,7 +65,9 @@ class FakeLiveEngine : LiveEngine {
         override fun muted(lane: Int) = lane in muted || newest().tracks[lane].muted
         override fun heard(lane: Int) = !muted(lane)
         override fun setMuted(lane: Int, muted: Boolean) {
-            if (muted) this@FakeLiveEngine.muted += lane else this@FakeLiveEngine.muted -= lane
+            val lanes = this@FakeLiveEngine.muted
+            val changed = if (muted) lanes.add(lane) else lanes.remove(lane)
+            if (changed) revision = Any()
         }
         override fun masterMuted() = false
     }

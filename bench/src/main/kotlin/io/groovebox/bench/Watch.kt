@@ -1,6 +1,7 @@
 package io.groovebox.bench
 
 import io.groovebox.audio.AudioEngine
+import kotlin.math.abs
 
 /**
  * Watches a playing session's output line from a thread of its own, once a millisecond: how
@@ -16,16 +17,13 @@ class Watch(private val live: AudioEngine.LiveSession) : AutoCloseable {
     @Volatile private var minQueued = Double.MAX_VALUE
     @Volatile private var maxRender = 0.0
     @Volatile private var lowSamples = 0
-    @Volatile private var lag0 = Double.NaN
-    private var previousLag = Double.NaN
+    @Volatile private var lag: Lag? = null
 
     /** How often the device's clock jumped and was stepped over rather than counted as lag. */
-    @Volatile var clockJumps = 0
-        private set
+    val clockJumps get() = lag?.clockJumps ?: 0
 
     /** How far the device has fallen behind the wall clock since [startLag], at worst, in ms. */
-    @Volatile var maxLagMillis = 0.0
-        private set
+    val maxLagMillis get() = lag?.maxLagMillis ?: 0.0
 
     // less than a block queued means the next one has to be ready within a block's time
     private val blockMillis = AudioEngine.DEFAULT_BLOCK_SIZE * 1000.0 / AudioEngine.DEFAULT_SAMPLE_RATE
@@ -36,28 +34,17 @@ class Watch(private val live: AudioEngine.LiveSession) : AutoCloseable {
             if (d.queuedMillis() < minQueued) minQueued = d.queuedMillis()
             if (d.renderMillis() > maxRender) maxRender = d.renderMillis()
             if (d.queuedMillis() < blockMillis) lowSamples++
-            val now = lag()
-            if (!lag0.isNaN()) {
-                if (now - previousLag > CLOCK_JUMP_MILLIS) {
-                    // the device's frame position leapt (seen once on Windows: 442 s in a 15 s
-                    // run, with sound queued all along); no stall is that long between two looks
-                    // a millisecond apart, so it is counted and stepped over, not taken as lag
-                    clockJumps++
-                    lag0 += now - previousLag
-                }
-                maxLagMillis = maxOf(maxLagMillis, now - lag0)
-            }
-            previousLag = now
+            lag?.sample(currentLag())
             Thread.sleep(1)
         }
     }
 
     // wall clock less what the device has played: constant while it keeps up, growing when it starves
-    private fun lag(): Double = System.nanoTime() / 1e6 - live.playedSeconds() * 1000.0
+    private fun currentLag(): Double = System.nanoTime() / 1e6 - live.playedSeconds() * 1000.0
 
     /** Takes the lag from now as zero, once the line has filled and playing has settled. */
     fun startLag() {
-        lag0 = lag()
+        lag = Lag(currentLag())
     }
 
     /** What the window since the last reset saw, and a new window from now. */
@@ -69,13 +56,30 @@ class Watch(private val live: AudioEngine.LiveSession) : AutoCloseable {
         return window
     }
 
-    private companion object {
-        /** More lag gained between two looks than any real stall could, ending a run in silence. */
-        const val CLOCK_JUMP_MILLIS = 1000.0
-    }
-
     override fun close() {
         running = false
         thread.join()
+    }
+}
+
+/** Growth of the gap between the wall clock and the device since the line filled, in ms. */
+internal class Lag(start: Double) {
+    private var baseline = start
+    private var previous = start
+    @Volatile var clockJumps = 0
+        private set
+    @Volatile var maxLagMillis = 0.0
+        private set
+
+    fun sample(now: Double) {
+        val step = now - previous
+        // The frame position once jumped by 442 s in a 15 s run on Windows. Step over
+        // both the jump and its return, keeping the lag already accumulated.
+        if (abs(step) > 1000.0) {
+            clockJumps++
+            baseline += step
+        }
+        maxLagMillis = maxOf(maxLagMillis, now - baseline)
+        previous = now
     }
 }
