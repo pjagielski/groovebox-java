@@ -48,9 +48,10 @@ Gradle modules, from the bottom up; dependencies run one way only:
   the scope, the engine page and the box's colours (`Look`).
 - `box` is the groovebox app, its packaging, the film, the shots and the reel. Its tasks start
   the box in the root folder, where it looks for `samples` and `loops`.
-- `live-dsl`, `live-engine`, `live-host` and `studio` are the Kotlin live-coding studio.
-  `live-dsl` is its language, `live-engine` plays a jam on the engine and `live-host` compiles
-  scripts; `studio`, the window, is still empty.
+- `live-dsl`, `live-engine`, `live-host` and `studio` are the Kotlin live-coding studio: the
+  DSL, the engine bridge, the script host and the editor; `./gradlew :studio:run` opens it and
+  plays out loud on Play, `--args=--fake` runs it silently on fakes and `--args=--silent` on
+  the real compiler with a fake engine.
 - `bench` measures dropouts while scripts recompile. It never runs in `test`: run
   `./gradlew :bench:benchAll --args="--prewarm --only zgc-8"` (see `bench/README.md`); it plays to
   the audio device at a gain of 0, so nothing is heard.
@@ -68,6 +69,10 @@ Packages under `io.groovebox`, from the bottom up:
 - `ui` holds the scope and the engine page, which reads a jam through `session.EngineSource`.
 - `app` is the box itself.
 - `live` and below are the studio's, in Kotlin.
+- `studio` is the live-coding studio's window. Its packages, from the bottom up: `script` (the text,
+  its tracks and its file), `score` (the bands of notes), `mixer` (the pads and faders), `knobs`,
+  `completion`, `session` (the script as it is evaluated and played, with no window, so it is
+  tested without one) and `editor`, which puts them around the code.
 
 JavaFX belongs to `controls`, `ui`, `app` and the studio. Everything from `session` down is plain Java, so it can
 be tested without a window.
