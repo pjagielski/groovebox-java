@@ -138,7 +138,8 @@ public final class DemoJam {
                 effects.apply(setting.effects()), sync.name()));
     }
 
-    static List<Note> lead() {
+    /** The lead: the plucked line and its quiet pedal, eight bars of it. Public so the studio can check its disco example against it. */
+    public static List<Note> lead() {
         List<Note> notes = new ArrayList<>();
         for (int bar = 0; bar < BARS; bar++) {
             double barStart = bar * Session.BEATS_PER_BAR;
@@ -193,7 +194,8 @@ public final class DemoJam {
         return barStart + step * 0.25 + (step % 2 == 1 ? SWING : 0);
     }
 
-    static List<Note> pad() {
+    /** The pad: each bar's chord, held. Public so the studio can check its disco example against it. */
+    public static List<Note> pad() {
         List<Note> notes = new ArrayList<>();
         for (int bar = 0; bar < BARS; bar++) {
             for (int pitch : PAD_CHORDS[bar % PAD_CHORDS.length]) {
@@ -205,7 +207,8 @@ public final class DemoJam {
         return notes;
     }
 
-    static List<Note> bass() {
+    /** The bass: each bar's root on the off-beats. Public so the studio can check its disco example against it. */
+    public static List<Note> bass() {
         List<Note> notes = new ArrayList<>();
         for (int bar = 0; bar < BARS; bar++) {
             for (int beat = 0; beat < Session.BEATS_PER_BAR; beat++) {

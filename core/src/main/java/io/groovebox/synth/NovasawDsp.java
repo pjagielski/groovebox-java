@@ -206,10 +206,17 @@ public final class NovasawDsp {
     static final class LowpassFilter {
         private float low;
         private float band;
+        private float high;
 
         void reset() {
             low = 0;
             band = 0;
+            high = 0;
+        }
+
+        /** What the filter took out from above the cutoff in the last frame: the same circuit's high-pass. */
+        float high() {
+            return high;
         }
 
         float process(float input, float cutoffHz, float resonance, int sampleRate) {
@@ -222,7 +229,7 @@ public final class NovasawDsp {
             float k = clamp(1.82f - resonance * 1.25f, 0.45f, 2.0f);
             float safeInput = clamp(input, -3.0f, 3.0f);
             float denominator = 1.0f / (1.0f + g * (g + k));
-            float high = (safeInput - low - (k + g) * band) * denominator;
+            high = (safeInput - low - (k + g) * band) * denominator;
             float newBand = band + g * high;
             float newLow = low + g * newBand;
             band = clamp(newBand + g * high, -3.0f, 3.0f);

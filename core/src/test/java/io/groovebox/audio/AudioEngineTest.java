@@ -16,6 +16,7 @@ import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class AudioEngineTest {
 
@@ -25,6 +26,12 @@ class AudioEngineTest {
         AudioFormat format = new AudioFormat(44_100, 16, 77, true, false);
 
         assertThrows(LineUnavailableException.class, () -> AudioEngine.outputLine(format));
+    }
+
+    @Test
+    void theAudioThreadGoesAheadOfEveryOther() {
+        // the priority a thread has unless it is given one
+        assertTrue(AudioEngine.audioThread(() -> { }).getPriority() > Thread.NORM_PRIORITY);
     }
 
     @Test
