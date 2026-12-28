@@ -7,6 +7,7 @@ import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertNotSame
 import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.Assertions.assertSame
+import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 
 class FakeLiveEngineTest {
@@ -20,8 +21,16 @@ class FakeLiveEngineTest {
         assertNotSame(before, source.revision())
         assertEquals(2, source.lanes())
         assertEquals("bass", source.laneName(1))
+        val published = source.revision()
         source.setMuted(1, true)
         assertFalse(source.heard(1))
+        val muted = source.revision()
+        assertNotSame(published, muted)
+        source.setMuted(1, true)
+        assertSame(muted, source.revision())
+        source.setMuted(1, false)
+        assertTrue(source.heard(1))
+        assertNotSame(muted, source.revision())
     }
 
     @Test

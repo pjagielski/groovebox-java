@@ -28,7 +28,9 @@ alone. `-Ppunkt` builds punkt in, from `../punkt` beside the root; `-Ppunkt=<dir
 `benchAll` runs each configuration in a JVM of its own, writes its output and safepoint log to
 `bench/build/bench/results` (`results-prewarm` with `--prewarm`), and sums them up in
 `report.txt` there. Its own options are `--only <labels>`, `--timeout <s>` and `--out <dir>`.
-Everything else goes to each run.
+Everything else goes to each run. A render failure ends that run with a `SUMMARY INVALID`
+and its cause. If any child times out, exits with an error or gives no summary, the suite
+finishes the other runs and writes the report before failing the Gradle task.
 
 Options of a run:
 
@@ -59,7 +61,7 @@ The harness knows the host and the engine only by the contracts of phase 0, `Scr
   `executeScript` with one scripting host for the run. It makes a `LiveJam` of the script's notes:
   a `drums` track of the samples and a track for each synth.
 - `--engine bench` is `BenchEngine`: DemoJam underneath, so the engine carries a whole jam's load,
-  with the script's tracks added at DemoJam's tempo. Synths are the box's (`tr808` is `sub`,
+  with the script's tracks repeated at DemoJam's tempo to fill the loop. Synths are the box's (`tr808` is `sub`,
   `tb303` is `acid`), one per track, kept from jam to jam.
 - Any other name is the class name of an implementation with a public no-argument constructor.
 

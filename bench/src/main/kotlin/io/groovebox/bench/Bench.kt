@@ -62,8 +62,7 @@ data class BenchOptions(
 fun main(args: Array<String>) {
     val options = BenchOptions.parse(args.toList())
     val label = options.label
-    // the seconds the JVM has been up, as its own -Xlog lines have them, to lay the two side by side
-    fun say(line: String) = println("[$label] %.1fs $line".format(Locale.ROOT, ManagementFactory.getRuntimeMXBean().uptime / 1000.0))
+    fun say(text: String) = println(benchLine(label, ManagementFactory.getRuntimeMXBean().uptime / 1000.0, text))
     val original = options.script.readText()
 
     Choices.host(options.host).use { host ->
@@ -78,8 +77,10 @@ fun main(args: Array<String>) {
             }
             engine.play()
             val live = engine.live() ?: error("${options.engine} has no live session to watch")
+            fun checkSession() = checkRendering(live.failure().orElse(null), ::say)
             Watch(live).use { watch ->
                 Thread.sleep(3000) // let the line fill and the JIT settle a little
+                checkSession()
                 watch.startLag()
                 watch.reset()
                 val gcs = ManagementFactory.getGarbageCollectorMXBeans().joinToString("/") { it.name }
@@ -87,6 +88,7 @@ fun main(args: Array<String>) {
                     "buffer=${options.buffer} (%.1f ms), gc=$gcs".format(Locale.ROOT, live.diagnostics().bufferMillis()))
 
                 Thread.sleep(options.baselineSeconds * 1000)
+                checkSession()
                 val baseline = watch.reset()
                 say("baseline %ds: minQueued=%.1f ms meanRender=%.2f ms maxRender=%.2f ms low=%d lag=%.1f ms".format(Locale.ROOT,
                     options.baselineSeconds, baseline.minQueuedMillis, baseline.meanRenderMillis, baseline.maxRenderMillis, baseline.lowSamples,
@@ -98,6 +100,7 @@ fun main(args: Array<String>) {
                 for (i in 0 until options.reloads) {
                     val t0 = System.nanoTime()
                     val evaluation = host.evaluate(original.replace("val variant = 0", "val variant = $i")).get()
+                    checkSession()
                     val notes = when (evaluation) {
                         is Evaluation.Success -> {
                             engine.publish(evaluation.jam)
@@ -112,6 +115,7 @@ fun main(args: Array<String>) {
                     val ms = (System.nanoTime() - t0) / 1_000_000
                     compileTimes += ms
                     Thread.sleep(options.pauseMillis)
+                    checkSession()
                     val window = watch.reset()
                     worst = Watch.Window(minOf(worst.minQueuedMillis, window.minQueuedMillis),
                         maxOf(worst.maxRenderMillis, window.maxRenderMillis), worst.lowSamples + window.lowSamples,
@@ -119,7 +123,6 @@ fun main(args: Array<String>) {
                     say("reload %2d: compile=%5d ms notes=%s minQueued=%5.1f ms meanRender=%5.2f ms maxRender=%5.2f ms low=%d lag=%.1f ms".format(Locale.ROOT,
                         i, ms, notes, window.minQueuedMillis, window.meanRenderMillis, window.maxRenderMillis, window.lowSamples, watch.maxLagMillis))
                 }
-                live.failure().ifPresent { say("render failure: $it") }
                 watch.spikes.toList().forEach {
                     say("spike at %.1fs: a block took %.1f ms, %.0f of them on a CPU".format(Locale.ROOT, it.uptimeSeconds, it.renderMillis, it.cpuMillis))
                 }
@@ -127,6 +130,7 @@ fun main(args: Array<String>) {
                     say("low queue at %.1fs for %.1f ms: longest gap between blocks %.1f ms, clock leapt %.1f ms".format(Locale.ROOT,
                         it.uptimeSeconds, it.millis, it.gapMillis, it.leapMillis))
                 }
+                checkSession()
                 val sorted = compileTimes.sorted()
                 say(("SUMMARY compile first=%d median=%d max=%d ms | worst minQueued=%.1f ms (baseline %.1f) | " +
                     "low samples=%d | worst render=%.2f ms | lag growth=%.1f ms | clock jumps=%d | failures=%d").format(Locale.ROOT,
@@ -139,3 +143,18 @@ fun main(args: Array<String>) {
 }
 
 private fun told(failure: Evaluation.Failure) = failure.diagnostics.joinToString("; ") { "${it.line}:${it.column} ${it.message}" }
+
+/**
+ * A line of a run's output: its label, the seconds the JVM has been up, as its own -Xlog lines have
+ * them, to lay the two side by side, and the [text]. The suite finds the run's summary by this shape.
+ */
+internal fun benchLine(label: String, uptimeSeconds: Double, text: String) =
+    "[$label] %.1fs ".format(Locale.ROOT, uptimeSeconds) + text
+
+internal fun checkRendering(failure: Throwable?, say: (String) -> Unit) {
+    if (failure == null) return
+    // An evaluation can fail while the old jam plays on. A stopped renderer leaves
+    // nothing to measure, so the suite needs both the reason and a failed exit.
+    say("SUMMARY INVALID render failure: $failure")
+    throw IllegalStateException("render failure", failure)
+}

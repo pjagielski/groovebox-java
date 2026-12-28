@@ -9,6 +9,7 @@ import io.groovebox.live.pattern.Synth
 import io.groovebox.model.Drum
 import io.groovebox.model.MelodyTrack
 import io.groovebox.model.Note
+import io.groovebox.model.PatternCompiler
 import io.groovebox.model.Song
 import io.groovebox.model.Track
 import io.groovebox.model.Voice
@@ -20,6 +21,7 @@ import io.groovebox.session.Sounds
 import io.groovebox.synth.PitchSynth
 import java.nio.file.Path
 import java.util.function.Supplier
+import kotlin.math.ceil
 
 /**
  * The bench's own [LiveEngine], until live-engine has a real one: DemoJam plays underneath, so
@@ -41,7 +43,8 @@ class BenchEngine(
     private val synths = mutableMapOf<String, PitchSynth>()
 
     // built when a jam is published, so the audio thread only ever reads a finished one
-    @Volatile private var jam: AudioEngine.Jam = silenced(base.song().tracks(), base.synths())
+    @Volatile internal var jam: AudioEngine.Jam = silenced(base.song().tracks(), base.synths())
+        private set
     @Volatile private var session: AudioEngine.LiveSession? = null
 
     override val playing: Boolean get() = session != null
@@ -61,18 +64,39 @@ class BenchEngine(
     override fun publish(jam: LiveJam) {
         val tracks = base.song().tracks().toMutableList()
         val synthsOf = base.synths().toMutableList()
+        val length = maxOf(PatternCompiler.totalBeats(base.song()), jam.lengthBeats)
+        val repeats = ceil(length / jam.lengthBeats).toInt()
+
+        // A MelodyTrack is played just once, even when it carries drums. Write out the
+        // script's repeats here so the audio thread gets a whole loop's worth of notes.
+        fun melody(phrase: List<Note>, gain: Float): MelodyTrack {
+            val notes = buildList {
+                repeat(repeats) { cycle ->
+                    val offset = cycle * jam.lengthBeats
+                    for (note in phrase) {
+                        val beat = offset + note.beat()
+                        if (beat < length) {
+                            add(if (cycle == 0) note else Note(beat, note.voice(), note.durationBeats(), note.velocity()))
+                        }
+                    }
+                }
+            }
+            return MelodyTrack(notes, length, gain)
+        }
+
         for (track in jam.tracks.filterNot { it.muted }) {
             val samples = track.notes.filterIsInstance<Sample>()
             val notes = track.notes.filterIsInstance<Synth>()
             if (samples.isNotEmpty()) {
                 // a drum track's synth plays nothing, so it shares DemoJam's first rather than
                 // bringing a channel of its own
-                tracks += MelodyTrack(samples.map { Note(it.beat, drumOf(it.name), 0.25, amp(it.amp)) }, jam.lengthBeats, track.gain)
+                tracks += melody(samples.map { Note(it.beat, drumOf(it.name), 0.25, amp(it.amp)) }, track.gain)
                 synthsOf += base.synths().first()
             }
             if (notes.isNotEmpty()) {
-                tracks += MelodyTrack(notes.map { Note(it.beat, Voice.Pitch(it.midinote.first()), it.duration, amp(it.amp)) },
-                    jam.lengthBeats, track.gain)
+                tracks += melody(notes.map {
+                    Note(it.beat, Voice.Pitch(it.midinote.first()), it.duration, amp(it.amp))
+                }, track.gain)
                 synthsOf += synthFor(track.name, notes.first().name)
             }
         }
