@@ -1,12 +1,21 @@
 package io.groovebox.audio;
 
+import io.groovebox.model.Drum;
+import io.groovebox.model.MelodyTrack;
+import io.groovebox.model.Note;
+import io.groovebox.model.Song;
+import io.groovebox.model.Voice;
 import io.groovebox.session.DemoJam;
 import io.groovebox.session.Session;
+import io.groovebox.synth.LivePitchSynth;
+import io.groovebox.synth.PitchSynth;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
 import java.nio.file.Path;
 import java.util.Arrays;
+import java.util.List;
+import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -83,6 +92,73 @@ class TrackScopeTest {
             loudest = Math.max(loudest, Math.abs(sum));
         }
         assertTrue(loudest > .05);
+    }
+
+    /** Their sound is one by the time it leaves the synth's effects, so each of them shows the whole of it. */
+    @Test
+    void twoTracksThroughOneSynthAreBothSeen() {
+        var synth = level(.25f);
+        var together = new Song(120, 4, List.of(note(0, 4), note(0, 4)));
+        var windows = windows(together, synth, 60, 0, 1, 2);
+        int last = TrackScope.FRAMES - 1;
+        assertEquals(.5f, windows[2][last], 1e-6f, "the mix");
+        assertEquals(.5f, windows[0][last], 1e-6f);
+        assertEquals(.5f, windows[1][last], 1e-6f);
+        // shown as one, they are the sound once and not twice
+        assertEquals(.5f, windows(together, synth, 60, 0, 2)[0][last], 1e-6f);
+    }
+
+    @Test
+    void aTrackThatIsSilentIsNotSeenForTheOtherOfItsSynth() {
+        // the first is over by beat 1, and the window is of what comes after it
+        var windows = windows(new Song(120, 4, List.of(note(0, .5), note(0, 4))), level(.25f), 80, 0, 1, 2);
+        int last = TrackScope.FRAMES - 1;
+        assertEquals(0, windows[0][last]);
+        assertEquals(.25f, windows[1][last], 1e-6f);
+    }
+
+    private static MelodyTrack note(double beat, double beats) {
+        return new MelodyTrack(List.of(new Note(beat, new Voice.Pitch(60), beats, 1)), 4, 1);
+    }
+
+    private static float[][] windows(Song song, PitchSynth synth, int blocks, int... tracks) {
+        var jam = new AudioEngine.Jam(song, synth);
+        var engine = new AudioEngine(SampleBank.from(Map.of(Drum.KICK, Sample.mono(1))), 44_100, BLOCK, 8);
+        var renderer = engine.liveRenderer(() -> jam, false);
+        var scope = new TrackScope(tracks);
+        renderer.captureTracks(scope);
+        for (int block = 0; block < blocks; block++) renderer.renderNext(new float[BLOCK * 2]);
+        var windows = new float[scope.windows()][TrackScope.FRAMES];
+        assertTrue(scope.copyLatest(windows));
+        return windows;
+    }
+
+    /** A synth played live, whose every voice is {@code level} for as long as its note is. */
+    private static LivePitchSynth level(float level) {
+        return new LivePitchSynth() {
+            @Override
+            public Sample render(int midiNote, int frameCount, int sampleRate) {
+                throw new AssertionError("it is played live");
+            }
+
+            @Override
+            public VoiceSource voice(int midiNote, int heldFrames, int sampleRate) {
+                return new VoiceSource() {
+                    private int frame;
+
+                    @Override
+                    public float next() {
+                        frame++;
+                        return level;
+                    }
+
+                    @Override
+                    public boolean finished() {
+                        return frame >= heldFrames;
+                    }
+                };
+            }
+        };
     }
 
     private static float[] render(Path empty, TrackScope scope) throws Exception {
