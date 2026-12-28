@@ -255,6 +255,9 @@ final class SessionFile {
             if (type == SynthRouting.class && !properties.containsKey(key)) {
                 // a setting the routing gained after the session was saved: as it was before there was one
                 values[i] = fields[i].getAccessor().invoke(SynthRouting.DEFAULT);
+            } else if (type == EffectParams.class && !properties.containsKey(key) && fields[i].getName().equals("pan")) {
+                // sessions saved before a channel could be moved between the ears have it in the middle
+                values[i] = 0.0f;
             } else if (types[i] == SynthRouting.class) {
                 // Older sessions predate the second oscillator and use the original signal path.
                 values[i] = properties.stringPropertyNames().stream().anyMatch(name -> name.startsWith(key + "."))

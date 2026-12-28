@@ -34,6 +34,18 @@ class SessionFileTest {
         assertEquals(1, after.masterGain()); assertFalse(after.masterMuted());
     }
 
+    @Test
+    void sessionsSavedBeforeAChannelCouldBePannedOpenWithItInTheMiddle() throws Exception {
+        Session before = new Session(); DemoJam.startIn(before);
+        before.rows().getFirst().channel().setParams(EffectParams.DRY.withCrush(0.3f).withPan(0.5f));
+        Path file = directory.resolve("old-session.properties"); before.save(file);
+        var properties = SessionFile.readProperties(file);
+        assertTrue(properties.keySet().removeIf(key -> key.toString().endsWith(".pan")));
+        try (var writer = Files.newBufferedWriter(file, StandardCharsets.UTF_8)) { properties.store(writer, "Old version 1 session"); }
+        Session after = new Session(); after.open(file);
+        assertEquals(EffectParams.DRY.withCrush(0.3f), after.rows().getFirst().channel().params());
+    }
+
     @ParameterizedTest
     @ValueSource(strings = {"properties", "yml", "yaml"})
     void theWholeDemoAndEveryInstrumentSettingSurviveARoundTrip(String format) throws Exception {

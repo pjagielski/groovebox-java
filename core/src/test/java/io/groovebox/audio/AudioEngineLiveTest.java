@@ -151,10 +151,117 @@ class AudioEngineLiveTest {
         jam.set(new AudioEngine.Jam(melody, counted));
         render(renderer, 1);
         assertTrue(renderedAhead.await(5, TimeUnit.SECONDS), "both notes rendered while the old loop plays on");
+        settled(renderer);
         float[] rest = render(renderer, 20);
 
         assertEquals(0, renderedInTheBlock.get(), "nothing left to render where the loop starts");
         assertEquals(0.5f, rest[2_100 - 2 * BLOCK], 1e-6f, "and the notes rendered ahead are the ones heard");
+    }
+
+    @Test
+    void aSynthComingInABlockBeforeTheLoopWaitsALoopRatherThanBeingRenderedWhereItStarts()
+            throws InterruptedException {
+        Thread audio = Thread.currentThread();
+        var renderedInTheBlock = new AtomicInteger();
+        var renderedAhead = new CountDownLatch(2);
+        PitchSynth counted = (midiNote, frameCount, sampleRate) -> {
+            if (Thread.currentThread() == audio) {
+                renderedInTheBlock.incrementAndGet();
+            } else {
+                renderedAhead.countDown();
+            }
+            float[] level = new float[frameCount];
+            Arrays.fill(level, 0.5f);
+            return Sample.mono(level);
+        };
+        Song melody = new Song(120, 4, List.of(new MelodyTrack(List.of(
+                new Note(0.0, new Voice.Pitch(60), 0.5, 1.0f),
+                new Note(1.0, new Voice.Pitch(62), 0.5, 1.0f)), 4.0, 1.0f)));
+        var jam = new AtomicReference<>(jam(new Song(120, 4, List.of(new DrumTrack(Drum.KICK, "X...", 0.5f)))));
+        var renderer = engine().liveRenderer(jam::get, false);
+
+        // to frame 1920; the next loop starts at 2000, in the block after
+        render(renderer, 15);
+        jam.set(new AudioEngine.Jam(melody, counted));
+        float[] boundary = render(renderer, 1);
+
+        assertEquals(0, renderedInTheBlock.get(), "nothing rendered in the block that starts the loop");
+        assertEquals(0.5f, boundary[2_000 - 15 * BLOCK], "the loop it came too late for plays the jam before it");
+        assertTrue(renderedAhead.await(5, TimeUnit.SECONDS), "both notes rendered while that loop plays");
+        settled(renderer);
+        // the latch opens inside the render, a moment before the notes go into the cache
+        Thread.sleep(100);
+        float[] rest = render(renderer, 30);
+
+        assertEquals(0, renderedInTheBlock.get(), "nor where the loop after it starts");
+        assertEquals(0.5f, rest[4_100 - 16 * BLOCK], 1e-6f, "which is where the new synth comes in");
+    }
+
+    @Test
+    void aLongerJamWithNotesToRenderStartsAtTheLoopRatherThanRunningOnFromHere() throws InterruptedException {
+        Thread audio = Thread.currentThread();
+        var renderedInTheBlock = new AtomicInteger();
+        var renderedAhead = new CountDownLatch(1);
+        PitchSynth counted = (midiNote, frameCount, sampleRate) -> {
+            if (Thread.currentThread() == audio) {
+                renderedInTheBlock.incrementAndGet();
+            } else {
+                renderedAhead.countDown();
+            }
+            float[] level = new float[frameCount];
+            Arrays.fill(level, 0.5f);
+            return Sample.mono(level);
+        };
+        Song eightBeats = new Song(120, 4, List.of(new MelodyTrack(List.of(
+                new Note(5.0, new Voice.Pitch(60), 0.5, 1.0f)), 8.0, 1.0f)));
+        var jam = new AtomicReference<>(jam(new Song(120, 4, List.of(new DrumTrack(Drum.KICK, "X...", 0.5f)))));
+        var renderer = engine().liveRenderer(jam::get, false);
+
+        render(renderer, 1);
+        jam.set(new AudioEngine.Jam(eightBeats, counted));
+        render(renderer, 1);
+        assertTrue(renderedAhead.await(5, TimeUnit.SECONDS), "its note rendered while the old loop plays on");
+        settled(renderer);
+        Thread.sleep(100);
+        float[] rest = render(renderer, 40);
+
+        assertEquals(0, renderedInTheBlock.get(), "nothing rendered in the audio thread");
+        assertEquals(0.0f, rest[2_500 - 2 * BLOCK], "the loop under way is not run on into the new one's bars");
+        assertEquals(0.5f, rest[4_500 - 2 * BLOCK], 1e-6f, "the new one starts where the old one ends");
+    }
+
+    @Test
+    void drumsComingInABlockBeforeTheLoopAreStillHeardInIt() {
+        var jam = new AtomicReference<>(jam(new Song(120, 4, List.of(new DrumTrack(Drum.KICK, "..X.", 0.5f)))));
+        var renderer = engine().liveRenderer(jam::get, false);
+
+        render(renderer, 15);
+        jam.set(jam(new Song(120, 4, List.of(new DrumTrack(Drum.KICK, "X...", 0.5f)))));
+        float[] boundary = render(renderer, 1);
+
+        assertEquals(0.5f, boundary[2_000 - 15 * BLOCK], "nothing to render, so nothing to wait for");
+    }
+
+    @Test
+    void aSynthComingInLateAndTakenNowIsHeardNowAsBefore() {
+        PitchSynth level = (midiNote, frameCount, sampleRate) -> {
+            float[] frames = new float[frameCount];
+            Arrays.fill(frames, 0.5f);
+            return Sample.mono(frames);
+        };
+        Song melody = new Song(120, 4, List.of(new MelodyTrack(List.of(
+                new Note(0.0, new Voice.Pitch(60), 0.05, 1.0f),
+                new Note(3.9, new Voice.Pitch(62), 0.05, 1.0f)), 4.0, 1.0f)));
+        var jam = new AtomicReference<>(jam(new Song(120, 4, List.of(new DrumTrack(Drum.KICK, "X...", 1.0f)))));
+        var renderer = engine().liveRenderer(jam::get, false);
+
+        render(renderer, 15);
+        jam.set(new AudioEngine.Jam(melody, level));
+        renderer.takeNow();
+        float[] boundary = render(renderer, 1);
+
+        assertEquals(0.5f, boundary[1_960 - 15 * BLOCK], 1e-6f, "asked for now, in the loop under way");
+        assertEquals(0.5f, boundary[2_010 - 15 * BLOCK], 1e-6f, "and the loop after it is the new jam too");
     }
 
     @Test
@@ -1511,6 +1618,17 @@ class AudioEngineLiveTest {
         return sent;
     }
 
+    /**
+     * Waits until the preparing thread is done: a synth counts a note as rendered when it starts
+     * it, and the note is in the cache, for the audio thread to find, only once it has finished.
+     */
+    private static void settled(AudioEngine.LiveRenderer renderer) throws InterruptedException {
+        long until = System.nanoTime() + TimeUnit.SECONDS.toNanos(5);
+        while (renderer.preparingAhead() && System.nanoTime() < until) {
+            Thread.sleep(1);
+        }
+    }
+
     private static float[] render(AudioEngine.LiveRenderer renderer, int blocks) {
         float[] left = new float[blocks * BLOCK];
         float[] mix = new float[BLOCK * 2];
@@ -1521,5 +1639,26 @@ class AudioEngineLiveTest {
             }
         }
         return left;
+    }
+
+    @Test
+    void notesRenderedWholeAreLetGoOfOnceNoJamAtHandPlaysThem() throws InterruptedException {
+        PitchSynth level = (midiNote, frameCount, sampleRate) -> {
+            float[] frames = new float[frameCount];
+            Arrays.fill(frames, 0.5f);
+            return Sample.mono(frames);
+        };
+        var jam = new AtomicReference<AudioEngine.Jam>();
+        var renderer = engine().liveRenderer(jam::get, false);
+        for (int pitch = 40; pitch < 60; pitch++) {
+            jam.set(new AudioEngine.Jam(new Song(120, 4, List.of(new MelodyTrack(List.of(
+                    new Note(0.0, new Voice.Pitch(pitch), 0.5, 1.0f),
+                    new Note(1.0, new Voice.Pitch(pitch), 0.25, 1.0f)), 4.0, 1.0f))), level));
+            // two loops of 2000 frames and a little, so each jam has been played before the next comes in
+            float[] heard = render(renderer, 33);
+            settled(renderer);
+            assertTrue(heard[heard.length - 1] >= 0 && renderer.rendersKept() <= 6,
+                    renderer.rendersKept() + " kept, and three jams at most are at hand with two notes each");
+        }
     }
 }

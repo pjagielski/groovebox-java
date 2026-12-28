@@ -19,4 +19,12 @@ public interface PitchSynth {
     default Sample render(int midiNote, int frameCount, int sampleRate, Glide glide) {
         return render(midiNote, frameCount, sampleRate);
     }
+
+    /**
+     * Whether the note is a kick, which the sidechain ducks to as it does to the kit's: so it can be
+     * when what is played by the note is a recording of one. No note of a real synth is.
+     */
+    default boolean kicks(int midiNote) {
+        return false;
+    }
 }
