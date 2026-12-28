@@ -95,6 +95,56 @@ class FillsTest {
         assertEquals(List.of(2.0, 2.5), clicks(render(renderer, 2 + 1)).subList(0, 2));
     }
 
+    @Test
+    void aBeatRepeatBetweenTwoStepsOfItsGridRepeatsNothingFromBeforeIt() {
+        Fills fills = new Fills();
+        fills.set(List.of(new Fill(Fill.Kind.BEAT_REPEAT, 1, 1.5, 2, 4)));
+        // the hit on 1 comes before the fill, whose slice is from 1.5 to 2.5
+        var renderer = renderer(new AtomicReference<>(jam(fills, 0, 1, 1.75)));
+        assertEquals(List.of(0.0, 1.0, 1.75, 2.75), clicks(render(renderer, 4)));
+    }
+
+    @Test
+    void aFillLongerThanItsLoopLetsTheNextOneBegin() {
+        // it comes round every eight beats, in a loop of four, and has a beat left where that ends
+        Fills stutter = new Fills();
+        stutter.set(List.of(new Fill(Fill.Kind.STUTTER, 4, 3, 2, 8)));
+        assertEquals(List.of(0.0, 3.0, 3.25, 3.5, 3.75, 4.0, 7.0),
+                clicks(render(renderer(new AtomicReference<>(jam(stutter))), 8)).subList(0, 7));
+        // the slice from 3 to 3.5, whose hit is not on the beat the next loop begins with
+        Fills repeat = new Fills();
+        repeat.set(List.of(new Fill(Fill.Kind.BEAT_REPEAT, 2, 3, 2, 8)));
+        assertEquals(List.of(0.0, 3.25, 3.75, 4.0, 7.25),
+                clicks(render(renderer(new AtomicReference<>(jam(repeat, 0, 3.25))), 8)).subList(0, 5));
+    }
+
+    @Test
+    void aStutterTakenOutWhileItIsHeardLetsGo() {
+        Fills fills = new Fills();
+        fills.set(List.of(new Fill(Fill.Kind.STUTTER, 4, 1, 3, 4)));
+        var renderer = renderer(new AtomicReference<>(jam(fills, 0, 1, 2, 3)));
+        assertEquals(List.of(0.0, 1.0, 1.25, 1.5, 1.75), clicks(render(renderer, 2)));
+        fills.set(List.of());
+        assertEquals(List.of(0.0, 1.0), clicks(render(renderer, 2)), "beats 2 and 3 as they are");
+    }
+
+    @Test
+    void aStutterHeldByHandIsNoFillsToEnd() {
+        Fills fills = new Fills();
+        fills.set(List.of(new Fill(Fill.Kind.STUTTER, 2, 2, 1, 4)));
+        var renderer = renderer(new AtomicReference<>(jam(fills, 0, 1, 2, 3)));
+        render(renderer, 1);
+        renderer.stutterBeats(1);
+        // the beat before, from 0 to 1, held over the fill on 2 and past its end
+        float[] held = render(renderer, 3);
+        assertEquals(List.of(0.0, 1.0, 2.0), clicks(held));
+        fills.set(List.of());
+        // nor by taking it out: the hits of the next loop are still not heard, as they would be off the grid of these
+        assertEquals(1, clicks(render(renderer, 1)).size());
+        renderer.cancelStutter();
+        assertEquals(1, clicks(render(renderer, 1)).size(), "and a hand lets go of it");
+    }
+
     // the beats of each of two loops that a click is heard on
     private static List<List<Double>> beats(Fill.Kind kind, double times, double at, double length) {
         Fills fills = new Fills();
