@@ -231,6 +231,31 @@ class AudioEngineLiveTest {
     }
 
     @Test
+    void aLoopRunOnJustBeforeItsEndHasTimeAgainForASynthToComeIn() throws InterruptedException {
+        PitchSynth level = (midiNote, frameCount, sampleRate) -> {
+            float[] frames = new float[frameCount];
+            Arrays.fill(frames, 0.25f);
+            return Sample.mono(frames);
+        };
+        var jam = new AtomicReference<>(jam(new Song(120, 4, List.of(new DrumTrack(Drum.KICK, "X...", 0.5f)))));
+        var renderer = engine().liveRenderer(jam::get, false);
+
+        // to frame 1792: the loop that starts at 2000 is settled on
+        render(renderer, 14);
+        jam.set(jam(new Song(120, 4, List.of(new MelodyTrack(
+                List.of(new Note(0.0, Drum.KICK, 0.25, 0.5f)), 8.0, 1.0f)))));
+        // to 2432, and the loop now ends at 4000
+        render(renderer, 5);
+        jam.set(new AudioEngine.Jam(new Song(120, 4, List.of(new MelodyTrack(List.of(
+                new Note(0.0, new Voice.Pitch(60), 1.0, 1.0f)), 4.0, 1.0f))), level));
+        render(renderer, 1);
+        settled(renderer);
+        float[] rest = render(renderer, 15);
+
+        assertEquals(0.25f, rest[4_100 - 20 * BLOCK], 1e-6f, "the synth, and not the first jam once more");
+    }
+
+    @Test
     void drumsComingInABlockBeforeTheLoopAreStillHeardInIt() {
         var jam = new AtomicReference<>(jam(new Song(120, 4, List.of(new DrumTrack(Drum.KICK, "..X.", 0.5f)))));
         var renderer = engine().liveRenderer(jam::get, false);
@@ -1260,6 +1285,28 @@ class AudioEngineLiveTest {
         // a block is 128 frames; the tenth of them is well inside the loop
         assertEquals(0.5f, mix[10 * 2], 1e-4f, "one ear");
         assertEquals(-0.5f, mix[10 * 2 + 1], 1e-4f, "and the other, as they were recorded");
+    }
+
+    @Test
+    void aStereoSampleKeepsItsTwoChannelsToo() {
+        float[] right = new float[500];
+        Arrays.fill(right, 0.5f);
+        PitchSynth oneEar = (midiNote, frameCount, sampleRate) -> Sample.stereo(new float[500], right);
+        Song song = new Song(120, 4, List.of(new MelodyTrack(List.of(
+                new Note(0.0, new Voice.Pitch(60), 1.0, 1.0f)), 4.0, 1.0f)));
+        var renderer = engine().liveRenderer(() -> new AudioEngine.Jam(song, oneEar), false);
+        var scope = new TrackScope(0, 1);
+        renderer.captureTracks(scope);
+
+        float[] mix = new float[BLOCK * 2];
+        renderer.renderNext(mix);
+
+        assertEquals(0.0f, mix[10 * 2], "nothing in the left ear");
+        assertEquals(0.5f, mix[10 * 2 + 1], 1e-6f, "as nothing was rendered for it");
+        assertEquals(0.5f, renderer.levels().track(0), 1e-6f, "and it is measured as it is heard");
+        float[][] windows = new float[2][TrackScope.FRAMES];
+        assertTrue(scope.copyLatest(windows));
+        assertEquals(0.25f, windows[0][TrackScope.FRAMES - 1], 1e-6f);
     }
 
     @Test
