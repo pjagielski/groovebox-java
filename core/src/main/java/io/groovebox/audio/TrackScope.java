@@ -5,7 +5,9 @@ import java.lang.invoke.VarHandle;
 /**
  * Hands the last moments of each track, and of the mix they make, from the render thread to one
  * display thread, long enough to tell the low notes apart. A track is here as it is heard, after its
- * gain and its effects and with their tails, and in mono, which is how low sounds meet.
+ * gain and its effects and with their tails, and in mono, which is how low sounds meet. Tracks that
+ * play through one synth are mixed before its effects, so each of them is here as all of that synth's
+ * sound for as long as it plays.
  *
  * <p>Each has a ring the renderer goes on writing round, so it never waits and never copies more than
  * the block it made; a display that was held up for so long that the ring came round reads again.
@@ -34,6 +36,14 @@ public final class TrackScope {
 
     /** How many windows {@link #copyLatest} fills: one for each track, and one for the mix. */
     public int windows() { return rings.length; }
+
+    /** The track after the ones shown together with {@code track}, or just the next if it is not shown. */
+    int after(int track) {
+        for (int i = 1; i < boundaries.length; i++) {
+            if (track >= boundaries[i - 1] && track < boundaries[i]) return boundaries[i];
+        }
+        return track + 1;
+    }
 
     /** Takes a block of what the tracks sound like, in {@code heard}, and of the {@code mix}. */
     void accept(LevelMeters heard, float[] mix) {
