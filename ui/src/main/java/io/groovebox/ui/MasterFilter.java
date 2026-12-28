@@ -10,4 +10,7 @@ public interface MasterFilter {
 
     /** Turns the filter on if it is off, and off if it is on. */
     void toggle();
+
+    /** What the switch does, as its tooltip says it. */
+    String tells();
 }

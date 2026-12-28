@@ -1,4 +1,4 @@
-#master-scope .toggle-button, #engine-view .button, #engine-view .toggle-button,
+#master-scope .toggle-button, #track-spectrum .toggle-button, #scope-ways .toggle-button, #engine-view .button, #engine-view .toggle-button,
 #engine-controls .button, #engine-controls .toggle-button {
     -fx-background-color: #e1dfd5;
     -fx-text-fill: #34372f;
@@ -7,19 +7,19 @@
     -fx-font-size: 12px;
     -fx-cursor: hand;
 }
-#master-scope .toggle-button:hover, #engine-view .button:hover, #engine-view .toggle-button:hover,
+#master-scope .toggle-button:hover, #track-spectrum .toggle-button:hover, #scope-ways .toggle-button:hover, #engine-view .button:hover, #engine-view .toggle-button:hover,
 #engine-controls .toggle-button:hover { -fx-background-color: #d3d1c7; }
-#master-scope .toggle-button:focused, #engine-view .button:focused, #engine-view .toggle-button:focused,
+#master-scope .toggle-button:focused, #track-spectrum .toggle-button:focused, #scope-ways .toggle-button:focused, #engine-view .button:focused, #engine-view .toggle-button:focused,
 #engine-controls .button:focused, #engine-controls .toggle-button:focused {
     -fx-border-color: #b94a20;
     -fx-border-insets: -2;
     -fx-border-radius: 7;
 }
-#master-scope #scope-freeze:selected {
+#master-scope #scope-freeze:selected, #track-spectrum #spectrum-freeze:selected {
     -fx-background-color: #fac59e;
     -fx-text-fill: #803010;
 }
-#master-scope .toggle-button:selected, #engine-controls .toggle-button:selected, #engine-view #engine-java:selected {
+#master-scope .toggle-button:selected, #track-spectrum .toggle-button:selected, #scope-ways .toggle-button:selected, #engine-controls .toggle-button:selected, #engine-view #engine-java:selected {
     -fx-background-color: #226956;
     -fx-text-fill: white;
 }

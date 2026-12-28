@@ -72,6 +72,8 @@ public final class ScopeView extends MonitorCanvas {
         node.getStylesheets().add(ScopeView.class.getResource("engine.css").toExternalForm());
         StackPane.setAlignment(controls, Pos.TOP_RIGHT);
         updateState();
+        // a canvas made wider is blank until it is drawn again: the studio fits the scope to its window
+        widthProperty().addListener(wider -> draw());
     }
 
     public StackPane node() { return node; }
