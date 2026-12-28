@@ -49,9 +49,11 @@ Gradle modules, from the bottom up; dependencies run one way only:
 - `box` is the groovebox app, its packaging, the film, the shots and the reel. Its tasks start
   the box in the root folder, where it looks for `samples` and `loops`.
 - `live-dsl`, `live-engine`, `live-host` and `studio` are the Kotlin live-coding studio.
-  `live-dsl` is its language; the others are empty but for the contracts and their fakes.
+  `live-dsl` is its language, `live-engine` plays a jam on the engine and `live-host` compiles
+  scripts; `studio`, the window, is still empty.
 - `bench` measures dropouts while scripts recompile. It never runs in `test`: run
-  `./gradlew -Ppunkt :bench:bench` or `:bench:benchAll` (see `bench/README.md`).
+  `./gradlew :bench:benchAll --args="--prewarm --only zgc-8"` (see `bench/README.md`); it plays to
+  the audio device at a gain of 0, so nothing is heard.
 
 Packages under `io.groovebox`, from the bottom up:
 

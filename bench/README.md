@@ -4,8 +4,7 @@ The harness behind the numbers in [the plan](../docs/plans/kotlin-live.md). It p
 groovebox engine while a script host recompiles a script again and again in the same JVM, and
 reports what that did to the output device: the compile times, the lowest the device's queue
 got, the longest block, whether the device fell behind the wall clock (an audible dropout), and,
-from `-Xlog:safepoint`, the JVM's pauses. Phase 2 runs it to show the studio brought no dropouts
-back.
+from `-Xlog:safepoint`, the JVM's pauses. It is how a change shows that it brought no dropouts back.
 
 It plays to the default audio device, silently: the master gain is 0, so everything is rendered
 and nothing is heard. It needs a device all the same, which is why it is never part of `test` or
@@ -15,15 +14,16 @@ and nothing is heard. It needs a device all the same, which is why it is never p
 
 From the root, with JDK 25:
 
-    ./gradlew -Ppunkt :bench:bench                    # one run, 30 recompiles, about 75 s
-    ./gradlew -Ppunkt :bench:bench --args="--buffer TWO_BLOCKS --reloads 10"
-    ./gradlew -Ppunkt :bench:bench -PbenchJvm="-XX:+UseZGC -Xlog:safepoint:file=build/zgc.log"
-    ./gradlew -Ppunkt :bench:benchAll                 # every configuration below, about 8 min
-    ./gradlew -Ppunkt :bench:benchAll --args="--prewarm --only zgc-8,zgc-2"
+    ./gradlew :bench:benchAll --args="--prewarm --only zgc-8"   # as the studio is launched, 80 s
+    ./gradlew :bench:benchAll --args="--prewarm"                # every configuration below, about 8 min
+    ./gradlew :bench:bench --args="--prewarm --buffer TWO_BLOCKS --reloads 10"
+    ./gradlew :bench:bench -PbenchJvm="-XX:+UseZGC -Xlog:safepoint:file=build/zgc.log"
+    ./gradlew -Ppunkt :bench:bench --args="--host punkt"        # punkt's compiler, as first measured
 
-`-Ppunkt` builds punkt in, from `../punkt` beside the root; `-Ppunkt=<dir>` finds it elsewhere.
-Without it the bench is built without punkt and compiles nothing (`--host fake`), which measures
-the engine alone.
+A run measures the studio's own compiler and engine unless it is told otherwise. Give it
+`--prewarm`: the live engine plays the script alone, so before the first recompile there is nothing
+to take a baseline of. `--host fake --engine bench` compiles nothing, which measures the engine
+alone. `-Ppunkt` builds punkt in, from `../punkt` beside the root; `-Ppunkt=<dir>` finds it elsewhere.
 
 `benchAll` runs each configuration in a JVM of its own, writes its output and safepoint log to
 `bench/build/bench/results` (`results-prewarm` with `--prewarm`), and sums them up in
@@ -36,9 +36,9 @@ Options of a run:
 
 | Option | Default | |
 |---|---|---|
-| `--host punkt\|fake\|<class>` | `punkt` when built in, else `fake` | what compiles the script |
-| `--engine bench\|<class>` | `bench` | what plays it |
-| `--script <file>` | `scripts/punkt.kts` | its `val variant = 0` is changed on each recompile |
+| `--host live\|punkt\|fake\|<class>` | `live` | what compiles the script |
+| `--engine live\|bench\|<class>` | `live` with the live host, else `bench` | what plays it |
+| `--script <file>` | `scripts/live.live.kts`, or `scripts/punkt.kts` | its `val variant = 0` is changed on each recompile |
 | `--buffer EIGHT_BLOCKS\|FOUR_BLOCKS\|TWO_BLOCKS` | `EIGHT_BLOCKS` (93 ms) | the output line's buffer |
 | `--reloads N` | 30 | recompiles |
 | `--baseline s` | 15 | playing with nothing compiling, before the recompiles |
@@ -52,6 +52,11 @@ Options of a run:
 The harness knows the host and the engine only by the contracts of phase 0, `ScriptHost` and
 `LiveEngine`, so what it measures is chosen by name:
 
+- `--host live` is the studio's `KotlinScriptHost` and `--engine live` its `GrooveboxLiveEngine`,
+  at a master gain of 0. Its script, `scripts/live.live.kts`, is heavier than any of the examples:
+  a kit, a pad of seven saws a note, a bass, an acid line on an LFO, a lead and a piano, with
+  echoes and reverbs of their own. Each recompile changes notes of a live synth, notes that are
+  rendered whole and a knob.
 - `--host punkt` is `PunktScriptHost` (in `src/punkt`, compiled only with `-Ppunkt`): punkt's own
   `executeScript` with one scripting host for the run. It makes a `LiveJam` of the script's notes:
   a `drums` track of the samples and a track for each synth.
@@ -59,11 +64,70 @@ The harness knows the host and the engine only by the contracts of phase 0, `Scr
   with the script's tracks repeated at DemoJam's tempo to fill the loop. Synths are the box's (`tr808` is `sub`,
   `tb303` is `acid`), one per track, kept from jam to jam.
 - Any other name is the class name of an implementation with a public no-argument constructor.
-  When live-host and live-engine have real ones, `--host <class> --engine <class> --script
-  <a .live.kts>` measures them. A preset for them is one line in `Choices`. The real engine plays
-  only the script, not DemoJam, so its script should carry a jam's load itself.
 
 ## What it found
+
+### 2026-12-22, the studio's own compiler and engine
+
+The same machine, Temurin 25, the live preset with `--prewarm`, 30 recompiles every 1.5 s after a
+15 s baseline. No run dropped out.
+
+| Run | Compile first / median / max | Lowest queue | Longest block | Lag | Pauses >1 / >5 ms | Longest pause |
+|---|---|---|---|---|---|---|
+| zgc-8, as the studio runs | 605 / 230 / 605 ms | 62.9 (62.9) ms | 9.9 ms | 1.1 ms | 0 / 0 | 0.3 ms |
+| g1-8 | 559 / 219 / 559 ms | 45.6 (62.9) ms | 23.9 ms | 7.4 ms | 55 / 47 | 20.4 ms, G1 young |
+| zgc-2 | 567 / 242 / 567 ms | 11.2 (13.2) ms | 10.7 ms | 6.0 ms | 0 / 0 | 0.3 ms |
+| zgc-8, `still` with every track on | 692 / 383 / 692 ms | 62.9 (62.9) ms | 6.0 ms | 5.0 ms | 0 / 0 | 0.3 ms |
+
+The last is `examples/still.live.kts`, which reads its recordings from the disk, over 20 recompiles.
+
+The studio's window was measured apart, by a harness that is not in the build: the same heavy script
+in the studio itself, under ZGC with eight blocks, evaluated 30 times by its button with a pad's
+fader in the hand every other time. It played on the film's silent output, which takes sound at the
+pace of a device and is not one.
+
+| Page | Lowest queue | Longest block | Lag | Frames, median / p95 / longest |
+|---|---|---|---|---|
+| Score | 62.2 (78.3) ms | 26.2 ms | 0 ms | 6.9 / 14.5 / 67 ms |
+| Spectrum | 52.6 (75.2) ms | 26.2 ms | 0 ms | 7.3 / 15.4 / 56 ms |
+
+- The compiler and the engine leave the queue where it was with nothing compiling.
+- The window costs up to 23 ms of the queue, which leaves more than half of the 93 ms. A block took
+  up to 26 ms beside it, which is longer than two blocks last: two blocks hold for the engine alone
+  and are not to be offered in the studio.
+- A frame is late now and then as a script comes in, and the sound is not.
+
+### 2026-12-24, with completion beside it
+
+`zgc-8`, the studio's own host and engine on `live.live.kts`, thirty evaluations a second apart, and
+the host asked what follows a dot every 300 ms all the while: 95 questions, no failure. The queue was 62.9 ms at
+its lowest, the longest block 8.4 ms, and there was no dropout. The host for it was a throwaway.
+
+In the first seconds, while the completion warms up, the queue went down to 26.4 ms, with no dropout either.
+
+### 2026-12-25, the audio thread's priority
+
+On Windows 11 with IntelliJ's JBR, ZGC and eight blocks, a block now and then took 25–48 ms with the
+audio thread on a CPU for none of it: at the usual priority it waits for a core behind the JIT's
+threads, the collector's and the compiler. No pause of the JVM was longer than 3 ms. It renders at
+the top priority since.
+
+| Script | Priority | Recompiles | Lowest queue | Longest block |
+|---|---|---|---|---|
+| `live.live.kts` | usual | 20 | 38.9 (55.9) ms | 47.7 ms |
+| `live.live.kts` | top | 20 | 53.5 (53.7) ms | 11.3 ms |
+| a heavier one, not kept | usual | 30, not prewarmed | **0.0** ms, three times | 99.6 ms |
+| the same | top | 30 | 50.0 (53.6) ms | 21.2 ms |
+
+Of five more runs of the heavier one at the top priority, 25 recompiles each, four kept 37 ms or more
+queued. In the fifth the device reported an empty queue for some milliseconds as its clock leapt,
+with no long block. That was before the bench could tell such a report from a dropout, so it is
+not settled.
+
+To read a bad run: a `spike` is a block longer than two blocks last, with how much of that the
+audio thread was on a CPU. Near none, it was kept waiting; near all, the work was slow. A `low
+queue` with a short gap between blocks is the device misreporting, as a queue of several blocks
+cannot run dry while blocks keep coming. Those just after Play are the queue filling.
 
 ### 2026-12-21, the harness outside the build
 
