@@ -1,6 +1,7 @@
 package io.groovebox.live.melody
 
 import io.groovebox.live.pattern.Mini
+import io.groovebox.live.pattern.Rests
 import io.groovebox.live.pattern.Step
 import io.groovebox.live.pattern.StepSequence
 import io.groovebox.live.pattern.TimeVarMidiNote
@@ -26,13 +27,26 @@ class Line internal constructor(private val mini: Mini, private val beats: Doubl
     fun over(chords: List<ChordSymbol?>, from: Int = C, beats: Number = 4): StepSequence {
         require(chords.isNotEmpty()) { "A line needs a chord at least to be over" }
         val each = beats.toDouble()
+        require(each.isFinite() && each > 0) { "A chord needs a positive length: $beats" }
         fun chord(word: Word) = chords[floor(word.beat / each + EPSILON).toInt() % chords.size]
         val words = mini.words(this.beats)
-        // a line whose every note falls in a silent bar would be searched for a note for ever
-        val round = mini.size * this.beats * chords.size * each
-        if (words.takeWhile { it.beat < round }.none { chord(it) != null }) return emptySequence()
-        return words.mapNotNull { word ->
-            chord(word)?.let { step(word, it.tone(word.value.toInt(), from), it.written) }
+        if (chords.all { it == null }) return emptySequence()
+        // Even without a loop length, we can give up once line and chords have both
+        // come round to the start together without a single note sounding.
+        val round = commonPeriod(mini.size * this.beats, chords.size * each)
+        return sequence {
+            val rests = Rests()
+            var silent = true
+            for (word in words) {
+                if (silent && word.beat >= round) break
+                val chord = chord(word)
+                if (chord == null) {
+                    if (rests.endLoop(word.beat)) break
+                } else {
+                    silent = false
+                    yield(step(word, chord.tone(word.value.toInt(), from), chord.written))
+                }
+            }
         }
     }
 
@@ -44,6 +58,17 @@ class Line internal constructor(private val mini: Mini, private val beats: Doubl
 
     private companion object {
         const val EPSILON = 1e-9
+
+        fun commonPeriod(line: Double, chords: Double): Double {
+            var a = line
+            var b = chords
+            while (b > EPSILON * minOf(line, chords)) {
+                val remainder = a % b
+                a = b
+                b = remainder
+            }
+            return line * kotlin.math.round(chords / a)
+        }
     }
 }
 

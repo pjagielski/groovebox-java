@@ -47,10 +47,12 @@ data class LiveJam(
 
     /** The knobs the script made with `knob(…)` that a param or a gain came from, one for each place it did. */
     fun knobs(): List<KnobNumber> {
-        fun Map<String, Value>.knobs() = values.mapNotNull { (it as? Value.Fixed)?.value as? KnobNumber }
+        fun Map<String, Value>.knobs() = values.flatMap {
+            ((it as? Value.Fixed)?.value as? KnobNumber)?.knobs().orEmpty()
+        }
         fun FXMap.knobs() = values.flatMap { it.params.knobs() }
         return tracks.flatMap { track ->
-            listOfNotNull(track.gainKnob) + track.fxs.knobs() + track.notes.flatMap { note ->
+            track.gainKnob?.knobs().orEmpty() + track.fxs.knobs() + track.notes.flatMap { note ->
                 (note as? WithParams<*>)?.params?.knobs().orEmpty() + (note as? WithFX<*>)?.fxs?.knobs().orEmpty()
             }
         } + master.knobs()

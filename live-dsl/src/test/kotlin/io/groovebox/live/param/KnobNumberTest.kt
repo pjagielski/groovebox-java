@@ -12,6 +12,47 @@ import org.junit.jupiter.api.Test
 
 class KnobNumberTest {
     @Test
+    fun aScriptCanStillCopyAScaledKnobWithANewSetting() {
+        val scaled = knob("open", 800, 200..4000) * 2
+        assertEquals(2000.0, scaled.copy(at = 1000.0).toDouble())
+        assertEquals(4000.0, (scaled + scaled).copy(at = 1000.0).toDouble())
+    }
+
+    @Test
+    fun aParamRemembersBothKnobsInItsSum() {
+        val a = knob("a", 2, 1..10)
+        val b = knob("b", 3, 1..10)
+        val made = jam { track("lead") { hpf(a + b) } }
+        assertEquals(listOf("a", "b"), made.knobs().map { it.name })
+    }
+
+    @Test
+    fun aKnobTurnsEverywhereItOccursInAnExpression() {
+        val a = knob("a", 2, 1..10)
+        assertEquals(10.0, (a + a).turned(5).toDouble())
+        assertEquals(25.0, (a * a).turned(5).toDouble())
+    }
+
+    @Test
+    fun eitherKnobCanTurnInACalculatedGain() {
+        val a = knob("a", 2, 1..10)
+        val b = knob("b", 3, 1..10)
+        val made = jam { track("lead") { gain = (a * b - a) / b * 0.5 } }
+        val gain = made.tracks.single().gainKnob!!
+        assertEquals(listOf("a", "b"), made.knobs().map { it.name })
+        assertEquals(0.75, gain.turned("b", 4).toDouble())
+        assertEquals(1.5, gain.turned("b", 4).turned("a", 4).toDouble())
+        assertEquals((a * b - a) / b * 0.5, gain)
+    }
+
+    @Test
+    fun differentDefinitionsOfOneKnobInASumAreRefused() {
+        assertRefused("Two knobs are called open") {
+            jam { track("lead") { gain = knob("open", 1, 0..5) + knob("open", 2, 0..5) } }
+        }
+    }
+
+    @Test
     fun aNumberWorkedOutFromAKnobTurnsWithIt() {
         val open = knob("open", 800, 200..4000)
         assertEquals(800, open.toInt())

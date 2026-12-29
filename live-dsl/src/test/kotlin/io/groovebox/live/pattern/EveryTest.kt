@@ -13,6 +13,22 @@ class EveryTest {
     val scale = Scale(C, major)
 
     @Test
+    fun aStepMovedIntoTheLoopStillSounds() {
+        val notes = scale.phrase(degrees(repeat(0)), repeat(1.0), at = 1.0)
+            .all({ it.copy(beat = it.beat - 1) }).synth("lead").beats(2)
+        assertEquals(listOf(0.0, 1.0), notes.map { it.beat })
+    }
+
+    @Test
+    fun restsAtTheEndOfAnEndlessPhraseStillReachTheEndOfTheLoop() {
+        val durations = repeat(1).onEachIndexed { index, _ -> check(index <= 8) { "Read past the loop" } }
+        val steps = durations.phrase()
+        val notes = steps.all(Step::rest, from = 2).sample(kick).beats(8)
+        assertEquals(listOf(0.0, 1.0), notes.map { it.beat })
+        assertEquals(emptyList<Sample>(), steps.every(1, Step::rest).sample(kick).beats(8))
+    }
+
+    @Test
     fun shouldProcessNoteWithEvery() {
         val phrase = scale.phrase(
             degrees(repeat(0)), repeat(1.0)

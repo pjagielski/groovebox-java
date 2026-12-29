@@ -2,7 +2,6 @@ package io.groovebox.live.melody
 
 import io.groovebox.live.pattern.TimeVar
 import io.groovebox.live.pattern.TimeVarMidiNote
-import io.groovebox.live.pattern.fromTheTop
 import io.groovebox.live.pattern.mapPlaced
 
 /** Degrees of a scale sounded together: one for a note, several for a chord. */
@@ -42,20 +41,17 @@ fun List<Chord?>.toDegreesList(): List<Degrees?> = this.map { it?.degrees()?.let
 
 /** Degrees that change from bar to bar, the n-th bar taking the next value of the n-th sequence. */
 @JvmName("timevarsDegrees")
-fun timevars(vararg degrees: Sequence<Int?>): Sequence<TimeVarDegrees?> = fromTheTop {
-    val iterators = degrees.map { seq -> seq.iterator() }
-    generateSequence {
-        val nextDegrees = iterators.map { it.next() }.map { it.toDegrees() }
-        TimeVarDegrees(nextDegrees)
-    }
-}
+fun timevars(vararg degrees: Sequence<Int?>): Sequence<TimeVarDegrees?> =
+    changing(degrees.map { bar -> bar.map { it.toDegrees() } })
 
 /** Chords that change from bar to bar, the n-th bar taking the next value of the n-th sequence. */
 @JvmName("timevarsChords")
-fun timevars(vararg chords: Sequence<Chord?>): Sequence<TimeVarDegrees?> = fromTheTop {
-    val iterators = chords.map { seq -> seq.iterator() }
-    generateSequence {
-        val nextChords = iterators.map { it.next() }
-        TimeVarDegrees(nextChords.toDegreesList())
+fun timevars(vararg chords: Sequence<Chord?>): Sequence<TimeVarDegrees?> =
+    changing(chords.map { it.toDegrees() })
+
+private fun changing(bars: List<Sequence<Degrees?>>): Sequence<TimeVarDegrees> = sequence {
+    val parts = bars.map { it.iterator() }
+    while (parts.isNotEmpty() && parts.all { it.hasNext() }) {
+        yield(TimeVarDegrees(parts.map { it.next() }))
     }
 }

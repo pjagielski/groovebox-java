@@ -14,6 +14,12 @@ import java.time.Duration
 
 class MiniTest {
     @Test
+    fun aLineCanFirstMeetAChordAfterAFractionalBarOfRest() {
+        val notes = line("0", beats = 0.5).over(progression("- C"), beats = 0.5).synth("lead").beats(2)
+        assertEquals(listOf(0.5, 1.5), notes.map { it.beat })
+    }
+
+    @Test
     fun aPatternOfDrumsIsABarOverAndOverUnderTheBoxsShortNames() {
         assertEquals(
             listOf(Sample(0.0, 1.0, "kick"), Sample(2.0, 1.0, "snare"), Sample(4.0, 1.0, "kick"), Sample(6.0, 1.0, "snare")),

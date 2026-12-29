@@ -6,6 +6,12 @@ import org.junit.jupiter.api.Test
 class PatternTest {
 
     @Test
+    fun aNullDurationEndsThePhrase() {
+        val steps = sequenceOf(1, null, 2).phrase()
+        assertEquals(listOf(Step(0.0, 1.0)), steps.toList())
+    }
+
+    @Test
     fun shouldCreatePhrase() {
         val phrase = repeat(1).phrase().take(8)
 

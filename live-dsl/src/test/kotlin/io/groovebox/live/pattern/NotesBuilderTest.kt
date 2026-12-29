@@ -15,6 +15,15 @@ import org.junit.jupiter.api.Test
 
 class NotesBuilderTest {
 
+    @Test
+    fun notesWrittenOutOfOrderAreCutToTheFinalLoopLength() {
+        val notes = patterns(1) {
+            +listOf(Sample(5.0, 1.0, "a"), Sample(1.0, 1.0, "b"), Sample(0.0, 1.0, "c"))
+            beats = 4
+        }
+        assertEquals(listOf(0.0, 1.0), notes.map { it.beat })
+    }
+
     private fun List<Note>.inBar(bar: Int) = map { Triple(it.beat, it.duration, it.computeForBar(bar)) }
 
     private fun assertContainsAll(expected: List<Triple<Double, Double, Int?>>, actual: List<Triple<Double, Double, Int?>>) =

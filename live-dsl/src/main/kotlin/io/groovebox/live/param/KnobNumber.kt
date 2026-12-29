@@ -23,24 +23,75 @@ fun <T> knob(name: String, value: Number, range: ClosedRange<T>): KnobNumber whe
 }
 
 /**
- * What [knob] gives: a number that remembers which knob it came from, so the engine can turn it where
- * it went. The knob stands at [at], between [min] and [max], and the number is that taken [times]
- * and [plus] so much more, so `bright * 2` turns with the knob as well.
+ * A number that remembers the knobs it came from. A calculation with constants needs only
+ * a factor and an offset. With another knob we keep both sides so either one can still turn.
+ * [name], [at], [min] and [max] describe the first knob in the expression.
  */
-data class KnobNumber(
+@ConsistentCopyVisibility
+data class KnobNumber private constructor(
     val name: String, val at: Double, val min: Double, val max: Double,
-    private val times: Double = 1.0, private val plus: Double = 0.0,
+    private val times: Double, private val plus: Double, private val calculation: Calculation?,
 ) : Number() {
-    /** The same number with its knob at [to]. */
-    fun turned(to: Number) = copy(at = to.toDouble())
+    constructor(name: String, at: Double, min: Double, max: Double, times: Double = 1.0, plus: Double = 0.0) :
+        this(name, at, min, max, times, plus, null)
 
-    operator fun times(by: Number) = copy(times = times * by.toDouble(), plus = plus * by.toDouble())
-    operator fun div(by: Number) = copy(times = times / by.toDouble(), plus = plus / by.toDouble())
-    operator fun plus(more: Number) = copy(plus = plus + more.toDouble())
-    operator fun minus(less: Number) = copy(plus = plus - less.toDouble())
+    private enum class Op { TIMES, DIV, PLUS, MINUS }
+
+    private data class Calculation(val left: KnobNumber, val op: Op, val right: KnobNumber) {
+        fun value(): Double = when (op) {
+            Op.TIMES -> left.toDouble() * right.toDouble()
+            Op.DIV -> left.toDouble() / right.toDouble()
+            Op.PLUS -> left.toDouble() + right.toDouble()
+            Op.MINUS -> left.toDouble() - right.toDouble()
+        }
+    }
+
+    /** The same number with its first knob at [to]. */
+    fun turned(to: Number) = turned(name, to)
+
+    /** Keeps the script's original copy arguments and the calculation behind the number. */
+    fun copy(
+        name: String = this.name, at: Double = this.at, min: Double = this.min, max: Double = this.max,
+        times: Double = this.times, plus: Double = this.plus,
+    ): KnobNumber {
+        val result = KnobNumber(name, at, min, max, times, plus, calculation)
+        if (calculation == null || (name == this.name && at == this.at && min == this.min && max == this.max)) return result
+        return result.copy(calculation = calculation.updated(this.name, at, result))
+    }
+
+    /** Turns every occurrence of [name], leaving the other knobs where they were. */
+    fun turned(name: String, to: Number): KnobNumber = updated(name, to.toDouble(), null)
+
+    private fun updated(target: String, to: Double, settings: KnobNumber?): KnobNumber {
+        val expression = calculation?.updated(target, to, settings)
+        if (name != target) return copy(calculation = expression)
+        val knob = settings ?: this
+        return KnobNumber(knob.name, to, knob.min, knob.max, times, plus, expression)
+    }
+
+    private fun Calculation.updated(target: String, to: Double, settings: KnobNumber?) =
+        copy(left = left.updated(target, to, settings), right = right.updated(target, to, settings))
+
+    internal fun knobs(): List<KnobNumber> {
+        val calc = calculation ?: return listOf(this)
+        // Keep conflicting definitions for the jam to report, even when they share a name.
+        return (calc.left.knobs() + calc.right.knobs()).distinctBy { listOf(it.name, it.at, it.min, it.max) }
+    }
+
+    private fun combine(op: Op, other: KnobNumber) =
+        copy(times = 1.0, plus = 0.0, calculation = Calculation(this, op, other))
+
+    operator fun times(by: Number) = if (by is KnobNumber) combine(Op.TIMES, by)
+        else copy(times = times * by.toDouble(), plus = plus * by.toDouble())
+    operator fun div(by: Number) = if (by is KnobNumber) combine(Op.DIV, by)
+        else copy(times = times / by.toDouble(), plus = plus / by.toDouble())
+    operator fun plus(more: Number) = if (more is KnobNumber) combine(Op.PLUS, more)
+        else copy(plus = plus + more.toDouble())
+    operator fun minus(less: Number) = if (less is KnobNumber) combine(Op.MINUS, less)
+        else copy(plus = plus - less.toDouble())
     operator fun unaryMinus() = times(-1)
 
-    override fun toDouble() = at * times + plus
+    override fun toDouble() = (calculation?.value() ?: at) * times + plus
     override fun toFloat() = toDouble().toFloat()
     override fun toLong() = toDouble().toLong()
     override fun toInt() = toDouble().toInt()

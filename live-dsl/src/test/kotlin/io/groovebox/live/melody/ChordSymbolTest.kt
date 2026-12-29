@@ -11,6 +11,13 @@ import org.junit.jupiter.api.assertThrows
 
 class ChordSymbolTest {
     @Test
+    fun theLoopEndsEvenWhenEveryStepFallsInASilentBar() {
+        val durations = repeat(8).onEachIndexed { index, _ -> check(index < 2) { "Read past the loop" } }
+        val steps = progression("- C").phrase(repeat(0), durations)
+        assertTrue(steps.synth("lead").beats(8).isEmpty())
+    }
+
+    @Test
     fun readsANameAsALeadSheetWritesIt() {
         assertEquals(listOf(9, 0, 4, 7, 11), chord("Am9").pitchClasses)
         assertEquals(listOf(4, 8, 11, 2, 5), chord("E7b9").pitchClasses)

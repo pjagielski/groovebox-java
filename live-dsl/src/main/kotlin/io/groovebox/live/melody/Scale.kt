@@ -1,11 +1,10 @@
 package io.groovebox.live.melody
 
-import io.groovebox.live.pattern.Step
+import io.groovebox.live.pattern.Rests
 import io.groovebox.live.pattern.StepSequence
-import io.groovebox.live.pattern.fromTheTop
 import io.groovebox.live.pattern.mapPlaced
+import io.groovebox.live.pattern.phrase
 import io.groovebox.live.pattern.placed
-import io.groovebox.live.source.Written
 import kotlin.math.absoluteValue
 
 /**
@@ -34,31 +33,29 @@ class Scale(val from: Int, val intervals: Intervals) {
      * lasts its duration, and the phrase ends when either runs out.
      */
     fun phrase(degrees: Sequence<Degrees?>, durations: Sequence<Number?>, at: Double = 0.0) =
-        phrased(degrees.mapPlaced { TimeVarDegrees(listOf(it)) }, durations.placed(), at)
+        phrased(degrees.mapPlaced { TimeVarDegrees(listOf(it)) }, durations, at)
 
     fun phrase(degrees: Sequence<Degrees?>, durations: List<Number?>, at: Double = 0.0) =
-        phrased(degrees.mapPlaced { TimeVarDegrees(listOf(it)) }, durations.asSequence().placed(), at)
+        phrase(degrees, durations.asSequence(), at)
 
     @JvmName("timeVarPhrase")
     fun phrase(degrees: Sequence<TimeVarDegrees?>, durations: List<Number?>, at: Double = 0.0) =
-        phrased(degrees, durations.asSequence().placed(), at)
+        phrased(degrees, durations.asSequence(), at)
 
     @JvmName("timeVarPhrase")
     fun phrase(degrees: Sequence<TimeVarDegrees?>, durations: Sequence<Number?>, at: Double = 0.0) =
-        phrased(degrees, durations.placed(), at)
+        phrased(degrees, durations, at)
 
-    private fun phrased(vars: Sequence<TimeVarDegrees?>, durations: Sequence<Pair<Number?, Written>>, at: Double): StepSequence = fromTheTop {
-        val durIt = durations.iterator()
-        var current = at
-        vars.placed().map { (timeVar, degree) ->
-            if (!durIt.hasNext()) return@map null
-            val (length, duration) = durIt.next()
-            length?.let { dur ->
-                val ret = timeVar?.toMidiNotes(this)?.map { note -> Step(current, dur.toDouble(), note, degree + duration) }?.asSequence()
-                current += dur.toDouble()
-                ret
-            } ?: sequenceOf()
-        }.takeWhile { it != null }.filterNotNull().flatten()
+    private fun phrased(vars: Sequence<TimeVarDegrees?>, durations: Sequence<Number?>, at: Double): StepSequence = sequence {
+        val rests = Rests()
+        for ((step, placed) in durations.phrase(at).zip(vars.placed())) {
+            val (timeVar, degree) = placed
+            val notes = timeVar?.toMidiNotes(this@Scale).orEmpty()
+            if (notes.isEmpty() && rests.endLoop(step.beat)) break
+            for (note in notes) {
+                yield(step.copy(midinote = note, written = degree + step.written))
+            }
+        }
     }
 
     private fun findNote(degree: Int, intervals: Sequence<Int>, next: (Int, Int) -> Int): Int {

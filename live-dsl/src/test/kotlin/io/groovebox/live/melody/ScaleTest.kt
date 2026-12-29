@@ -13,6 +13,35 @@ import org.junit.jupiter.api.Test
 class ScaleTest {
 
     @Test
+    fun aScalePhraseOfRestsEndsAtTheLoopBoundary() {
+        val rests = cycle(0).mapIndexed { index, _ ->
+            check(index <= 4) { "Read past the loop" }
+            null
+        }
+        val steps = Scale(C, major).phrase(degrees(rests), cycle(1))
+        assertEquals(0, steps.synth("lead").beats(4).size)
+    }
+
+    @Test
+    fun timevarsEndWithTheShortestSequenceOfDegrees() {
+        val bars = timevars(cycle(0), sequenceOf(2))
+        val steps = Scale(C, major).phrase(bars, cycle(1)).toList()
+        assertEquals(listOf(listOf(C, E)), steps.map { it.midinote.values })
+    }
+
+    @Test
+    fun timevarsEndWithTheShortestSequenceOfChords() {
+        val bars = timevars(sequenceOf(Chord.I), cycle(Chord.IV))
+        assertEquals(listOf(TimeVarDegrees(listOf(Degrees(0, 2, 4), Degrees(3, 5, 7)))), bars.toList())
+    }
+
+    @Test
+    fun aNullDurationEndsAScalePhraseToo() {
+        val steps = Scale(C, major).phrase(degrees(cycle(0)), listOf(1, null, 2))
+        assertEquals(listOf(0.0), steps.map { it.beat }.toList())
+    }
+
+    @Test
     fun shouldComputeMajorScale() {
         val scale = Scale(C, major)
 
@@ -75,14 +104,14 @@ class ScaleTest {
     @Test
     fun aRestInOneBarOfTimevarsIsARestInThatBarAlone() {
         val rests = listOf(0, null, 1).asSequence()
-        val steps = Scale(C, major).phrase(timevars(rests, listOf(2, 4, null).asSequence(), cycle(7)), listOf(1.0, 1.0, 1.0)).take(3).toList()
+        val steps = Scale(C, major).phrase(timevars(rests, listOf(2, 4, null).asSequence(), cycle(7)), listOf(1.0, 1.0, 1.0)).toList()
 
         assertEquals(listOf(listOf(60, 64, 72), listOf(null, 67, 72), listOf(62, null, 72)), steps.map { it.midinote.values })
         assertEquals(67, steps[1].midinote.first())
         assertEquals(listOf(null, 55, 60), steps[1].low().midinote.values)
 
         // a chord in one bar and none in the next: each of its voices rests there
-        val chords = Scale(C, major).phrase(timevars(sequenceOf(Chord.I), sequenceOf(null)), listOf(4.0)).take(3).toList()
+        val chords = Scale(C, major).phrase(timevars(sequenceOf(Chord.I), sequenceOf(null)), listOf(4.0)).toList()
         assertEquals(listOf(listOf(60, null), listOf(64, null), listOf(67, null)), chords.map { it.midinote.values })
     }
 }

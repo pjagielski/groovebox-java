@@ -1,9 +1,10 @@
 package io.groovebox.live.melody
 
-import io.groovebox.live.pattern.counting
+import io.groovebox.live.pattern.Rests
 import io.groovebox.live.pattern.Step
 import io.groovebox.live.pattern.StepSequence
 import io.groovebox.live.pattern.TimeVarMidiNote
+import io.groovebox.live.pattern.counting
 import io.groovebox.live.pattern.phrase
 import io.groovebox.live.pattern.placed
 import io.groovebox.live.source.ScriptSource
@@ -185,11 +186,19 @@ fun List<ChordSymbol?>.phrase(
     // with no chord at all it would be searched for a note for ever
     if (all { it == null }) return emptySequence()
     // the steps of the durations alone, and then the note each plays, where there is one
-    return durations.phrase(at).zip(tones.placed()) { step, (tone, written) ->
-        val chord = this[floor(step.beat / beats.toDouble() + 1e-9).toInt() % size]
-        if (tone == null || chord == null) null
-        else step.copy(midinote = TimeVarMidiNote(chord.tone(tone, from)), written = written + step.written + chord.written)
-    }.filterNotNull()
+    val steps = durations.phrase(at).zip(tones.placed())
+    return sequence {
+        val rests = Rests()
+        for ((step, placed) in steps) {
+            val (tone, written) = placed
+            val chord = this@phrase[floor(step.beat / beats.toDouble() + 1e-9).toInt() % size]
+            if (tone == null || chord == null) {
+                if (rests.endLoop(step.beat)) break
+            } else {
+                yield(step.copy(midinote = TimeVarMidiNote(chord.tone(tone, from)), written = written + step.written + chord.written))
+            }
+        }
+    }
 }
 
 /**

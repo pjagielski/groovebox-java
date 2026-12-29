@@ -1,6 +1,7 @@
 package io.groovebox.live.pattern
 
 import io.groovebox.live.melody.Chord
+import io.groovebox.live.source.ScriptRun
 
 /** Which way an arpeggio walks through its degrees, and whether it turns at the ends. */
 enum class ArpType(val nextFuncs: List<(Int) -> Int>) {
@@ -20,29 +21,15 @@ fun arp(chord: Chord, count: Int, type: ArpType = ArpType.UP): List<Int> {
 
 /** [count] degrees of an arpeggio over [degs], walking as [type] says and wrapping at the ends. */
 fun arp(degs: List<Int>, count: Int, type: ArpType = ArpType.UP): List<Int> {
-    val start = ArpStep(emptyList(), 0, type.nextFuncs[0])
-
-    return endlessly(listOf(1)).take(count)
-        .foldIndexed(start) { idx, step, _ ->
-            val (result, curIdx, curFunc) = step
-            val cur = degs[curIdx]
-            val nextComputed = curFunc(curIdx)
-            val nextIdx = when {
-                nextComputed < degs.count() && nextComputed >= 0 -> nextComputed
-                nextComputed < 0 -> degs.count() - 1
-                else -> 0
-            }
-            // The direction turns every (degrees + 1) steps. punkt took it from the first
-            // `count` of an endless cycle of directions, which ran past their end for a
-            // turning arpeggio over a single degree; the cycle's value is this remainder.
-            val funIdx = (idx + 1) * type.nextFuncs.count() / (degs.count() + 1)
-            val nextFunc = type.nextFuncs[funIdx % type.nextFuncs.count()]
-            ArpStep(result + cur, nextIdx, nextFunc)
-        }.result
+    var index = if (type == ArpType.DOWNUP) degs.lastIndex else 0
+    var direction = 0
+    return List(count) {
+        ScriptRun.check()
+        val degree = degs[index]
+        if (type.nextFuncs[direction](index) !in degs.indices) {
+            direction = (direction + 1) % type.nextFuncs.size
+        }
+        index = Math.floorMod(type.nextFuncs[direction](index), degs.size)
+        degree
+    }
 }
-
-private data class ArpStep(
-    val result: List<Int>,
-    val curIdx: Int,
-    val curFunc: (Int) -> Int
-)

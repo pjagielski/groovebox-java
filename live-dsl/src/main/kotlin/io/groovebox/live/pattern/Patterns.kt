@@ -57,14 +57,13 @@ infix fun ClosedRange<Double>.step(step: Double): Iterable<Double> {
  * Steps from durations: each starts where the one before it ended, the first [at] the given beat.
  * A null duration ends the phrase, as a sequence of durations has no other way to.
  */
-fun Sequence<Number?>.phrase(at: Double = 0.0): StepSequence = fromTheTop {
+fun Sequence<Number?>.phrase(at: Double = 0.0): StepSequence = sequence {
     var current = at
-    this.placed().map { (length, written) ->
-        val dur = length?.toDouble() ?: return@map null
-        val ret = Step(current, dur, written = written)
+    for ((length, written) in placed()) {
+        val dur = length?.toDouble() ?: break
+        yield(Step(current, dur, written = written))
         current += dur
-        ret
-    }.filterNotNull()
+    }
 }
 
 fun Sequence<Number?>.sample(smp: String, at: Double = 0.0, amp: Number = 1.0f, track: Int? = null) =
@@ -84,7 +83,10 @@ fun StepSequence.loop(name: String, beats: Number, startBeat: Number = 0.0f, amp
 
 /** The notes that start before [beats]: an endless pattern cut to the length of the loop. */
 fun <T : Note> Sequence<T>.beats(beats: Number): List<T> {
-    val notes = takeWhile { it.beat < beats.toDouble() }.take(MOST_NOTES + 1).toList()
+    val end = beats.toDouble()
+    val notes = ScopedValue.where(loopEnd, end).call<List<T>, Throwable> {
+        takeWhile { it.beat < end }.take(MOST_NOTES + 1).toList()
+    }
     // steps of no length never reach the end of the loop, and would be collected until the memory is full
     check(notes.size <= MOST_NOTES) { "A pattern has more than $MOST_NOTES notes in $beats beats: do its steps have a length?" }
     return notes
@@ -92,6 +94,38 @@ fun <T : Note> Sequence<T>.beats(beats: Number): List<T> {
 
 // far more than could be told apart, or played, in a loop of any length
 private const val MOST_NOTES = 100_000
+
+// Only beats knows how far to play. Make that end available while it pulls the sequence,
+// so a rest can end the loop even when no more notes will reach beats.
+private val loopEnd = ScopedValue.newInstance<Double>()
+
+/** A rest has a beat but no note. Only check rests here, as a later step can move a note. */
+internal class Rests {
+    private val end = loopEnd.orElse(Double.POSITIVE_INFINITY)
+    private var latest = Double.NEGATIVE_INFINITY
+    private var stalled = 0
+
+    fun endLoop(at: Double): Boolean {
+        if (at > latest) {
+            latest = at
+            stalled = 0
+        }
+        check(++stalled <= MOST_NOTES) { "A pattern has more than $MOST_NOTES rests without advancing the beat" }
+        return at >= end
+    }
+}
+
+private fun <T> Sequence<T>.change(func: (Int, T) -> T?): Sequence<T> = sequence {
+    val rests = Rests()
+    for ((index, value) in this@change.withIndex()) {
+        val changed = func(index, value)
+        when {
+            changed != null -> yield(changed)
+            value is Step && rests.endLoop(value.beat) -> break
+            value is Note && rests.endLoop(value.beat) -> break
+        }
+    }
+}
 
 /** The values of [range] over and over, without end. */
 fun <T : Any> cycle(range: Iterable<T>): Sequence<T> = fromTheTop {
@@ -122,40 +156,30 @@ fun <T : Any> Sequence<T>.times(n: Int) = this.take(n).toList()
  * which is how a phrase gets rests.
  */
 fun <T> Sequence<T>.every(step: Int, func: (T) -> T?, from: Int = 0): Sequence<T> =
-    this.mapIndexed { index, t ->
+    change { index, t ->
         when {
             index < from -> t
             (index - from) % step == 0 -> func(t)
             else -> t
         }
-    }.filterNotNull()
+    }
 
 /** The values whose place within each group of [step] is in [range], through [func]. */
 fun <T> Sequence<T>.every(step: Int, func: (T) -> T?, range: IntRange): Sequence<T> =
-    this.mapIndexed { index, t ->
+    change { index, t ->
         when {
             range.contains(index % step) -> func(t)
             else -> t
         }
-    }.filterNotNull()
+    }
 
 /** Every value from [from] on, through [func]. */
 fun <T> Sequence<T>.all(func: (T) -> T?, from: Int = 0): Sequence<T> =
-    this.mapIndexed { index, t ->
-        when {
-            index < from -> t
-            else -> func(t)
-        }
-    }.filterNotNull()
+    change { index, t -> if (index < from) t else func(t) }
 
 /** The values whose index is in [range], through [func]. */
 fun <T> Sequence<T>.all(func: (T) -> T?, range: IntRange): Sequence<T> =
-    this.mapIndexed { index, t ->
-        when {
-            range.contains(index) -> func(t)
-            else -> t
-        }
-    }.filterNotNull()
+    change { index, t -> if (index in range) func(t) else t }
 
 /**
  * Keeps a script's builders to the scope they belong to: inside a `track { }` block, `track` and
@@ -188,7 +212,12 @@ open class PatternBuilder(var beats: Number) {
     operator fun Note.unaryPlus() = add(sequenceOf(this))
 
     /** Notes written out by hand, or built elsewhere with [patterns]. */
-    operator fun Iterable<Note>.unaryPlus() = add(this.asSequence())
+    operator fun Iterable<Note>.unaryPlus() {
+        // A collection can be in any order. An endless iterable still needs the first note
+        // beyond the loop to tell us where to stop.
+        val notes = asSequence()
+        add(if (this is Collection<*>) notes.filter { it.beat < beats.toDouble() } else notes)
+    }
 
     // A note knows the words of a pattern it came from. One that came from plain Kotlin knows none,
     // and one written in another statement, as a pad's chords are, is lit far from its track: both

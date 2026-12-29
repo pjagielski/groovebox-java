@@ -11,6 +11,13 @@ import org.junit.jupiter.api.Test
 class ArpTest {
 
     @Test
+    fun aTurningArpVisitsBothEndsOnceBeforeRetracingItsSteps() {
+        assertEquals(listOf(0, 1, 2, 3, 4, 3, 2, 1, 0), arp(listOf(0, 1, 2, 3, 4), 9, ArpType.UPDOWN))
+        assertEquals(listOf(0, 1, 2, 3, 2, 1, 0, 1), arp(listOf(0, 1, 2, 3), 8, ArpType.UPDOWN))
+        assertEquals(listOf(3, 2, 1, 0, 1, 2, 3, 2), arp(listOf(0, 1, 2, 3), 8, ArpType.DOWNUP))
+    }
+
+    @Test
     @Suppress("DEPRECATION")
     fun shouldCreateUpArp() {
         assertEquals(listOf(0, 1, 2, 3, 4, 5, 0, 1, 2, 3, 4, 5, 0, 1), arp(0, 5, 14, ArpType.UP))
