@@ -81,7 +81,10 @@ internal fun runSuite(args: Array<String>, run: (List<String>, File, Long) -> In
                 "--label", config.label, "--buffer", config.buffer) + passed
         val exit = run(command, output, timeout)
         val prefix = "[${config.label}] "
-        val summary = output.readLines().lastOrNull { it.startsWith(prefix + "SUMMARY ") }
+        // each line has the seconds since the start between its label and what it says, see benchLine
+        val summary = output.readLines().lastOrNull {
+            it.startsWith(prefix) && it.removePrefix(prefix).substringAfter("s ").startsWith("SUMMARY ")
+        }
         val problem = when {
             exit == null -> "timed out after $timeout s"
             exit != 0 -> "exit code $exit"

@@ -18,6 +18,9 @@ class FakeLiveEngine : LiveEngine {
     var takenNow = 0
         private set
 
+    override val filter: Double
+        get() = MasterPart(newest()).at(beat).filter.let { if (it == MasterSettings.OFF) LiveEngine.FILTER_OFF else it }
+
     private var beat = 0.0
     private val muted = mutableSetOf<Int>()
     private var revision = Any()
@@ -40,6 +43,10 @@ class FakeLiveEngine : LiveEngine {
         revision = Any()
     }
 
+    override fun turn(change: (LiveJam) -> LiveJam) {
+        if (published.isNotEmpty()) published[published.lastIndex] = change(published.last())
+    }
+
     override fun takeNow() {
         takenNow++
     }
@@ -54,6 +61,8 @@ class FakeLiveEngine : LiveEngine {
         val newest = newest()
         return AudioEngine.Position(Song(newest.bpm, newest.beatsPerBar, emptyList()), beat, newest.lengthBeats, newest.bpm)
     }
+
+    override fun heard(): LiveJam? = if (playing) newest() else null
 
     override fun live(): AudioEngine.LiveSession? = null
 

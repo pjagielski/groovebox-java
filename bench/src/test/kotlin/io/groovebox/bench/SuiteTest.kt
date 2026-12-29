@@ -11,7 +11,7 @@ import java.io.File
 class SuiteTest {
     @Test
     fun aCompletedRunKeepsItsSummary(@TempDir out: File) {
-        val summary = "[g1-8] SUMMARY compile first=1"
+        val summary = benchLine("g1-8", 75.3, "SUMMARY compile first=1")
         runSuite(arrayOf("--out", out.path, "--only", "g1-8")) { _, output, _ ->
             output.writeText(summary)
             0
@@ -25,7 +25,7 @@ class SuiteTest {
         val failure = IllegalStateException("line stopped")
         val lines = mutableListOf<String>()
         val stopped = assertThrows(IllegalStateException::class.java) {
-            checkRendering(failure) { lines += "[g1-8] $it" }
+            checkRendering(failure) { lines += benchLine("g1-8", 20.1, it) }
         }
         assertSame(failure, stopped.cause)
         assertThrows(IllegalStateException::class.java) {
@@ -35,7 +35,7 @@ class SuiteTest {
             }
         }
         val report = out.resolve("report.txt").readText()
-        assertTrue("[g1-8] SUMMARY INVALID" in report)
+        assertTrue("[g1-8] 20.1s SUMMARY INVALID" in report)
         assertTrue("line stopped" in report)
     }
 
@@ -44,13 +44,13 @@ class SuiteTest {
         val args = arrayOf("--out", out.path, "--only", "g1-8,g1-2")
         assertThrows(IllegalStateException::class.java) {
             runSuite(args) { _, output, _ ->
-                output.writeText("[${output.nameWithoutExtension}] SUMMARY compile first=1")
+                output.writeText(benchLine(output.nameWithoutExtension, 75.3, "SUMMARY compile first=1"))
                 if (output.name == "g1-8.txt") 3 else 0
             }
         }
         val report = out.resolve("report.txt").readText()
         assertTrue("[g1-8] exit code 3" in report)
-        assertTrue("[g1-2] SUMMARY" in report)
+        assertTrue("[g1-2] 75.3s SUMMARY" in report)
     }
 
     @Test
@@ -58,7 +58,7 @@ class SuiteTest {
         val args = arrayOf("--out", out.path, "--only", "g1-8", "--timeout", "2")
         assertThrows(IllegalStateException::class.java) {
             runSuite(args) { _, output, _ ->
-                output.writeText("[g1-8] SUMMARY compile first=1")
+                output.writeText(benchLine("g1-8", 75.3, "SUMMARY compile first=1"))
                 null
             }
         }

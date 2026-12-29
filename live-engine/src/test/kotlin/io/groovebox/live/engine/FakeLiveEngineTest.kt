@@ -41,7 +41,9 @@ class FakeLiveEngineTest {
         engine.advance(10.0)
 
         assertEquals(2.0, engine.position()!!.beat())
+        assertSame(engine.published.last(), engine.heard())
         engine.stop()
         assertNull(engine.position())
+        assertNull(engine.heard())
     }
 }
